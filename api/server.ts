@@ -16,8 +16,9 @@ export default async function handler(
   try {
     /* ---------- Build a Web Fetch Request from the Node.js request ---------- */
     const isSecure =
-      (req.socket as { encrypted?: boolean })?.encrypted ??
+      (req.socket as { encrypted?: boolean } | undefined)?.encrypted ??
       (req.headers["x-forwarded-proto"]?.toString() === "https");
+
     const url = new URL(
       `${isSecure ? "https" : "http"}://${req.headers.host}${req.url ?? "/"}`,
     );
