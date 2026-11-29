@@ -30,7 +30,7 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 function extractDiscordInfo(user: any) {
   const metadata = user.user_metadata ?? {};

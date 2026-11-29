@@ -155,8 +155,8 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <ThemeProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <ThemeProvider>
           <ProfileProvider>
             {immersive ? null : <Navbar />}
             <main>
@@ -164,8 +164,8 @@ function RootComponent() {
             </main>
             {immersive ? null : <Footer />}
           </ProfileProvider>
-        </AuthProvider>
-      </ThemeProvider>
+        </ThemeProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

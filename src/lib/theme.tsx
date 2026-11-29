@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { useAuth } from "@/lib/auth";
+import { AuthContext, useAuth } from "@/lib/auth";
 
 export const THEMES = [
   { id: "violet", label: "Violet néon", hex: "#8b5cf6" },
@@ -294,7 +294,8 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const authCtx = useContext(AuthContext);
+  const user = authCtx?.user ?? null;
   const [preferences, setPreferences] = useState<ThemePreferences>(() => ({
     ...DEFAULT_PREFERENCES,
     homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
