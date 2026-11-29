@@ -105,8 +105,16 @@ export function AnimePlayer({
       setSearchError(null);
       setHeiiwa(null);
       try {
-        const result: HeiwaResult<HeiwaSearchResult[]> = await (searchHeiwaAnime as any)({
-          query: title.english ?? title.romaji ?? title.native ?? "",
+        // Garde défensive : titre manquant ou vide
+        const query =
+          title?.english ?? title?.romaji ?? title?.native ?? `anime-${animeId}`;
+        if (!query || query.trim().length === 0) {
+          setSearchError("Titre de l'animé manquant, impossible de rechercher sur HeiwaStream.");
+          return;
+        }
+
+        const result: HeiwaResult<HeiwaSearchResult[]> = await searchHeiwaAnime({
+          data: { query },
         });
         if (cancelled) return;
         if (!result.available) {
@@ -118,8 +126,8 @@ export function AnimePlayer({
           setSearchError("Aucune correspondance trouvée sur HeiwaStream.");
           return;
         }
-        const details: HeiwaResult<HeiwaAnimeDetails> = await (getHeiwaAnime as any)({
-          id: matched.id,
+        const details: HeiwaResult<HeiwaAnimeDetails> = await getHeiwaAnime({
+          data: { id: matched.id },
         });
         if (cancelled) return;
         if (!details.available) {
@@ -149,7 +157,7 @@ export function AnimePlayer({
     return () => {
       cancelled = true;
     };
-  }, [animeId, title.english, title.romaji, title.native, defaultLanguage]);
+  }, [animeId, title?.english, title?.romaji, title?.native, defaultLanguage]);
 
   /* Charger les sources quand saison/épisode/langue changent */
   useEffect(() => {
