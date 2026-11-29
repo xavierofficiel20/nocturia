@@ -15,8 +15,11 @@ export default async function handler(
 ): Promise<void> {
   try {
     /* ---------- Build a Web Fetch Request from the Node.js request ---------- */
+    const isSecure =
+      (req.socket as { encrypted?: boolean })?.encrypted ??
+      (req.headers["x-forwarded-proto"]?.toString() === "https");
     const url = new URL(
-      `${req.socket?.encrypted ? "https" : "http"}://${req.headers.host}${req.url ?? "/"}`,
+      `${isSecure ? "https" : "http"}://${req.headers.host}${req.url ?? "/"}`,
     );
 
     const headers: Record<string, string> = {};
@@ -31,11 +34,16 @@ export default async function handler(
         ? undefined
         : await readBody(req);
 
-    const request = new Request(url.toString(), {
+    const requestInit: RequestInit = {
       method: req.method ?? "GET",
       headers,
-      body,
-    });
+    };
+
+    if (req.method !== "GET" && req.method !== "HEAD" && body) {
+      requestInit.body = body;
+    }
+
+    const request = new Request(url.toString(), requestInit);
 
     /* ---------- Call the TanStack Start fetch handler ---------- */
     const response = await serverEntry.fetch(request, {}, {});
