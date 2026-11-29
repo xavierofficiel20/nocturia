@@ -1,14 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "vite build",
-  "devCommand": "vite dev",
-  "installCommand": "npm install",
-  "outputDirectory": ".output/public",
-  "framework": "vite",
-  "routes": [
-    { "src": "/favicon.svg", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "dest": "/favicon.svg" },
-    { "src": "/robots.txt", "headers": { "Cache-Control": "public, max-age=86400" }, "dest": "/robots.txt" },
-    { "src": "/assets/(.*)", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "dest": "/assets/$1" },
-    { "src": "/(.*)", "dest": "/api/server" }
-  ]
+  "framework": "tanstack-start"
 }
