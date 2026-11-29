@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Bookmark, ChevronDown, LogIn, Menu, Search, Settings, User, Users, X } from "lucide-react";
+import { Bookmark, ChevronDown, LogIn, LogOut, Menu, Search, Settings, User, Users, X } from "lucide-react";
 import { DiscordIcon } from "./DiscordIcon";
 import { Logo } from "./Logo";
 import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
+import { useAuth } from "@/lib/auth";
 
 const LINKS = [
   { to: "/", label: "Accueil" },
@@ -25,6 +26,7 @@ export function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
   const { activeProfile } = useProfile();
+  const { user, signOut } = useAuth();
   const devRef = useRef<HTMLDivElement>(null);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
@@ -98,6 +100,12 @@ export function Navbar() {
                       alt={activeProfile.name}
                       className="h-7 w-7 rounded-full object-cover border border-white/20"
                     />
+                  ) : activeProfile.avatarSource === "discord" && user?.discordAvatarUrl ? (
+                    <img
+                      src={user.discordAvatarUrl}
+                      alt={user.discordUsername ?? activeProfile.name}
+                      className="h-7 w-7 rounded-full object-cover border border-white/20"
+                    />
                   ) : activeProfile.avatarSource === "discord" ? (
                     <div className="grid h-7 w-7 place-items-center rounded-full bg-discord/20 border border-white/20 text-discord">
                       <DiscordIcon className="h-3.5 w-3.5" />
@@ -155,13 +163,25 @@ export function Navbar() {
                 >
                   <Users className="h-4 w-4 text-primary" /> Qui regarde ?
                 </Link>
-                <Link
-                  to="/connexion"
-                  onClick={() => setDevOpen(false)}
-                  className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-white/10"
-                >
-                  <LogIn className="h-4 w-4 text-primary" /> Connexion
-                </Link>
+                {user ? (
+                  <button
+                    onClick={() => {
+                      signOut();
+                      setDevOpen(false);
+                    }}
+                    className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-white/10"
+                  >
+                    <LogOut className="h-4 w-4 text-primary" /> Déconnexion
+                  </button>
+                ) : (
+                  <Link
+                    to="/connexion"
+                    onClick={() => setDevOpen(false)}
+                    className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-white/10"
+                  >
+                    <LogIn className="h-4 w-4 text-primary" /> Connexion
+                  </Link>
+                )}
               </div>
             ) : null}
           </div>

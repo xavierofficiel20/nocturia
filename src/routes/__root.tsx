@@ -17,6 +17,7 @@ import { ThemeProvider, themeBootScript } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { Footer } from "../components/nocturia/Footer";
 import { ProfileProvider } from "../lib/profiles";
+import { AuthProvider } from "../lib/auth";
 
 function NotFoundComponent() {
   return (
@@ -155,13 +156,15 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <ThemeProvider>
-        <ProfileProvider>
-          {immersive ? null : <Navbar />}
-          <main>
-            <Outlet />
-          </main>
-          {immersive ? null : <Footer />}
-        </ProfileProvider>
+        <AuthProvider>
+          <ProfileProvider>
+            {immersive ? null : <Navbar />}
+            <main>
+              <Outlet />
+            </main>
+            {immersive ? null : <Footer />}
+          </ProfileProvider>
+        </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

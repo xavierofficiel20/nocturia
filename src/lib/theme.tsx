@@ -4,9 +4,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
 
 export const THEMES = [
   { id: "violet", label: "Violet néon", hex: "#8b5cf6" },
@@ -75,6 +78,30 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   mutedByDefault: true,
   homeBlocks: DEFAULT_HOME_BLOCKS.map((block) => ({ ...block })),
 };
+
+/* ---------- Mapping Supabase (user_settings) ---------- */
+
+interface DbUserSettings {
+  id: string;
+  user_id: string;
+  preferences: ThemePreferences;
+  updated_at: string;
+}
+
+function preferencesToDbSettings(
+  preferences: ThemePreferences,
+  userId: string,
+): Partial<DbUserSettings> {
+  return {
+    user_id: userId,
+    preferences,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function dbSettingsToPreferences(db: DbUserSettings): ThemePreferences {
+  return db.preferences;
+}
 
 const STORAGE_KEY = "nocturia-preferences";
 const LEGACY_STORAGE_KEY = "nocturia-theme";
@@ -267,16 +294,50 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const [preferences, setPreferences] = useState<ThemePreferences>(() => ({
     ...DEFAULT_PREFERENCES,
     homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
   }));
   const [ready, setReady] = useState(false);
+  const saveSettingsRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setPreferences(readPreferences());
     setReady(true);
   }, []);
+
+  // Charger les préférences depuis Supabase à la connexion
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !user) return;
+
+    const loadSettings = async () => {
+      if (!supabase) return;
+      try {
+        const { data, error } = await supabase
+          .from("user_settings")
+          .select("*")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (error) throw error;
+
+        if (data) {
+          const cloudPrefs = dbSettingsToPreferences(data);
+          setPreferences(cloudPrefs);
+          try {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudPrefs));
+          } catch {
+            /* storage unavailable */
+          }
+        }
+      } catch (err) {
+        console.error("[Theme] Erreur chargement Supabase:", err);
+      }
+    };
+
+    loadSettings();
+  }, [user, isSupabaseConfigured, supabase]);
 
   useEffect(() => {
     if (!ready) return;
@@ -287,6 +348,28 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       /* storage unavailable */
     }
   }, [preferences, ready]);
+
+  // Sauvegarder dans Supabase (debounced) à chaque changement
+  useEffect(() => {
+    if (!ready || !isSupabaseConfigured || !supabase || !user) return;
+
+    if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
+    saveSettingsRef.current = setTimeout(async () => {
+      if (!supabase) return;
+      try {
+        await supabase.from("user_settings").upsert(
+          preferencesToDbSettings(preferences, user.id),
+          { onConflict: "user_id" },
+        );
+      } catch (err) {
+        console.error("[Theme] Erreur sauvegarde Supabase:", err);
+      }
+    }, 500);
+
+    return () => {
+      if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
+    };
+  }, [preferences, ready, user, isSupabaseConfigured, supabase]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
