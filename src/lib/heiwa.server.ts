@@ -1,0 +1,235 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+
+/* ============================================================================
+  HeiwaStream — proxy serveur (anti-CORS, aucune clé exposée côté client)
+============================================================================ */
+
+const HEIWA_API_URL = (process.env as { HEIWA_API_URL?: string; HEIWA_API_KEY?: string }).HEIWA_API_URL ?? "https://heiwastream.fr/api";
+const HEIWA_API_KEY = (process.env as { HEIWA_API_URL?: string; HEIWA_API_KEY?: string }).HEIWA_API_KEY;
+
+/* --------------------------- Types partagés --------------------------- */
+
+export interface HeiwaSearchResult {
+  id: string;
+  title: string;
+  synonyms: string[];
+  poster: string | null;
+  score: number;
+}
+
+export interface HeiwaSource {
+  server: string;
+  label: string;
+  language: "VOSTFR" | "VF";
+  url: string;
+}
+
+export interface HeiwaEpisode {
+  episode: number;
+  title: string | null;
+  sources: HeiwaSource[];
+}
+
+export interface HeiwaSeason {
+  season: number;
+  label: string;
+  episodes: HeiwaEpisode[];
+}
+
+export interface HeiwaAnimeDetails {
+  id: string;
+  title: string;
+  synonyms: string[];
+  poster: string | null;
+  banner: string | null;
+  year: number | null;
+  type: string | null;
+  status: string | null;
+  seasons: HeiwaSeason[];
+}
+
+export interface HeiwaError {
+  available: false;
+  reason: string;
+}
+
+export interface HeiwaSuccess<T> {
+  available: true;
+  data: T;
+}
+
+export type HeiwaResult<T> = HeiwaSuccess<T> | HeiwaError;
+
+/* --------------------------- Utilitaires --------------------------- */
+
+function normalizeTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^\w\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b(saison|season|episode|ép|vf|vostfr|hd|french|japanese)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function scoreMatch(queryNorm: string, candidateNorm: string): number {
+  if (queryNorm === candidateNorm) return 100;
+  if (candidateNorm.includes(queryNorm)) return 80;
+  if (queryNorm.includes(candidateNorm)) return 60;
+  const qWords = queryNorm.split(" ").filter(Boolean);
+  const cWords = candidateNorm.split(" ").filter(Boolean);
+  const common = qWords.filter((w) => cWords.includes(w)).length;
+  return qWords.length ? Math.round((common / qWords.length) * 50) : 0;
+}
+
+/* --------------------------- Fetch interne (serveur uniquement) --------------------------- */
+
+async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
+  const headers: HeadersInit = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
+  if (HEIWA_API_KEY) {
+    (headers as Record<string, string>)["Authorization"] = `Bearer ${HEIWA_API_KEY}`;
+  }
+  const res = await fetch(`${HEIWA_API_URL}${path}`, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string>) } });
+  if (!res.ok) {
+    throw new Error(`HeiwaStream ${res.status}`);
+  }
+  return res;
+}
+
+/* --------------------------- Server functions --------------------------- */
+
+/** Recherche un animé HeiwaStream par titre (AniList). */
+export const searchHeiwaAnime = createServerFn()
+  .validator(z.object({ query: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    try {
+      const res = await heiwaFetch(`/search?q=${encodeURIComponent(data.query)}`);
+      const json = await res.json();
+      const results: HeiwaSearchResult[] = (json.results || []).map((r: any) => ({
+        id: String(r.id ?? r.slug ?? r._id),
+        title: r.title ?? r.name ?? "",
+        synonyms: Array.isArray(r.synonyms) ? r.synonyms : [],
+        poster: r.poster ?? r.image ?? null,
+        score: typeof r.score === "number" ? r.score : 0,
+      }));
+      return { available: true, data: results } as HeiwaResult<HeiwaSearchResult[]>;
+    } catch (err) {
+      return { available: false, reason: err instanceof Error ? err.message : "Erreur HeiwaStream inconnue" };
+    }
+  });
+
+/** Récupère les détails complets (saisons, épisodes, sources) d'un animé HeiwaStream. */
+export const getHeiwaAnime = createServerFn()
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    try {
+      const res = await heiwaFetch(`/anime/${encodeURIComponent(data.id)}`);
+      const json = await res.json();
+      const details: HeiwaAnimeDetails = {
+        id: String(json.id ?? json.slug ?? json._id ?? data.id),
+        title: json.title ?? json.name ?? "",
+        synonyms: Array.isArray(json.synonyms) ? json.synonyms : [],
+        poster: json.poster ?? json.image ?? null,
+        banner: json.banner ?? null,
+        year: json.year ?? null,
+        type: json.type ?? null,
+        status: json.status ?? null,
+        seasons: Array.isArray(json.seasons) ? json.seasons.map((s: any) => ({
+          season: s.season ?? s.number ?? 1,
+          label: s.label ?? `Saison ${s.season ?? s.number ?? 1}`,
+          episodes: Array.isArray(s.episodes) ? s.episodes.map((e: any) => ({
+            episode: e.episode ?? e.number ?? 0,
+            title: e.title ?? null,
+            sources: Array.isArray(e.sources) ? e.sources.map((src: any) => ({
+              server: src.server ?? src.name ?? "Lecteur",
+              label: src.label ?? src.server ?? src.name ?? "Lecteur",
+              language: src.language === "VF" ? "VF" : "VOSTFR",
+              url: src.url ?? src.embed ?? src.link ?? "",
+            })) : [],
+          })) : [],
+        })) : [],
+      };
+      return { available: true, data: details } as HeiwaResult<HeiwaAnimeDetails>;
+    } catch (err) {
+      return { available: false, reason: err instanceof Error ? err.message : "Erreur HeiwaStream inconnue" };
+    }
+  });
+
+/** Récupère les sources/embeds d'un épisode précis. */
+export const getHeiwaEpisodeSources = createServerFn()
+  .validator(
+    z.object({
+      animeId: z.string(),
+      season: z.number().min(1),
+      episode: z.number().min(1),
+      language: z.enum(["VOSTFR", "VF"]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const res = await heiwaFetch(
+        `/anime/${encodeURIComponent(data.animeId)}/season/${data.season}/episode/${data.episode}?lang=${data.language}`,
+      );
+      const json = await res.json();
+      const sources: HeiwaSource[] = Array.isArray(json.sources) ? json.sources.map((src: any) => ({
+        server: src.server ?? src.name ?? "Lecteur",
+        label: src.label ?? src.server ?? src.name ?? "Lecteur",
+        language: src.language === "VF" ? "VF" : "VOSTFR",
+        url: src.url ?? src.embed ?? src.link ?? "",
+      })) : [];
+      return { available: true, data: sources } as HeiwaResult<HeiwaSource[]>;
+    } catch (err) {
+      return { available: false, reason: err instanceof Error ? err.message : "Erreur HeiwaStream inconnue" };
+    }
+  });
+
+/* --------------------------- Correspondance AniList → HeiwaStream --------------------------- */
+
+/**
+ * Trouve le meilleur résultat HeiwaStream parmi une liste de candidats
+ * en comparant les titres AniList (romaji, english, native, synonyms).
+ */
+export function matchHeiwaAnime(
+  anilistTitles: { romaji?: string | null; english?: string | null; native?: string | null; synonyms?: string[] },
+  candidates: HeiwaSearchResult[],
+): HeiwaSearchResult | null {
+  if (candidates.length === 0) return null;
+
+  const queryTitles: string[] = [];
+  if (anilistTitles.english) queryTitles.push(anilistTitles.english);
+  if (anilistTitles.romaji) queryTitles.push(anilistTitles.romaji);
+  if (anilistTitles.native) queryTitles.push(anilistTitles.native);
+  queryTitles.push(...(anilistTitles.synonyms ?? []));
+
+  const queryNorms = queryTitles.map((t) => normalizeTitle(t)).filter(Boolean);
+
+  let best: HeiwaSearchResult | null = null;
+  let bestScore = 0;
+
+  for (const cand of candidates) {
+    const candNorm = normalizeTitle(cand.title);
+    const candSynNorms = cand.synonyms.map(normalizeTitle);
+
+    for (const q of queryNorms) {
+      let s = scoreMatch(q, candNorm);
+      if (s > bestScore) {
+        bestScore = s;
+        best = cand;
+      }
+      for (const syn of candSynNorms) {
+        const ss = scoreMatch(q, syn);
+        if (ss > bestScore) {
+          bestScore = ss;
+          best = cand;
+        }
+      }
+    }
+  }
+
+  return bestScore >= 40 ? best : null;
+}

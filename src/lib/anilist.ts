@@ -1,0 +1,378 @@
+import { queryOptions } from "@tanstack/react-query";
+
+const ENDPOINT = "https://graphql.anilist.co";
+
+export type Season = "WINTER" | "SPRING" | "SUMMER" | "FALL";
+
+export interface Media {
+  id: number;
+  title: {
+    romaji: string | null;
+    english: string | null;
+    native: string | null;
+    userPreferred: string | null;
+  };
+  coverImage: { extraLarge: string | null; large: string | null; color: string | null };
+  bannerImage: string | null;
+  averageScore: number | null;
+  genres: string[];
+  seasonYear: number | null;
+  season: Season | null;
+  format: string | null;
+  episodes: number | null;
+  status: string | null;
+  description: string | null;
+  popularity: number | null;
+  trailer: { id: string; site: string } | null;
+  studios: { nodes: { name: string }[] } | null;
+  nextAiringEpisode: { episode: number } | null;
+}
+
+export interface MediaDetail extends Media {
+  duration: number | null;
+  characters: {
+    edges: {
+      role: string;
+      node: { id: number; name: { full: string }; image: { large: string | null } };
+      voiceActors: { id: number; name: { full: string }; image: { large: string | null } }[];
+    }[];
+  };
+  recommendations: { nodes: { mediaRecommendation: Media | null }[] };
+  relations: { edges: { relationType: string; node: Media }[] };
+  streamingEpisodes: { title: string | null; thumbnail: string | null }[];
+}
+
+export interface PageInfo {
+  currentPage: number;
+  lastPage: number;
+  hasNextPage: boolean;
+  total: number;
+}
+
+const MEDIA_FIELDS = `
+  id
+  title { romaji english native userPreferred }
+  coverImage { extraLarge large color }
+  bannerImage
+  averageScore
+  genres
+  seasonYear
+  season
+  format
+  episodes
+  status
+  description(asHtml: false)
+  popularity
+  trailer { id site }
+  studios(isMain: true) { nodes { name } }
+  nextAiringEpisode { episode }
+`;
+
+export async function anilist<T>(
+  query: string,
+  variables: Record<string, unknown> = {},
+): Promise<T> {
+  const res = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
+  if (!res.ok || json.errors?.length || !json.data) {
+    throw new Error(json.errors?.[0]?.message ?? `AniList ${res.status}`);
+  }
+  return json.data;
+}
+
+/* ---------- helpers ---------- */
+export function titleOf(m: Pick<Media, "title">): string {
+  return m.title.english ?? m.title.userPreferred ?? m.title.romaji ?? "Sans titre";
+}
+export function scoreOf(m: Pick<Media, "averageScore">): string | null {
+  return m.averageScore ? (m.averageScore / 10).toFixed(1) : null;
+}
+export function cleanDescription(text: string | null): string {
+  if (!text) return "";
+  return text
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\(Source:[^)]*\)/gi, "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+export function currentSeason(date = new Date()): { season: Season; year: number } {
+  const m = date.getMonth();
+  const season: Season = m < 3 ? "WINTER" : m < 6 ? "SPRING" : m < 9 ? "SUMMER" : "FALL";
+  return { season, year: date.getFullYear() };
+}
+export function episodeCount(m: Pick<Media, "episodes" | "nextAiringEpisode">): number {
+  if (m.episodes) return m.episodes;
+  if (m.nextAiringEpisode) return Math.max(1, m.nextAiringEpisode.episode - 1);
+  return 12;
+}
+
+export const SEASON_LABELS: Record<Season, string> = {
+  WINTER: "Hiver",
+  SPRING: "Printemps",
+  SUMMER: "Été",
+  FALL: "Automne",
+};
+export const FORMAT_LABELS: Record<string, string> = {
+  TV: "TV",
+  TV_SHORT: "TV court",
+  MOVIE: "Film",
+  SPECIAL: "Spécial",
+  OVA: "OVA",
+  ONA: "ONA",
+  MUSIC: "Clip",
+};
+export const STATUS_LABELS: Record<string, string> = {
+  RELEASING: "En cours",
+  FINISHED: "Terminé",
+  NOT_YET_RELEASED: "À venir",
+  CANCELLED: "Annulé",
+  HIATUS: "En pause",
+};
+export const GENRES: { value: string; label: string }[] = [
+  { value: "Action", label: "Action" },
+  { value: "Adventure", label: "Aventure" },
+  { value: "Comedy", label: "Comédie" },
+  { value: "Drama", label: "Drame" },
+  { value: "Fantasy", label: "Fantasy" },
+  { value: "Horror", label: "Horreur" },
+  { value: "Mahou Shoujo", label: "Magical girl" },
+  { value: "Mecha", label: "Mecha" },
+  { value: "Music", label: "Musique" },
+  { value: "Mystery", label: "Mystère" },
+  { value: "Psychological", label: "Psychologique" },
+  { value: "Romance", label: "Romance" },
+  { value: "Sci-Fi", label: "Sci-fi" },
+  { value: "Slice of Life", label: "Tranche de vie" },
+  { value: "Sports", label: "Sport" },
+  { value: "Supernatural", label: "Surnaturel" },
+  { value: "Thriller", label: "Thriller" },
+];
+export function genreLabel(g: string | undefined): string {
+  if (!g) return "";
+  return GENRES.find((x) => x.value === g)?.label ?? g;
+}
+export const SORTS: { value: string; label: string }[] = [
+  { value: "POPULARITY_DESC", label: "Popularité" },
+  { value: "TRENDING_DESC", label: "Tendance" },
+  { value: "SCORE_DESC", label: "Note" },
+  { value: "START_DATE_DESC", label: "Plus récents" },
+  { value: "TITLE_ROMAJI", label: "Titre A→Z" },
+];
+
+/* ---------- queries ---------- */
+const STALE = 1000 * 60 * 10;
+
+type PageOf = { Page: { pageInfo: PageInfo; media: Media[] } };
+
+export interface HomeData {
+  trending: { media: Media[] };
+  season: { media: Media[] };
+  popular: { media: Media[] };
+  top: { media: Media[] };
+}
+
+export const homeQuery = () => {
+  const { season, year } = currentSeason();
+  return queryOptions({
+    queryKey: ["anilist", "home", season, year],
+    staleTime: STALE,
+    retry: 1,
+    queryFn: () =>
+      anilist<HomeData>(
+        `query ($season: MediaSeason, $year: Int) {
+          trending: Page(perPage: 14) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
+          season: Page(perPage: 14) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
+          popular: Page(perPage: 14) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
+          top: Page(perPage: 14) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
+        }`,
+        { season, year },
+      ),
+  });
+};
+
+export interface BrowseParams {
+  search?: string;
+  genre?: string;
+  year?: number;
+  season?: Season;
+  format?: string;
+  sort?: string;
+  page: number;
+  perPage?: number;
+}
+
+export const browseQuery = (p: BrowseParams) =>
+  queryOptions({
+    queryKey: ["anilist", "browse", p],
+    staleTime: STALE,
+    retry: 1,
+    placeholderData: (prev) => prev,
+    queryFn: async () => {
+      const data = await anilist<PageOf>(
+        `query ($page: Int, $perPage: Int, $search: String, $genre: String, $year: Int, $season: MediaSeason, $format: MediaFormat, $sort: [MediaSort]) {
+          Page(page: $page, perPage: $perPage) {
+            pageInfo { currentPage lastPage hasNextPage total }
+            media(type: ANIME, isAdult: false, search: $search, genre: $genre, seasonYear: $year, season: $season, format: $format, sort: $sort) { ${MEDIA_FIELDS} }
+          }
+        }`,
+        {
+          page: p.page,
+          perPage: p.perPage ?? 24,
+          search: p.search || undefined,
+          genre: p.genre || undefined,
+          year: p.year,
+          season: p.season,
+          format: p.format || undefined,
+          sort: [p.sort || (p.search ? "SEARCH_MATCH" : "POPULARITY_DESC")],
+        },
+      );
+      return data.Page;
+    },
+  });
+
+export const searchQuery = (search: string) =>
+  queryOptions({
+    queryKey: ["anilist", "search", search],
+    staleTime: STALE,
+    enabled: search.trim().length > 1,
+    placeholderData: (prev) => prev,
+    queryFn: async () => {
+      const data = await anilist<PageOf>(
+        `query ($search: String) { Page(perPage: 8) { pageInfo { total currentPage lastPage hasNextPage } media(type: ANIME, isAdult: false, search: $search, sort: SEARCH_MATCH) { ${MEDIA_FIELDS} } } }`,
+        { search },
+      );
+      return data.Page.media;
+    },
+  });
+
+export const animeQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["anilist", "anime", id],
+    staleTime: STALE,
+    retry: 1,
+    queryFn: async () => {
+      const data = await anilist<{ Media: MediaDetail | null }>(
+        `query ($id: Int) {
+          Media(id: $id, type: ANIME) {
+            ${MEDIA_FIELDS}
+            duration
+            characters(sort: [ROLE, RELEVANCE], perPage: 12) {
+              edges { role node { id name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } image { large } } }
+            }
+            recommendations(perPage: 12, sort: RATING_DESC) { nodes { mediaRecommendation { ${MEDIA_FIELDS} } } }
+            relations { edges { relationType node { ${MEDIA_FIELDS} } } }
+            streamingEpisodes { title thumbnail }
+          }
+        }`,
+        { id },
+      );
+      return data.Media;
+    },
+  });
+
+/* ============================================================================
+  Recherche de médias de profil (avatar personnage / bannière animé) — AniList
+============================================================================ */
+
+export interface CharacterPick {
+  id: number;
+  name: { full: string };
+  image: { large: string | null };
+  media: { nodes: { title: { romaji: string | null } }[] };
+}
+
+export interface AnimeBannerPick {
+  id: number;
+  title: { romaji: string | null };
+  bannerImage: string | null;
+  coverImage: { extraLarge: string | null };
+}
+
+type PageOfCharacters = { Page: { characters: CharacterPick[] } };
+type PageOfAnimeBanners = { Page: { media: AnimeBannerPick[] } };
+
+const DEBOUNCE_MS = 250;
+
+type DebounceSlot<T> = {
+  timer: ReturnType<typeof setTimeout> | null;
+  query: string;
+  variables: Record<string, unknown>;
+  resolve: (v: T) => void;
+  reject: (e: unknown) => void;
+};
+
+const slots = new Map<string, DebounceSlot<unknown>>();
+
+function debounced<T>(key: string, query: string, variables: Record<string, unknown>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const slot: DebounceSlot<unknown> = {
+      timer: null,
+      query,
+      variables,
+      resolve: resolve as (v: unknown) => void,
+      reject,
+    };
+    slots.set(key, slot);
+    if (slot.timer) clearTimeout(slot.timer);
+    slot.timer = setTimeout(async () => {
+      const current = slots.get(key);
+      if (current !== slot) return; // une recherche plus récente a annulé celle-ci
+      slots.delete(key);
+      try {
+        slot.resolve(await anilist<T>(slot.query, slot.variables));
+      } catch (err) {
+        slot.reject(err);
+      }
+    }, DEBOUNCE_MS);
+  });
+}
+
+/** Recherche de personnages AniList pour choisir une photo de profil (PP). */
+export function searchCharacters(search: string): Promise<CharacterPick[]> {
+  if (!search.trim()) return Promise.resolve([]);
+  return debounced<PageOfCharacters>(
+    "nocturia-search-characters",
+    `query ($search: String) {
+      Page(perPage: 12) {
+        characters(search: $search, sort: FAVOURITES_DESC) {
+          id
+          name { full }
+          image { large }
+          media(perPage: 1) { nodes { title { romaji } } }
+        }
+      }
+    }`,
+    { search },
+  ).then((data) => data.Page.characters);
+}
+
+/** Recherche d'animés AniList pour choisir une bannière de profil. */
+export function searchAnimeBanners(search: string): Promise<AnimeBannerPick[]> {
+  if (!search.trim()) return Promise.resolve([]);
+  return debounced<PageOfAnimeBanners>(
+    "nocturia-search-anime-banners",
+    `query ($search: String) {
+      Page(perPage: 12) {
+        media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
+          id
+          title { romaji }
+          bannerImage
+          coverImage { extraLarge }
+        }
+      }
+    }`,
+    { search },
+  ).then((data) =>
+    data.Page.media.slice().sort((a, b) => (b.bannerImage ? 1 : 0) - (a.bannerImage ? 1 : 0)),
+  );
+}
