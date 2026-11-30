@@ -5,7 +5,7 @@ import { Check, Heart, Play, Plus, Star, Volume2, VolumeX } from "lucide-react";
 import {
   animeQuery, cleanDescription, episodeCount, FORMAT_LABELS, SEASON_LABELS, STATUS_LABELS, titleOf, type MediaDetail,
 } from "@/lib/anilist";
-import { AnimePlayer } from "@/components/nocturia/AnimePlayer";
+import AnimePlayer from "@/components/nocturia/AnimePlayer";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { setTrailerMuted, trailerEmbedUrl, trailerProvider } from "@/lib/trailers";
