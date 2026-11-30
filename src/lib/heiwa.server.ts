@@ -1,8 +1,8 @@
-import { createServerFn } from "@tanstack/react-start";
+﻿import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 /* ============================================================================
-  HeiwaStream — proxy serveur (anti-CORS, aucune clé exposée côté client)
+  HeiwaStream â€” proxy serveur (anti-CORS, aucune clÃ© exposÃ©e cÃ´tÃ© client)
 ============================================================================ */
 
 const HEIWA_API_URL =
@@ -13,7 +13,7 @@ const HEIWA_API_KEY =
   (process.env as { VITE_HEIWA_API_KEY?: string; HEIWA_API_KEY?: string }).VITE_HEIWA_API_KEY ??
   (process.env as { VITE_HEIWA_API_KEY?: string; HEIWA_API_KEY?: string }).HEIWA_API_KEY;
 
-/* --------------------------- Types partagés --------------------------- */
+/* --------------------------- Types partagÃ©s --------------------------- */
 
 export interface HeiwaSearchResult {
   id: string;
@@ -74,9 +74,28 @@ function normalizeTitle(title: string): string {
     .replace(/[^\w\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/\b(saison|season|episode|ép|vf|vostfr|hd|french|japanese)\b/g, " ")
+    .replace(/\b(saison|season|episode|Ã©p|vf|vostfr|hd|french|japanese)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function stripSubtitle(title: string): string {
+  return title
+    .split(/[:\-â€“â€”]/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .shift() ?? ''
+    .trim();
+}
+
+function stripAccents(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function normalizeTitleForMatch(title: string): string {
+  return stripAccents(
+    normalizeTitle(stripSubtitle(title))
+  ).toLowerCase();
 }
 
 function scoreMatch(queryNorm: string, candidateNorm: string): number {
@@ -94,7 +113,7 @@ function scoreMatch(queryNorm: string, candidateNorm: string): number {
 async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
   if (!HEIWA_API_URL) {
     throw new Error(
-      "HEIWA_API_URL n'est pas définie. Ajoutez VITE_HEIWA_API_URL ou HEIWA_API_URL aux variables d'environnement.",
+      "HEIWA_API_URL n'est pas dÃ©finie. Ajoutez VITE_HEIWA_API_URL ou HEIWA_API_URL aux variables d'environnement.",
     );
   }
 
@@ -103,10 +122,8 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
 
   const headers: HeadersInit = {
     Accept: "application/json",
-    "Content-Type": "application/json",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Referer": "https://heiwastream.fr/",
-    "Origin": "https://heiwastream.fr",
+    "User-Agent": "Nocturia",
+    "Origin": "https://heiwastream.fr/",
   };
   if (HEIWA_API_KEY) {
     (headers as Record<string, string>)["Authorization"] = `Bearer ${HEIWA_API_KEY}`;
@@ -120,7 +137,7 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
   if (!res.ok) {
     const bodyText = await res.text().catch(() => "");
 
-    // Détection du challenge Cloudflare (Just a moment / __cf_chl_opt / text/html)
+    // DÃ©tection du challenge Cloudflare (Just a moment / __cf_chl_opt / text/html)
     const contentType = res.headers.get("content-type") || "";
     const isCloudflareChallenge =
       bodyText.includes("Just a moment") ||
@@ -130,7 +147,7 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
 
     if (isCloudflareChallenge) {
       throw new Error(
-        `HeiwaStream ${res.status} Cloudflare challenge détecté (accès bloqué par Cloudflare). Vérifiez les en-têtes User-Agent/Referer ou utilisez une clé API valide.`,
+        `HeiwaStream ${res.status} Cloudflare challenge dÃ©tectÃ© (accÃ¨s bloquÃ© par Cloudflare). VÃ©rifiez les en-tÃªtes User-Agent/Referer ou utilisez une clÃ© API valide.`,
       );
     }
 
@@ -143,12 +160,12 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
 
 /* --------------------------- Server functions --------------------------- */
 
-/** Recherche un animé HeiwaStream par titre (AniList). */
+/** Recherche un animÃ© HeiwaStream par titre (AniList). */
 export const searchHeiwaAnime = createServerFn()
   .validator(z.object({ query: z.string().min(1) }))
   .handler(async ({ data }) => {
     try {
-      const res = await heiwaFetch(`/search?q=${encodeURIComponent(data.query)}`);
+      const res = await heiwaFetch(`/find/${encodeURIComponent(data.query)}`);
       const json = await res.json();
       const rawResults = json.results ?? json.data ?? json.items ?? [];
       const results: HeiwaSearchResult[] = rawResults
@@ -170,7 +187,7 @@ export const searchHeiwaAnime = createServerFn()
     }
   });
 
-/** Récupère les détails complets (saisons, épisodes, sources) d'un animé HeiwaStream. */
+/** RÃ©cupÃ¨re les dÃ©tails complets (saisons, Ã©pisodes, sources) d'un animÃ© HeiwaStream. */
 export const getHeiwaAnime = createServerFn()
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
@@ -216,7 +233,7 @@ export const getHeiwaAnime = createServerFn()
     }
   });
 
-/** Récupère les sources/embeds d'un épisode précis. */
+/** RÃ©cupÃ¨re les sources/embeds d'un Ã©pisode prÃ©cis. */
 export const getHeiwaEpisodeSources = createServerFn()
   .validator(
     z.object({
@@ -246,11 +263,12 @@ export const getHeiwaEpisodeSources = createServerFn()
     }
   });
 
-/* --------------------------- Correspondance AniList → HeiwaStream --------------------------- */
+/* --------------------------- Correspondance AniList â†’ HeiwaStream --------------------------- */
 
 /**
- * Trouve le meilleur résultat HeiwaStream parmi une liste de candidats
+ * Trouve le meilleur rÃ©sultat HeiwaStream parmi une liste de candidats
  * en comparant les titres AniList (romaji, english, native, synonyms).
+ * Teste plusieurs variantes de titre si la premiÃ¨re ne renvoie rien.
  */
 export function matchHeiwaAnime(
   anilistTitles: {
@@ -263,36 +281,50 @@ export function matchHeiwaAnime(
 ): HeiwaSearchResult | null {
   if (candidates.length === 0) return null;
 
+  // Construire la liste des titres Ã  tester, par ordre de prioritÃ©
   const queryTitles: string[] = [];
   if (anilistTitles.english) queryTitles.push(anilistTitles.english);
   if (anilistTitles.romaji) queryTitles.push(anilistTitles.romaji);
   if (anilistTitles.native) queryTitles.push(anilistTitles.native);
   queryTitles.push(...(anilistTitles.synonyms ?? []));
 
-  const queryNorms = queryTitles.map((t) => normalizeTitle(t)).filter(Boolean);
+  // Normaliser les titres de candidats une seule fois
+  const candidatesNorm = candidates.map((c) => ({
+    cand: c,
+    norm: normalizeTitleForMatch(c.title),
+    synNorms: c.synonyms.map(normalizeTitleForMatch),
+  }));
 
-  let best: HeiwaSearchResult | null = null;
-  let bestScore = 0;
+  // Essayer chaque titre jusqu'Ã  trouver une correspondance
+  for (const q of queryTitles) {
+    const qNorm = normalizeTitleForMatch(q);
 
-  for (const cand of candidates) {
-    const candNorm = normalizeTitle(cand.title);
-    const candSynNorms = cand.synonyms.map(normalizeTitle);
-
-    for (const q of queryNorms) {
-      let s = scoreMatch(q, candNorm);
-      if (s > bestScore) {
-        bestScore = s;
-        best = cand;
+    for (const { cand, norm: candNorm, synNorms: candSynNorms } of candidatesNorm) {
+      let s = scoreMatch(qNorm, candNorm);
+      if (s > 0) {
+        console.log(
+          `[HeiwaStream] Match trouvÃ©: "${q}" (norm: "${qNorm}") â†” "${cand.title}" (norm: "${candNorm}") score=${s}`,
+        );
+        return cand;
       }
       for (const syn of candSynNorms) {
-        const ss = scoreMatch(q, syn);
-        if (ss > bestScore) {
-          bestScore = ss;
-          best = cand;
+        const ss = scoreMatch(qNorm, syn);
+        if (ss > 0) {
+          console.log(
+            `[HeiwaStream] Match trouvÃ©: "${q}" (norm: "${qNorm}") â†” synonyme "${syn}" (norm: "${candSynNorms[candSynNorms.indexOf(syn)]}") score=${ss}`,
+          );
+          return cand;
         }
       }
     }
   }
 
-  return bestScore >= 40 ? best : null;
+  // Aucun match trouvÃ© : logger pour diagnostic
+  console.warn(
+    `[HeiwaStream] Aucun match trouvÃ©. Titres testÃ©s: ${JSON.stringify(queryTitles)}. ` +
+      `Candidats reÃ§us: ${JSON.stringify(candidates.map((c) => ({ id: c.id, title: c.title, synonyms: c.synonyms })))}`,
+  );
+
+  return null;
 }
+
