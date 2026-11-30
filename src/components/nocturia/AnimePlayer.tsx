@@ -126,6 +126,10 @@ export function AnimePlayer({
           setSearchError("Aucune correspondance trouvée sur HeiwaStream.");
           return;
         }
+        if (!matched.id || matched.id === "undefined" || matched.id.trim().length === 0) {
+          setSearchError("Identifiant HeiwaStream invalide pour cet animé.");
+          return;
+        }
         const details: HeiwaResult<HeiwaAnimeDetails> = await getHeiwaAnime({
           data: { id: matched.id },
         });
