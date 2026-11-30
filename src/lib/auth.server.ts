@@ -281,7 +281,7 @@ export function getSessionFromRequest(request: Request): SessionPayload | null {
 /* ------------------------------------------------------------------ */
 
 /** Upsert l'utilisateur Discord dans la table `users` */
-export async function upsertDiscordUser(user: DiscordUser): Promise<{ id: string } | null> {
+export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id: string } | null> {
   const supabase = getSupabaseServer();
 
   const avatarUrl = user.avatar
@@ -298,7 +298,7 @@ export async function upsertDiscordUser(user: DiscordUser): Promise<{ id: string
       email: user.email,
       updated_at: new Date().toISOString(),
     }, { onConflict: "discord_id" })
-    .select("id")
+    .select("discord_id")
     .single();
 
   if (error) {
