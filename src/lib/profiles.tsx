@@ -468,6 +468,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           if (cloudProfiles.length > 0) {
             next = cloudProfiles;
             writeProfiles(next);
+            console.log("[Profiles] ✅ Profils chargés depuis Supabase", { count: next.length, userId: user.id });
           } else {
             // Cloud vide : vérifier localStorage pour migration
             const localProfiles = readProfiles();
@@ -481,18 +482,24 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
               );
               next = profilesWithUserId;
               writeProfiles(next);
+              console.log("[Profiles] ✅ Profils migrés depuis localStorage vers Supabase", { count: next.length });
             } else {
               next = [];
+              console.log("[Profiles] ℹ️ Aucun profil existant - nouvel utilisateur");
             }
           }
 
           // Déterminer le profil actif
+          // Sur un nouvel appareil, localStorage est vide, donc on prend le profil principal
           const savedActiveId = window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) || null;
           const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
+          
           if (savedActiveId && next.some((p) => p.id === savedActiveId)) {
             activeId = savedActiveId;
+            console.log("[Profiles] ✅ Profil actif restauré depuis localStorage", { activeId });
           } else if (primary) {
             activeId = primary.id;
+            console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", { activeId: primary.id });
           }
         } catch (err) {
           console.error("[Profiles] Erreur chargement Supabase:", err);
@@ -608,6 +615,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const loadFromCloud = useCallback(async () => {
     if (!activeProfileId || !user || !isSupabaseConfigured) return;
 
+    console.log("[Profiles] 🔄 Chargement watch_list et watch_history depuis le cloud", { activeProfileId, userId: user.id });
+
     try {
       // Charger la liste de lecture
       const listResponse = await fetch("/api/watch/list", { credentials: "include" });
@@ -616,6 +625,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         const items = listData.watchList ?? [];
         writeWatchList(activeProfileId, items);
         setWatchList(items);
+        console.log("[Profiles] ✅ watch_list chargée", { count: items.length });
+      } else if (listResponse.status === 401) {
+        console.log("[Profiles] ⚠️ Non authentifié pour watch_list, utilisation localStorage");
+      } else {
+        console.error("[Profiles] Erreur chargement watch_list:", listResponse.status);
       }
 
       // Charger l'historique
@@ -624,6 +638,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         const historyData = await historyResponse.json();
         const historyItems = historyData.history ?? [];
         writeHistory(activeProfileId, historyItems);
+        console.log("[Profiles] ✅ watch_history chargée", { count: historyItems.length });
+      } else if (historyResponse.status === 401) {
+        console.log("[Profiles] ⚠️ Non authentifié pour watch_history, utilisation localStorage");
+      } else {
+        console.error("[Profiles] Erreur chargement watch_history:", historyResponse.status);
       }
     } catch (err) {
       console.error("[Profiles] Erreur loadFromCloud:", err);
@@ -666,7 +685,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
               ),
             );
             Promise.all(upserts).catch((err: unknown) => {
-              console.error("[WatchList] Erreur upsert Supabase:", err);
+              const error = err as { code?: string; message?: string; details?: string } | undefined;
+              console.error("[WatchList] Erreur upsert Supabase:", { 
+                code: error?.code, 
+                message: error?.message, 
+                details: error?.details 
+              });
             });
           }
         }
@@ -781,7 +805,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
               .eq("profile_id", activeProfileId)
               .eq("anime_id", animeId),
           ).catch((err: unknown) => {
-            console.error("[WatchList] Erreur suppression Supabase:", err);
+            const error = err as { code?: string; message?: string; details?: string } | undefined;
+            console.error("[WatchList] Erreur suppression Supabase:", { 
+              code: error?.code, 
+              message: error?.message, 
+              details: error?.details 
+            });
           });
         }
         return next;
@@ -833,8 +862,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
             lang: entry.language,
             progressSeconds: 0,
           }),
-        }).catch((err) => {
-          console.error("[History] Erreur sauvegarde via API:", err);
+        }).catch((err: unknown) => {
+          const error = err as { code?: string; message?: string; details?: string } | undefined;
+          console.error("[History] Erreur sauvegarde via API:", { 
+            code: error?.code, 
+            message: error?.message, 
+            details: error?.details 
+          });
         });
       }
     },
@@ -855,7 +889,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
             .eq("profile_id", activeProfileId)
             .eq("anime_id", animeId),
         ).catch((err: unknown) => {
-          console.error("[History] Erreur suppression Supabase:", err);
+          const error = err as { code?: string; message?: string; details?: string } | undefined;
+          console.error("[History] Erreur suppression Supabase:", { 
+            code: error?.code, 
+            message: error?.message, 
+            details: error?.details 
+          });
         });
       }
     },

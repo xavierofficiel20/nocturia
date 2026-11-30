@@ -150,6 +150,9 @@ export async function handleAuthMe(request: Request): Promise<Response> {
     const session = getSessionFromRequest(request);
     // Toujours retourner 200 avec { user: null } si pas de session valide
     // (pas d'erreur 401/500 pour permettre au client de gérer l'état "non connecté")
+    if (!session) {
+      console.log("[Auth Routes] /api/auth/me - Aucune session valide trouvée");
+    }
     return jsonResponse({ user: session ?? null }, 200);
   } catch (err) {
     console.error("[Auth Routes] Erreur handleAuthMe:", err);

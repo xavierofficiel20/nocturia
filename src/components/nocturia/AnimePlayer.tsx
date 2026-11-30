@@ -6,7 +6,7 @@ import {
   findHeiwaAnimeFromAniList,
   type HeiwaMatchedAnime,
 } from "@/lib/heiwa.server.fn";
-import { Play, RefreshCw, Tv, Volume2, VolumeX, ChevronDown } from "lucide-react";
+import { Play, RefreshCw, Tv, Volume2, VolumeX, ChevronDown, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Lang = "VOSTFR" | "VF";
@@ -43,9 +43,11 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   const [lang, setLang] = useState<Lang>(defaultLanguage);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
-  const [error, setError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [iframeLoadError, setIframeLoadError] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const lastEmbedUrlRef = useRef<string | null>(null);
+  const saveProgressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSavedStateRef = useRef<{ season: number; episode: number; lang: Lang } | null>(null);
 
   // Site ID public pour l'embed (clé publique, pas secrète)
   const siteId = (import.meta.env as Record<string, string>)['VITE_HEIWA_SITE_ID'] || "pk_ugCpAa3QbiMFjy7x";
@@ -79,16 +81,14 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     return buildHeiwaEmbedUrl(matched.tmdb, matched.type, selectedSeason, selectedEpisode, lang, siteId);
   }, [matched, selectedSeason, selectedEpisode, lang, siteId]);
 
-  /* Réinitialise l'épisode quand la saison change (seulement si l'épisode n'existe pas dans la nouvelle saison) */
-  useEffect(() => {
-    // Ne réinitialise à 1 que si on change de saison, pas à chaque render
-    setSelectedEpisode(1);
-    setError(null);
-  }, [selectedSeason]);
+  /* Réinitialise l'épisode quand la saison change - SEULEMENT si l'épisode n'existe pas dans la nouvelle saison.
+     On ne connaît pas le nombre d'épisodes par saison côté client, donc on ne réinitialise PAS automatiquement.
+     L'utilisateur choisira l'épisode manuellement ou l'iframe enverra un événement seasonchange. */
+  // useEffect supprimé : ne plus réinitialiser l'épisode automatiquement au changement de saison
 
-  /* Réinitialise l'erreur quand la langue change */
+  /* Réinitialise l'erreur de sync quand la langue change */
   useEffect(() => {
-    setError(null);
+    setSyncError(null);
   }, [lang]);
 
   /* Écoute les messages de l'iframe pour la progression (temps de lecture, épisode, etc.) */
@@ -144,10 +144,20 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     return () => window.removeEventListener("message", handleMessage);
   }, [selectedSeason, selectedEpisode, lang]);
 
-  /* Sauvegarde la progression quand l'épisode/saison/langue change (côté client) */
+  /* Sauvegarde la progression quand l'épisode/saison/langue change (côté client) - DEBOUNCED */
   const saveProgress = useCallback(async () => {
     if (!matched) return;
     
+    // Éviter les sauvegardes en double pour le même état
+    const currentState = { season: selectedSeason, episode: selectedEpisode, lang };
+    if (lastSavedStateRef.current && 
+        lastSavedStateRef.current.season === currentState.season &&
+        lastSavedStateRef.current.episode === currentState.episode &&
+        lastSavedStateRef.current.lang === currentState.lang) {
+      return; // Déjà sauvegardé pour cet état
+    }
+    lastSavedStateRef.current = currentState;
+
     try {
       // Appel à la server function pour sauvegarder la progression
       const response = await fetch("/api/watch/progress", {
@@ -174,22 +184,38 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
           // Ignore JSON parse error
         }
         console.warn("[AnimePlayer] Échec sauvegarde progression:", errorDetail);
-        setError(`Échec synchronisation: ${errorDetail}`);
+        // N'afficher qu'un indicateur non-bloquant, PAS bloquer le lecteur
+        setSyncError(`Sync échouée: ${errorDetail}`);
       } else {
-        // Succès - clear error if it was a sync error
-        setError(prev => prev?.startsWith("Échec synchronisation") ? null : prev);
+        // Succès - clear sync error
+        setSyncError(null);
       }
     } catch (err) {
-      console.error("[AnimePlayer] Erreur sauvegarde progression:", err);
-      setError(`Erreur réseau: ${err instanceof Error ? err.message : String(err)}`);
+      console.error("[AnimePlayer] Erreur réseau sauvegarde progression:", err);
+      // N'afficher qu'un indicateur non-bloquant
+      setSyncError(`Erreur réseau: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, [matched, animeId, selectedSeason, selectedEpisode, lang]);
 
-  // Déclencher la sauvegarde quand l'utilisateur change d'épisode/saison/langue
+  // Déclencher la sauvegarde DEBOUNCÉE quand l'utilisateur change d'épisode/saison/langue
   useEffect(() => {
-    if (matched) {
-      saveProgress();
+    if (!matched) return;
+    
+    // Clear previous timeout
+    if (saveProgressTimeoutRef.current) {
+      clearTimeout(saveProgressTimeoutRef.current);
     }
+    
+    // Debounce 500ms pour éviter les appels en rafale
+    saveProgressTimeoutRef.current = setTimeout(() => {
+      saveProgress();
+    }, 500);
+
+    return () => {
+      if (saveProgressTimeoutRef.current) {
+        clearTimeout(saveProgressTimeoutRef.current);
+      }
+    };
   }, [selectedSeason, selectedEpisode, lang, saveProgress, matched]);
 
   /* État : en cours de recherche */
@@ -241,23 +267,6 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     );
   }
 
-  /* État : erreur de lecture */
-  if (error) {
-    return (
-      <div className="mx-auto max-w-3xl px-5 py-20 text-center">
-        <RefreshCw className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-        <h2 className="text-xl font-semibold text-foreground">Erreur de lecture</h2>
-        <p className="mt-2 text-muted-foreground">{error}</p>
-        <button
-          onClick={() => window.location.reload()}
-          className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:brightness-110"
-        >
-          <RefreshCw className="h-4 w-4" /> Réessayer
-        </button>
-      </div>
-    );
-  }
-
   /* --- Lecteur prêt --- */
   return (
     <div className="mx-auto max-w-[1400px] px-5 sm:px-10 py-8">
@@ -273,12 +282,28 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                 allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                 className="w-full h-full"
                 loading="lazy"
-                onError={() => setError("Impossible de charger le lecteur HeiwaStream.")}
+                onLoad={() => setIframeLoadError(false)}
+                onError={() => setIframeLoadError(true)}
               />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground">
                 <Tv className="h-10 w-10 mb-2 opacity-50" />
                 <p className="text-sm">Préparation du lecteur…</p>
+              </div>
+            )}
+            {/* Indicateur d'erreur iframe non-bloquant */}
+            {iframeLoadError && (
+              <div className="absolute inset-0 flex items-center justify-center bg-surface/90 z-10">
+                <div className="text-center p-4">
+                  <AlertCircle className="mx-auto h-10 w-10 text-destructive/50 mb-2" />
+                  <p className="text-sm text-muted-foreground">Impossible de charger le lecteur HeiwaStream</p>
+                  <button
+                    onClick={() => iframeRef.current?.contentWindow?.location?.reload()}
+                    className="mt-2 text-xs text-primary hover:underline"
+                  >
+                    Réessayer le chargement
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -352,11 +377,11 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
               ))}
             </div>
 
-            {/* Indicateur de synchronisation */}
-            {error?.startsWith("Échec synchronisation") && (
+            {/* Indicateur de synchronisation NON-BLOQUANT */}
+            {syncError && (
               <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-destructive/10 text-destructive text-xs font-medium" role="status">
-                <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-                <span>Sync échouée</span>
+                <AlertCircle className="h-3 w-3" />
+                <span>{syncError}</span>
               </span>
             )}
           </div>

@@ -270,10 +270,35 @@ export function createClearStateCookie(): string {
 
 /** Extrait et vérifie le cookie de session depuis la requête */
 export function getSessionFromRequest(request: Request): SessionPayload | null {
-  const cookies = parseCookies(request.headers.get("cookie"));
+  const cookieHeader = request.headers.get("cookie");
+  const cookies = parseCookies(cookieHeader);
   const sessionCookie = cookies[SESSION_COOKIE_NAME];
-  if (!sessionCookie) return null;
-  return verifyPayload<SessionPayload>(sessionCookie);
+  
+  if (!sessionCookie) {
+    console.log("[Auth Server] 🔍 Cookie de session absent", { 
+      hasCookieHeader: !!cookieHeader,
+      cookieNames: Object.keys(cookies),
+      path: new URL(request.url).pathname 
+    });
+    return null;
+  }
+  
+  const payload = verifyPayload<SessionPayload>(sessionCookie);
+  if (!payload) {
+    console.log("[Auth Server] 🔍 Cookie de session invalide ou expiré", { 
+      cookiePrefix: sessionCookie.substring(0, 20) + "...",
+      path: new URL(request.url).pathname 
+    });
+    return null;
+  }
+  
+  console.log("[Auth Server] ✅ Session valide", { 
+    discordId: payload.discordId, 
+    username: payload.username,
+    exp: new Date(payload.exp * 1000).toISOString(),
+    path: new URL(request.url).pathname 
+  });
+  return payload;
 }
 
 /* ------------------------------------------------------------------ */

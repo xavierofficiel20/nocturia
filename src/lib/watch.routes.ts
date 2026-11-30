@@ -39,11 +39,17 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
     .maybeSingle();
 
   if (profileError) {
-    console.error("[Watch Routes] Erreur recherche profil:", profileError);
+    console.error("[Watch Routes] Erreur recherche profil principal:", { 
+      code: profileError.code, 
+      message: profileError.message, 
+      details: profileError.details,
+      discordId 
+    });
     return null;
   }
 
   if (profile) {
+    console.log("[Watch Routes] ✅ Profil principal trouvé", { profileId: profile.id, discordId });
     return profile.id;
   }
 
@@ -57,11 +63,17 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
     .maybeSingle();
 
   if (firstProfileError) {
-    console.error("[Watch Routes] Erreur recherche premier profil:", firstProfileError);
+    console.error("[Watch Routes] Erreur recherche premier profil:", { 
+      code: firstProfileError.code, 
+      message: firstProfileError.message, 
+      details: firstProfileError.details,
+      discordId 
+    });
     return null;
   }
 
   if (firstProfile) {
+    console.log("[Watch Routes] ✅ Profil existant trouvé (non principal)", { profileId: firstProfile.id, discordId });
     return firstProfile.id;
   }
 
@@ -80,10 +92,16 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
     .single();
 
   if (createError || !newProfile) {
-    console.error("[Watch Routes] Impossible de créer le profil:", createError);
+    console.error("[Watch Routes] Impossible de créer le profil:", { 
+      code: createError?.code, 
+      message: createError?.message, 
+      details: createError?.details,
+      discordId 
+    });
     return null;
   }
 
+  console.log("[Watch Routes] ✅ Nouveau profil créé", { profileId: newProfile.id, discordId });
   return newProfile.id;
 }
 
@@ -106,6 +124,7 @@ export interface HistoryItem {
 export async function handleWatchHistory(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
   if (!session) {
+    console.log("[Watch Routes] /api/watch/history - 401: Aucune session valide");
     return errorResponse("Non authentifié", 401);
   }
 
@@ -173,6 +192,7 @@ export interface WatchListItem {
 export async function handleWatchList(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
   if (!session) {
+    console.log("[Watch Routes] /api/watch/list - 401: Aucune session valide");
     return errorResponse("Non authentifié", 401);
   }
 
@@ -237,6 +257,7 @@ interface ProgressPayload {
 export async function handleWatchProgress(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
   if (!session) {
+    console.log("[Watch Routes] /api/watch/progress - 401: Aucune session valide");
     return errorResponse("Non authentifié", 401);
   }
 
@@ -294,9 +315,16 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     });
 
   if (historyError) {
+    console.error("[Watch Routes] Erreur upsert watch_history:", { 
+      code: historyError.code, 
+      message: historyError.message, 
+      details: historyError.details,
+      historyPayload 
+    });
     return errorResponse("Erreur sauvegarde historique", 500, { 
       historyError: historyError.message, 
       historyErrorCode: historyError.code,
+      historyErrorDetails: historyError.details,
       historyPayload 
     });
   }
@@ -321,7 +349,12 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     });
 
   if (listError) {
-    console.warn("[Watch Progress] Erreur upsert watch_list (non bloquant):", { listError: listError.message, listPayload });
+    console.error("[Watch Routes] Erreur upsert watch_list:", { 
+      code: listError.code, 
+      message: listError.message, 
+      details: listError.details,
+      listPayload 
+    });
   }
 
   return jsonResponse({ ok: true, success: true, profileId });
