@@ -46,6 +46,7 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [iframeLoadError, setIframeLoadError] = useState(false);
+  const [episodePanelTab, setEpisodePanelTab] = useState<"episodes" | "langues">("episodes");
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const saveProgressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedStateRef = useRef<{ season: number; episode: number; lang: Lang } | null>(null);
@@ -77,6 +78,16 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
 
   const hasMatched = !!matched;
   const isFinding = finding;
+
+  /* Épisodes de la saison sélectionnée (découpage simple par blocs de 12) */
+  const episodesInSeason = useMemo(() => {
+    const start = (selectedSeason - 1) * 12 + 1;
+    const end = Math.min(selectedSeason * 12, totalEpisodes);
+    return Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => ({
+      n: start + i,
+      name: `Épisode ${start + i}`,
+    }));
+  }, [selectedSeason, totalEpisodes]);
 
   /* Génère l'URL de l'iframe à chaque changement de saison/épisode/langue */
   const embedUrl = useMemo(() => {
@@ -292,15 +303,15 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* Lecteur vidéo (iframe HeiwaStream) */}
         <div className="col-span-1 lg:col-span-1">
-          <div className="aspect-video rounded-2xl border border-line bg-surface overflow-hidden relative">
+          <div className="aspect-video rounded-2xl border-0 bg-surface overflow-hidden relative">
             {embedUrl ? (
               <iframe
                 ref={iframeRef}
                 title={`Lecture ${displayTitle} - Saison ${selectedSeason} Épisode ${selectedEpisode}`}
                 src={embedUrl}
                 allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                className="w-full h-full"
-                loading="lazy"
+                className="block w-full h-full border-0"
+                loading="eager"
                 onLoad={() => setIframeLoadError(false)}
                 onError={() => setIframeLoadError(true)}
               />
@@ -417,9 +428,9 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
           </details>
         </div>
 
-        {/* Sidebar : informations */}
-        <div className="col-span-1 lg:col-span-1 space-y-6">
-          <section className="space-y-3">
+        {/* Sidebar : informations + sélecteur d'épisodes */}
+        <div className="col-span-1 lg:col-span-1 flex flex-col space-y-6 h-full min-h-0">
+          <section className="space-y-3 shrink-0">
             <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">Informations</h3>
             <div className="grid gap-2 text-sm">
               <div className="flex justify-between">
@@ -444,6 +455,154 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                 <span className="text-muted-foreground">Épisodes (AniList)</span>
                 <span>{totalEpisodes}</span>
               </div>
+            </div>
+          </section>
+
+          {/* Panneau sélecteur d'épisodes */}
+          <section className="flex-1 min-h-0 flex flex-col space-y-4">
+            {/* Onglets pilule */}
+            <div className="rounded-full border border-white/10 bg-white/5 p-1">
+              <button
+                onClick={() => setEpisodePanelTab("episodes")}
+                className={cn(
+                  "rounded-full px-3 py-1.5 text-xs font-medium transition",
+                  episodePanelTab === "episodes"
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-white/70 hover:text-white",
+                )}
+              >
+                Épisodes · {totalEpisodes}
+              </button>
+              <button
+                onClick={() => setEpisodePanelTab("langues")}
+                className={cn(
+                  "rounded-full px-3 py-1.5 text-xs font-medium transition",
+                  episodePanelTab === "langues"
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-white/70 hover:text-white",
+                )}
+              >
+                Langues · {(matched.languages?.length ?? 0)}
+              </button>
+            </div>
+
+            {/* Contenu des onglets */}
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+              {episodePanelTab === "episodes" ? (
+                <>
+                  {totalEpisodes > 1 && (
+                    <div className="flex items-center gap-2 px-2 mb-1">
+                      <label className="text-xs text-white/50">Saison</label>
+                      <select
+                        value={selectedSeason}
+                        onChange={(e) => setSelectedSeason(Number(e.target.value))}
+                        className="bg-white/5 border border-white/10 rounded px-2 py-1 text-xs text-white"
+                      >
+                        {Array.from(
+                          { length: Math.ceil(totalEpisodes / 12) },
+                          (_, i) => i + 1,
+                        ).map((s) => (
+                          <option key={s} value={s}>
+                            Saison {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {episodesInSeason.map((ep) => {
+                    const isActive = ep.n === selectedEpisode;
+                    const epTitle = ep.name;
+                    return (
+                      <button
+                        key={ep.n}
+                        onClick={() => setSelectedEpisode(ep.n)}
+                        className={cn(
+                          "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition",
+                          isActive
+                            ? "border-white/30 bg-white/[0.06]"
+                            : "border-transparent hover:bg-white/[0.04] hover:border-white/15",
+                        )}
+                      >
+                        <div className="shrink-0">
+                          <div className="w-24 sm:w-28 aspect-video rounded-lg object-cover bg-surface/50">
+                            {coverImage ? (
+                              <img
+                                src={coverImage}
+                                alt={`Épisode ${ep.n}`}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-white truncate">
+                              E{String(ep.n).padStart(2, "0")}
+                            </span>
+                            <span className="text-xs text-white truncate">{epTitle}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-xs text-white/60">
+                            {isActive ? (
+                              <>
+                                <span>En lecture</span>
+                                {totalEpisodes > 0 && (
+                                  <span>· {Math.round(totalEpisodes / 4)} min</span>
+                                )}
+                              </>
+                            ) : (
+                              <span>Saison {selectedSeason}</span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  {(matched.languages ?? ["VOSTFR", "VF"]).map((l) => {
+                    const isActive = lang === l;
+                    return (
+                      <button
+                        key={l}
+                        onClick={() => setLang(l as Lang)}
+                        className={cn(
+                          "flex items-center justify-between rounded-xl border px-3 py-2.5 transition",
+                          isActive
+                            ? "border-white/30 bg-white/[0.06]"
+                            : "border-transparent hover:bg-white/[0.04] hover:border-white/15",
+                        )}
+                      >
+                        <span className={cn("text-xs font-medium", isActive ? "text-white" : "text-white/70")}>
+                          {l}
+                        </span>
+                        {isActive && <span className="text-xs text-white/50">Actif</span>}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+
+            {/* Bouton Suivant fixe en bas */}
+            <div className="border-t border-white/10 pt-3 mt-2 shrink-0">
+              <button
+                onClick={() => {
+                  const nextEp = selectedEpisode + 1;
+                  if (nextEp <= totalEpisodes) {
+                    setSelectedEpisode(nextEp);
+                  }
+                }}
+                disabled={selectedEpisode >= totalEpisodes}
+                className={cn(
+                  "w-full flex items-center justify-center gap-2 rounded-full border border-white/10 bg-white text-black font-semibold px-4 py-2.5 transition",
+                  selectedEpisode >= totalEpisodes
+                    ? "opacity-50 cursor-not-allowed"
+                    : "hover:bg-white/90",
+                )}
+              >
+                <span>Suivant · Saison {selectedSeason} · E{String(selectedEpisode + 1).padStart(2, "0")} ›</span>
+              </button>
             </div>
           </section>
         </div>

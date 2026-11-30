@@ -10,6 +10,7 @@ import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { setTrailerMuted, trailerEmbedUrl, trailerProvider } from "@/lib/trailers";
 import { useThemePreferences } from "@/lib/theme";
+import { useProfile } from "@/lib/profiles";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/anime/$id")({
@@ -58,6 +59,7 @@ function AnimePage() {
 
 function AnimeView({ media }: { media: MediaDetail }) {
   const { preferences } = useThemePreferences();
+  const { activeProfileId, addToWatchList, removeFromWatchList, updateWatchEntry } = useProfile();
   const [tab, setTab] = useState<Tab>("Épisodes");
   const [episode, setEpisode] = useState(1);
   const [lang, setLang] = useState<"VOSTFR" | "VF">(preferences.defaultLanguage);
@@ -71,6 +73,33 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const provider = trailerProvider(media.trailer?.site);
   const trailerUrl = trailerEmbedUrl(media.trailer, preferences.mutedByDefault);
   const fallbackImage = media.bannerImage ?? media.coverImage.extraLarge ?? media.coverImage.large;
+
+  // Synchroniser l'état "dans ma liste" avec l'API serveur
+  useEffect(() => {
+    if (!activeProfileId) return;
+    if (inList) {
+      const status = fav ? "Favoris" : "À voir";
+      addToWatchList({
+        animeId: media.id,
+        title,
+        coverImage: media.coverImage.extraLarge ?? media.coverImage.large ?? null,
+        status,
+        episode: 1,
+        totalEpisodes: total,
+        language: lang,
+      });
+    } else {
+      removeFromWatchList(media.id);
+    }
+  }, [inList, activeProfileId, addToWatchList, removeFromWatchList, media.id, title, fav, total, lang]);
+
+  // Synchroniser l'état favori avec l'API serveur
+  useEffect(() => {
+    if (!activeProfileId) return;
+    if (inList) {
+      updateWatchEntry(media.id, { status: fav ? "Favoris" : "À voir" });
+    }
+  }, [fav, inList, activeProfileId, updateWatchEntry, media.id]);
 
   useEffect(() => {
     setLang(preferences.defaultLanguage);

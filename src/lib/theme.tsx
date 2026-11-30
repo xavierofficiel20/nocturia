@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { AuthContext, useAuth } from "@/lib/auth";
 
 export const THEMES = [
@@ -308,37 +307,37 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, []);
 
-  // Charger les préférences depuis Supabase à la connexion
+  // Charger les préférences depuis l'API serveur à la connexion
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !user) return;
+    if (!user) return;
 
     const loadSettings = async () => {
-      if (!supabase) return;
       try {
-        const { data, error } = await supabase
-          .from("user_settings")
-          .select("*")
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        if (error) throw error;
-
-        if (data) {
-          const cloudPrefs = dbSettingsToPreferences(data);
-          setPreferences(cloudPrefs);
+        const res = await fetch("/api/settings", { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.ok && data.settings) {
+          const cloudPrefs = normalizePreferences(data.settings.preferences ?? {});
+          // Appliquer aussi default_language et theme depuis les settings plats
+          const merged: ThemePreferences = {
+            ...cloudPrefs,
+            defaultLanguage: (data.settings.default_language as ThemePreferences["defaultLanguage"]) ?? cloudPrefs.defaultLanguage,
+            theme: (data.settings.theme as ThemePreferences["theme"]) ?? cloudPrefs.theme,
+          };
+          setPreferences(merged);
           try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudPrefs));
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
           } catch {
             /* storage unavailable */
           }
         }
       } catch (err) {
-        console.error("[Theme] Erreur chargement Supabase:", err);
+        console.error("[Theme] Erreur chargement paramètres API:", err);
       }
     };
 
     loadSettings();
-  }, [user, isSupabaseConfigured, supabase]);
+  }, [user]);
 
   useEffect(() => {
     if (!ready) return;
@@ -350,27 +349,37 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [preferences, ready]);
 
-  // Sauvegarder dans Supabase (debounced) à chaque changement
+  // Sauvegarder dans l'API serveur (debounced) à chaque changement
   useEffect(() => {
-    if (!ready || !isSupabaseConfigured || !supabase || !user) return;
+    if (!ready || !user) return;
 
     if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     saveSettingsRef.current = setTimeout(async () => {
-      if (!supabase) return;
       try {
-        await supabase.from("user_settings").upsert(
-          preferencesToDbSettings(preferences, user.id),
-          { onConflict: "user_id" },
-        );
+        const res = await fetch("/api/settings", {
+          method: "PUT",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            default_language: preferences.defaultLanguage,
+            muted_by_default: preferences.mutedByDefault,
+            background_trailers: preferences.backgroundTrailers,
+            theme: preferences.theme,
+            preferences,
+          }),
+        });
+        if (!res.ok) {
+          console.error("[Theme] Erreur sauvegarde paramètres API:", res.status);
+        }
       } catch (err) {
-        console.error("[Theme] Erreur sauvegarde Supabase:", err);
+        console.error("[Theme] Erreur sauvegarde paramètres API:", err);
       }
     }, 500);
 
     return () => {
       if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     };
-  }, [preferences, ready, user, isSupabaseConfigured, supabase]);
+  }, [preferences, ready, user]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {

@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { handleAuthRoutes } from "./lib/auth.routes";
 import { handleWatchRoutes } from "./lib/watch.routes";
 import { handleProfilesRoutes } from "./lib/profiles.routes";
+import { handleSettingsRoutes } from "./lib/settings.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -61,7 +62,11 @@ export default {
       const profilesResponse = await handleProfilesRoutes(request);
       if (profilesResponse) return profilesResponse;
 
-      // 3. Intercepter les routes watch (progression, historique, liste)
+      // 3. Intercepter les routes paramètres (GET/PUT/PATCH /api/settings)
+      const settingsResponse = await handleSettingsRoutes(request);
+      if (settingsResponse) return settingsResponse;
+
+      // 4. Intercepter les routes watch (progression, historique, liste)
       const watchResponse = await handleWatchRoutes(request);
       if (watchResponse) return watchResponse;
 

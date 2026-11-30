@@ -29,7 +29,7 @@ function errorResponse(message: string, status = 500, details?: unknown): Respon
 
 /** Récupère ou crée le profil par défaut pour l'utilisateur Discord.
  * Retourne le profileId ou null en cas d'erreur. */
-async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>, discordId: string): Promise<string | null> {
+async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>, discordId: string): Promise<string | undefined> {
   // Chercher le profil principal
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
@@ -45,7 +45,7 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
       details: profileError.details,
       discordId 
     });
-    return null;
+    return undefined;
   }
 
   if (profile) {
@@ -69,7 +69,7 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
       details: firstProfileError.details,
       discordId 
     });
-    return null;
+    return undefined;
   }
 
   if (firstProfile) {
@@ -98,7 +98,7 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
       details: createError?.details,
       discordId 
     });
-    return null;
+    return undefined;
   }
 
   console.log("[Watch Routes] ✅ Nouveau profil créé", { profileId: newProfile.id, discordId });
@@ -245,13 +245,17 @@ export async function handleWatchList(request: Request): Promise<Response> {
 /* ------------------------------------------------------------------ */
 
 interface ProgressPayload {
+  profileId?: string;
   animeId: number;
-  tmdb: number;
-  type: "tv" | "movie";
+  tmdb?: number;
+  type?: "tv" | "movie";
   season: number;
   episode: number;
   lang: "VOSTFR" | "VF";
   progressSeconds?: number;
+  title?: string;
+  coverImage?: string | null;
+  totalEpisodes?: number;
 }
 
 export async function handleWatchProgress(request: Request): Promise<Response> {
@@ -268,9 +272,9 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     return errorResponse("Body JSON invalide", 400, { parseError: String(e) });
   }
 
-  const { animeId, tmdb, type, season, episode, lang, progressSeconds = 0 } = payload;
+  const { profileId: requestedProfileId, animeId, tmdb, type, season, episode, lang, progressSeconds = 0, title, coverImage, totalEpisodes } = payload;
 
-  if (!animeId || !tmdb || !type || !season || !episode) {
+  if (!animeId || !season || !episode || !lang) {
     return errorResponse("Champs requis manquants", 400, { received: payload });
   }
 
@@ -287,8 +291,11 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message, sessionDiscordId: session.discordId });
   }
 
-  // Récupérer ou créer le profil
-  const profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
+  // Résoudre le profileId : utiliser celui fourni ou le profil principal
+  let profileId = requestedProfileId;
+  if (!profileId) {
+    profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
+  }
   if (!profileId) {
     return errorResponse("Impossible de récupérer/créer le profil", 500);
   }
@@ -298,11 +305,11 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
   const historyPayload = {
     profile_id: profileId,
     anime_id: animeId,
-    title: `Anime ${animeId}`,
-    cover_image: null,
+    title: title ?? `Anime ${animeId}`,
+    cover_image: coverImage ?? null,
     season,
     episode,
-    total_episodes: 12,
+    total_episodes: totalEpisodes ?? 12,
     language: lang,
     updated_at: now,
     progress_seconds: progressSeconds,
@@ -333,11 +340,11 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
   const listPayload = {
     profile_id: profileId,
     anime_id: animeId,
-    title: `Anime ${animeId}`,
-    cover_image: null,
+    title: title ?? `Anime ${animeId}`,
+    cover_image: coverImage ?? null,
     status: "En cours",
     episode,
-    total_episodes: 12,
+    total_episodes: totalEpisodes ?? 12,
     language: lang,
     updated_at: now,
   };
@@ -361,6 +368,191 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
 }
 
 /* ------------------------------------------------------------------ */
+/*  POST /api/watch/list — Ajouter / mettre à jour dans Ma Liste       */
+/* ------------------------------------------------------------------ */
+
+interface WatchListBody {
+  profileId?: string;
+  animeId: number;
+  title: string;
+  coverImage?: string | null;
+  status?: "En cours" | "À voir" | "Terminés" | "Favoris";
+  episode?: number;
+  totalEpisodes?: number;
+  language?: "VOSTFR" | "VF";
+}
+
+export async function handleWatchListCreate(request: Request): Promise<Response> {
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    return errorResponse("Non authentifié", 401);
+  }
+
+  let body: WatchListBody;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return errorResponse("Body JSON invalide", 400, { parseError: String(e) });
+  }
+
+  if (!body.animeId || !body.title) {
+    return errorResponse("animeId et title requis", 400, { received: body });
+  }
+
+  const supabase = getSupabaseServer();
+
+  const { data: dbUser, error: userError } = await supabase
+    .from("users")
+    .select("discord_id")
+    .eq("discord_id", session.discordId)
+    .single();
+
+  if (userError || !dbUser) {
+    return errorResponse("Utilisateur non trouvé", 404);
+  }
+
+  let profileId = body.profileId;
+  if (!profileId) {
+    profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
+  }
+  if (!profileId) {
+    return errorResponse("Impossible de récupérer/créer le profil", 404);
+  }
+
+  const now = new Date().toISOString();
+  const listPayload = {
+    profile_id: profileId,
+    anime_id: body.animeId,
+    title: body.title,
+    cover_image: body.coverImage ?? null,
+    status: body.status ?? "À voir",
+    episode: body.episode ?? 1,
+    total_episodes: body.totalEpisodes ?? 12,
+    language: body.language ?? "VOSTFR",
+    updated_at: now,
+  };
+
+  const { error } = await supabase
+    .from("watch_list")
+    .upsert(listPayload, { onConflict: "profile_id,anime_id" });
+
+  if (error) {
+    console.error("[Watch Routes] Erreur upsert watch_list:", error);
+    return errorResponse("Erreur sauvegarde liste", 500, { error: error.message });
+  }
+
+  return jsonResponse({ ok: true, profileId, animeId: body.animeId });
+}
+
+/* ------------------------------------------------------------------ */
+/*  DELETE /api/watch/list — Supprimer de Ma Liste                     */
+/* ------------------------------------------------------------------ */
+
+export async function handleWatchListDelete(request: Request): Promise<Response> {
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    return errorResponse("Non authentifié", 401);
+  }
+
+  let body: { animeId: number; profileId?: string };
+  try {
+    body = await request.json();
+  } catch (e) {
+    return errorResponse("Body JSON invalide", 400, { parseError: String(e) });
+  }
+
+  if (!body.animeId) {
+    return errorResponse("animeId requis", 400);
+  }
+
+  const supabase = getSupabaseServer();
+
+  const { data: dbUser, error: userError } = await supabase
+    .from("users")
+    .select("discord_id")
+    .eq("discord_id", session.discordId)
+    .single();
+
+  if (userError || !dbUser) {
+    return errorResponse("Utilisateur non trouvé", 404);
+  }
+
+  let profileId = body.profileId;
+  if (!profileId) {
+    profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
+  }
+  if (!profileId) {
+    return errorResponse("Impossible de récupérer/créer le profil", 404);
+  }
+
+  const { error } = await supabase
+    .from("watch_list")
+    .delete()
+    .eq("profile_id", profileId)
+    .eq("anime_id", body.animeId);
+
+  if (error) {
+    return errorResponse("Erreur suppression liste", 500, { error: error.message });
+  }
+
+  return jsonResponse({ ok: true, deleted: true });
+}
+
+/* ------------------------------------------------------------------ */
+/*  DELETE /api/watch/history — Supprimer un animé de l'historique     */
+/* ------------------------------------------------------------------ */
+
+export async function handleWatchHistoryDelete(request: Request): Promise<Response> {
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    return errorResponse("Non authentifié", 401);
+  }
+
+  let body: { animeId: number; profileId?: string };
+  try {
+    body = await request.json();
+  } catch (e) {
+    return errorResponse("Body JSON invalide", 400, { parseError: String(e) });
+  }
+
+  if (!body.animeId) {
+    return errorResponse("animeId requis", 400);
+  }
+
+  const supabase = getSupabaseServer();
+
+  const { data: dbUser, error: userError } = await supabase
+    .from("users")
+    .select("discord_id")
+    .eq("discord_id", session.discordId)
+    .single();
+
+  if (userError || !dbUser) {
+    return errorResponse("Utilisateur non trouvé", 404);
+  }
+
+  let profileId = body.profileId;
+  if (!profileId) {
+    profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
+  }
+  if (!profileId) {
+    return errorResponse("Impossible de récupérer/créer le profil", 404);
+  }
+
+  const { error } = await supabase
+    .from("watch_history")
+    .delete()
+    .eq("profile_id", profileId)
+    .eq("anime_id", body.animeId);
+
+  if (error) {
+    return errorResponse("Erreur suppression historique", 500, { error: error.message });
+  }
+
+  return jsonResponse({ ok: true, deleted: true });
+}
+
+/* ------------------------------------------------------------------ */
 /*  Router principal pour /api/watch/*                                 */
 /* ------------------------------------------------------------------ */
 
@@ -376,9 +568,12 @@ export async function handleWatchRoutes(request: Request): Promise<Response | nu
     switch (subPath) {
       case "/history":
         if (request.method === "GET") return handleWatchHistory(request);
+        if (request.method === "DELETE") return handleWatchHistoryDelete(request);
         break;
       case "/list":
         if (request.method === "GET") return handleWatchList(request);
+        if (request.method === "POST") return handleWatchListCreate(request);
+        if (request.method === "DELETE") return handleWatchListDelete(request);
         break;
       case "/progress":
         if (request.method === "POST") return handleWatchProgress(request);

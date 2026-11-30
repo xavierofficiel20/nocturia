@@ -111,7 +111,9 @@ CREATE TABLE IF NOT EXISTS public.user_settings (
   default_language TEXT CHECK (default_language IN ('VOSTFR', 'VF')) DEFAULT 'VOSTFR',
   muted_by_default BOOLEAN DEFAULT FALSE,
   background_trailers BOOLEAN DEFAULT TRUE,
-  theme TEXT DEFAULT 'system',
+  theme TEXT DEFAULT 'violet',
+  active_profile_id UUID,
+  preferences JSONB DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );

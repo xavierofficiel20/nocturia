@@ -252,6 +252,29 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     } catch { /* ignore */ }
   }, [activeProfileId]);
 
+  // Synchroniser activeProfileId dans /api/settings quand l'utilisateur est connecté
+  useEffect(() => {
+    if (!user || !activeProfileId) return;
+
+    const syncActiveProfile = async () => {
+      try {
+        const res = await fetch("/api/settings", {
+          method: "PUT",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active_profile_id: activeProfileId }),
+        });
+        if (!res.ok) {
+          console.error("[Profiles] Erreur synchronisation active_profile_id:", res.status);
+        }
+      } catch (err) {
+        console.error("[Profiles] Erreur synchronisation active_profile_id:", err);
+      }
+    };
+
+    syncActiveProfile();
+  }, [user, activeProfileId]);
+
   useEffect(() => {
     const handleAuthChange = () => {
       if (user && isCloudReady && activeProfileId) loadWatchDataForProfile(activeProfileId);
