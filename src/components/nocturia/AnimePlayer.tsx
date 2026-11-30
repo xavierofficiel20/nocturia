@@ -4,15 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   findHeiwaAnimeFromAniList,
-  getHeiwaAnimeSeasons,
-  getHeiwaSeasonEpisodes,
-  getHeiwaEpisodeSource,
-  type HeiwaAnime,
-  type HeiwaSeason,
-  type HeiwaEpisode,
-  type HeiwaSource,
+  type HeiwaMatchedAnime,
 } from "@/lib/heiwa.server.fn";
-import { Play, RefreshCw, Tv, Volume2, VolumeX } from "lucide-react";
+import { Play, RefreshCw, Tv, Volume2, VolumeX, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Lang = "VOSTFR" | "VF";
@@ -25,98 +19,78 @@ interface AnimePlayerProps {
   defaultLanguage: Lang;
 }
 
+/** Génère l'URL de l'iframe HeiwaStream selon la doc officielle */
+function buildHeiwaEmbedUrl(
+  tmdb: number,
+  type: "tv" | "movie",
+  season: number,
+  episode: number,
+  lang: Lang,
+  siteId: string,
+): string {
+  const base = `https://heiwastream.fr/embed/${type}/${tmdb}`;
+  const params = new URLSearchParams({
+    season: String(season),
+    episode: String(episode),
+    site: siteId,
+    lang: lang === "VF" ? "vf" : "vostfr",
+  });
+  return `${base}?${params.toString()}`;
+}
+
 function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguage }: AnimePlayerProps) {
   const displayTitle = title.english ?? title.romaji ?? title.native ?? "Sans titre";
   const [lang, setLang] = useState<Lang>(defaultLanguage);
-  const [selectedSeason, setSelectedSeason] = useState<HeiwaSeason | null>(null);
-  const [selectedEpisode, setSelectedEpisode] = useState<HeiwaEpisode | null>(null);
-  const [source, setSource] = useState<HeiwaSource | null>(null);
+  const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
-  const videoRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  // Site ID public pour l'embed (clé publique, pas secrète)
+  const siteId = (import.meta.env as Record<string, string>)['VITE_HEIWA_SITE_ID'] || "pk_ugCpAa3QbiMFjy7x";
 
   /* --- Étape 1 : trouver l'animé HeiwaStream correspondant à l'AniList --- */
-  const { data: heiwaAnime, isLoading: finding, error: findError } = useQuery({
-    queryKey: ["heiwa", "find", animeId],
+  const { data: matched, isLoading: finding, error: findError, isError: findIsError } = useQuery({
+    queryKey: ["heiwa", "find", animeId, title],
     queryFn: async () => {
-      const result = await findHeiwaAnimeFromAniList({ data: { title } });
-      return result.anime;
+      console.log("[AnimePlayer] lancement recherche", { animeId, title });
+      try {
+        const result = await findHeiwaAnimeFromAniList({ data: { title, synonyms: null } });
+        console.log("[AnimePlayer] résultat recherche", { animeId, found: !!result.anime, anime: result.anime });
+        return result.anime;
+      } catch (err) {
+        console.error("[AnimePlayer] erreur recherche", { animeId, error: err });
+        throw err;
+      }
     },
-    enabled: animeId > 0,
+    enabled: animeId > 0 && !!title,
     staleTime: 1000 * 60 * 30,
+    retry: 1,
+    retryDelay: 1000,
   });
 
-  /* --- Étape 2 : charger les saisons de l'animé HeiwaStream --- */
-  const { data: seasons, isLoading: loadingSeasons } = useQuery({
-    queryKey: ["heiwa", "seasons", heiwaAnime?.id],
-    queryFn: async () => {
-      const result = await getHeiwaAnimeSeasons({ data: { id: String(heiwaAnime!.id) } });
-      return result.seasons;
-    },
-    enabled: !!heiwaAnime,
-    staleTime: 1000 * 60 * 30,
-  });
+  const hasMatched = !!matched;
+  const isFinding = finding;
 
-  /* --- Étape 3 : charger les épisodes de la saison sélectionnée --- */
-  const { data: episodes, isLoading: loadingEpisodes } = useQuery({
-    queryKey: ["heiwa", "episodes", selectedSeason?.id],
-    queryFn: async () => {
-      const result = await getHeiwaSeasonEpisodes({ data: { seasonId: String(selectedSeason!.id) } });
-      return result.episodes;
-    },
-    enabled: !!selectedSeason,
-    staleTime: 1000 * 60 * 10,
-  });
-
-  /* --- Étape 4 : charger la source de l'épisode sélectionné --- */
-  const { data: sources, isLoading: loadingSource, error: sourceError } = useQuery({
-    queryKey: ["heiwa", "source", selectedEpisode?.id, lang],
-    queryFn: async () => {
-      const result = await getHeiwaEpisodeSource({ data: { episodeId: String(selectedEpisode!.id) } });
-      return result.sources.filter((s) => s.language === lang);
-    },
-    enabled: !!selectedEpisode,
-    staleTime: 1000 * 60 * 5,
-  });
-
-  useEffect(() => {
-    if (sources && sources.length > 0) {
-      setSource(sources[0] ?? null);
-    } else if (sources && sources.length === 0) {
-      setError(`Aucune source ${lang} disponible pour cet épisode.`);
-    }
-  }, [sources, lang]);
-
-  useEffect(() => {
-    if (sourceError) {
-      setError(sourceError.message);
-    }
-  }, [sourceError]);
-
-  const hasAnime = !!heiwaAnime;
-  const isLoading = finding || loadingSeasons || loadingEpisodes || loadingSource;
-
-  /* Sélectionne la première saison par défaut */
-  useEffect(() => {
-    if (seasons && seasons.length > 0 && !selectedSeason) {
-      setSelectedSeason(seasons[0] ?? null);
-    }
-  }, [seasons, selectedSeason]);
+  /* Génère l'URL de l'iframe à chaque changement de saison/épisode/langue */
+  const embedUrl = useMemo(() => {
+    if (!matched) return null;
+    return buildHeiwaEmbedUrl(matched.tmdb, matched.type, selectedSeason, selectedEpisode, lang, siteId);
+  }, [matched, selectedSeason, selectedEpisode, lang, siteId]);
 
   /* Réinitialise l'épisode quand la saison change */
   useEffect(() => {
-    setSelectedEpisode(null);
-    setSource(null);
+    setSelectedEpisode(1);
     setError(null);
   }, [selectedSeason]);
 
-  /* Réinitialise la source quand l'épisode ou la langue change */
+  /* Réinitialise l'erreur quand la langue change */
   useEffect(() => {
-    setSource(null);
     setError(null);
-  }, [selectedEpisode, lang]);
+  }, [lang]);
 
-  /* État : animé non trouvé sur HeiwaStream */
-  if (!finding && !hasAnime && !findError) {
+  /* État : en cours de recherche */
+  if (isFinding) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-20 text-center">
         <div className="flex items-center justify-center gap-2 text-muted-foreground">
@@ -126,7 +100,27 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     );
   }
 
-  if (!hasAnime && !finding) {
+  /* État : erreur lors de la recherche */
+  if (findIsError) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-20 text-center">
+        <RefreshCw className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
+        <h2 className="text-xl font-semibold text-foreground">Erreur de recherche</h2>
+        <p className="mt-2 text-muted-foreground">
+          {findError?.message || "Impossible de contacter HeiwaStream."}
+        </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:brightness-110"
+        >
+          <RefreshCw className="h-4 w-4" /> Réessayer
+        </button>
+      </div>
+    );
+  }
+
+  /* État : animé non trouvé sur HeiwaStream */
+  if (!hasMatched) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-20 text-center">
         <Tv className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
@@ -144,15 +138,13 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     );
   }
 
-  /* État : erreur API */
-  if (findError || sourceError || error) {
+  /* État : erreur de lecture */
+  if (error) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-20 text-center">
         <RefreshCw className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
         <h2 className="text-xl font-semibold text-foreground">Erreur de lecture</h2>
-        <p className="mt-2 text-muted-foreground">
-          {(error || findError?.message || sourceError?.message || "Une erreur est survenue.")}
-        </p>
+        <p className="mt-2 text-muted-foreground">{error}</p>
         <button
           onClick={() => window.location.reload()}
           className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:brightness-110"
@@ -163,161 +155,141 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     );
   }
 
-  /* État : chargement */
-  if (isLoading && !hasAnime) {
-    return (
-      <div className="mx-auto max-w-3xl px-5 py-20 text-center">
-        <div className="flex items-center justify-center gap-2 text-muted-foreground">
-          Recherche de l'animé sur HeiwaStream…
-        </div>
-      </div>
-    );
-  }
-
-  /* État : prêt à lire */
+  /* --- Lecteur prêt --- */
   return (
     <div className="mx-auto max-w-[1400px] px-5 sm:px-10 py-8">
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        {/* Lecteur vidéo */}
+        {/* Lecteur vidéo (iframe HeiwaStream) */}
         <div className="col-span-1 lg:col-span-1">
           <div className="aspect-video rounded-2xl border border-line bg-surface overflow-hidden relative">
-            {source ? (
-              <div className="absolute inset-0 flex items-center justify-center bg-black">
-                <iframe
-                  ref={videoRef}
-                  title={`Lecture ${displayTitle} - Épisode ${selectedEpisode?.number}`}
-                  src={source.url}
-                  allow="autoplay; encrypted-media; picture-in-picture"
-                  className="w-full h-full"
-                  loading="lazy"
-                />
-              </div>
+            {embedUrl ? (
+              <iframe
+                ref={iframeRef}
+                title={`Lecture ${displayTitle} - Saison ${selectedSeason} Épisode ${selectedEpisode}`}
+                src={embedUrl}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                className="w-full h-full"
+                loading="lazy"
+                onError={() => setError("Impossible de charger le lecteur HeiwaStream.")}
+              />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground">
-                {selectedEpisode ? (
-                  <>
-                    <Tv className="h-10 w-10 mb-2 opacity-50" />
-                    <p className="text-sm">Sélectionnez une source de lecture</p>
-                  </>
-                ) : (
-                  <>
-                    <Tv className="h-10 w-10 mb-2 opacity-50" />
-                    <p className="text-sm">Sélectionnez un épisode pour commencer</p>
-                  </>
-                )}
+                <Tv className="h-10 w-10 mb-2 opacity-50" />
+                <p className="text-sm">Préparation du lecteur…</p>
               </div>
             )}
           </div>
 
-          {source && selectedEpisode && (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <span className="text-xs font-medium text-muted-foreground">
-                Épisode {selectedEpisode.number} — {selectedEpisode.title ?? "Sans titre"}
-              </span>
-              <div role="radiogroup" aria-label="Langue" className="inline-flex gap-1 rounded-full border border-line bg-surface p-1">
-                {(["VOSTFR", "VF"] as Lang[]).map((l) => (
-                  <button
-                    key={l}
-                    role="radio"
-                    aria-checked={lang === l}
-                    onClick={() => setLang(l)}
-                    className={cn(
-                      "px-3 py-1.5 rounded-md text-xs font-medium transition",
-                      lang === l
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {l}
-                  </button>
+          {/* Contrôles : Saison / Épisode / Langue */}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            {/* Sélecteur de saison */}
+            <div className="relative" role="combobox" aria-label="Saison">
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line bg-surface text-sm font-medium text-foreground hover:bg-accent transition"
+                aria-expanded="false"
+                aria-haspopup="listbox"
+              >
+                <span>Saison {selectedSeason}</span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+              </button>
+              {/* Pour simplifier, on utilise un select natif */}
+              <select
+                value={selectedSeason}
+                onChange={(e) => setSelectedSeason(Number(e.target.value))}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+                aria-label="Saison"
+              >
+                {Array.from({ length: totalEpisodes > 0 ? 1 : 1 }, (_, i) => i + 1).map((s) => (
+                  <option key={s} value={s}>Saison {s}</option>
                 ))}
-              </div>
-              {loadingSource && (
-                <span className="text-xs text-muted-foreground animate-pulse">Chargement de la source…</span>
-              )}
+              </select>
             </div>
-          )}
+
+            {/* Sélecteur d'épisode */}
+            <div className="relative" role="combobox" aria-label="Épisode">
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line bg-surface text-sm font-medium text-foreground hover:bg-accent transition"
+                aria-expanded="false"
+                aria-haspopup="listbox"
+              >
+                <span>Épisode {selectedEpisode}</span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+              </button>
+              <select
+                value={selectedEpisode}
+                onChange={(e) => setSelectedEpisode(Number(e.target.value))}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+                aria-label="Épisode"
+              >
+                {Array.from({ length: totalEpisodes }, (_, i) => i + 1).map((ep) => (
+                  <option key={ep} value={ep}>Épisode {ep}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Sélecteur de langue */}
+            <div role="radiogroup" aria-label="Langue" className="inline-flex gap-1 rounded-full border border-line bg-surface p-1">
+              {(["VOSTFR", "VF"] as Lang[]).map((l) => (
+                <button
+                  key={l}
+                  role="radio"
+                  aria-checked={lang === l}
+                  onClick={() => setLang(l)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-md text-xs font-medium transition",
+                    lang === l
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Infos techniques discrètes */}
+          <details className="mt-4 text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none flex items-center gap-1">
+              <span>Détails techniques</span>
+              <ChevronDown className="h-3 w-3" />
+            </summary>
+            <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px] max-h-32">
+              {JSON.stringify({ tmdb: matched.tmdb, type: matched.type, season: selectedSeason, episode: selectedEpisode, lang, siteId }, null, 2)}
+            </pre>
+          </details>
         </div>
 
-        {/* Sidebar : saisons et épisodes */}
+        {/* Sidebar : informations */}
         <div className="col-span-1 lg:col-span-1 space-y-6">
-          {!heiwaAnime ? null : (
-            <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">Saisons</h3>
-              {loadingSeasons ? (
-                <div className="h-8 w-24 animate-pulse rounded bg-surface" />
-              ) : seasons && seasons.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {seasons.map((s: HeiwaSeason) => (
-                    <button
-                      key={s.id}
-                      onClick={() => setSelectedSeason(s)}
-                      className={cn(
-                        "px-3 py-2 rounded-lg text-sm font-medium transition border",
-                        selectedSeason?.id === s.id
-                          ? "bg-primary border-primary text-primary-foreground"
-                          : "border-line bg-surface text-muted-foreground hover:border-ring hover:text-foreground",
-                      )}
-                    >
-                      Saison {s.number}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="mx-auto max-w-xs px-5 py-12 text-center">
-                  <Tv className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-                  <p className="text-sm text-muted-foreground">
-                    Aucune saison retournée pour cet animé.
-                  </p>
-                  <details className="mt-3 text-xs text-muted-foreground text-left">
-                    <summary className="cursor-pointer select-none">Détails techniques</summary>
-                    <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
-                      {JSON.stringify({ heiwaAnimeId: heiwaAnime?.id, seasonsCount: seasons?.length ?? 0 }, null, 2)}
-                    </pre>
-                  </details>
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">Informations</h3>
+            <div className="grid gap-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">TMDB ID</span>
+                <span className="font-mono">{matched.tmdb}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Type</span>
+                <span>{matched.type === "tv" ? "Série TV" : "Film"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Titre HeiwaStream</span>
+                <span className="truncate max-w-[150px]">{matched.title}</span>
+              </div>
+              {matched.languages && matched.languages.length > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Langues dispo</span>
+                  <span>{matched.languages.join(", ")}</span>
                 </div>
               )}
-            </section>
-          )}
-
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">Épisodes</h3>
-            {loadingEpisodes ? (
-              <div className="h-8 w-24 animate-pulse rounded bg-surface" />
-            ) : episodes && episodes.length > 0 ? (
-              <div className="grid grid-cols-4 gap-2">
-                {episodes.map((ep: HeiwaEpisode) => (
-                  <button
-                    key={ep.id}
-                    onClick={() => setSelectedEpisode(ep)}
-                    disabled={loadingSource}
-                    className={cn(
-                      "aspect-[16/9] rounded-lg overflow-hidden border transition",
-                      selectedEpisode?.id === ep.id
-                        ? "border-primary bg-primary/10"
-                        : "border-line bg-surface hover:border-ring",
-                    )}
-                  >
-                    <div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white/90 bg-black/40">
-                      {ep.number}
-                    </div>
-                  </button>
-                ))}
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Épisodes (AniList)</span>
+                <span>{totalEpisodes}</span>
               </div>
-            ) : (
-              <div className="mx-auto max-w-xs px-5 py-12 text-center">
-                <Tv className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  Aucun épisode retourné pour cette saison.
-                </p>
-                <details className="mt-3 text-xs text-muted-foreground text-left">
-                  <summary className="cursor-pointer select-none">Détails techniques</summary>
-                  <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
-                    {JSON.stringify({ selectedSeason: selectedSeason?.id, episodesCount: episodes?.length ?? 0 }, null, 2)}
-                  </pre>
-                </details>
-              </div>
-            )}
+            </div>
           </section>
         </div>
       </div>

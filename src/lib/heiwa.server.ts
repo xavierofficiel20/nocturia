@@ -2,97 +2,45 @@ import { z } from "zod";
 
 /* ============================================================================
   HeiwaStream API client — serveur uniquement (TanStack Start / Nitropack)
+  Basé sur la doc officielle : https://heiwastream.fr/docs/api
 ============================================================================ */
 
-const RAW_BASE =
-  process.env["HEIWA_API_URL"] ??
-  process.env["VITE_HEIWA_API_URL"] ??
-  "https://heiwastream.fr/api/v1";
-
-/* Supprime tout slash final pour éviter les doubles slashs à la concaténation. */
+const RAW_BASE = process.env["HEIWA_API_URL"] ?? "https://heiwastream.fr/api/v1";
 export const HEIWA_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 
-export const HEIWA_API_KEY =
-  process.env["HEIWA_API_KEY"] ?? process.env["VITE_HEIWA_API_KEY"] ?? "";
+export const HEIWA_API_KEY = process.env["HEIWA_API_KEY"] ?? "";
 
 /* En-têtes conformes à la documentation officielle de l'API HeiwaStream. */
 const heiwaHeaders: HeadersInit = {
   Authorization: `Bearer ${HEIWA_API_KEY}`,
-  "User-Agent": "Nocturia",
+  "User-Agent": "Nocturia/1.0",
   Accept: "application/json",
 };
 
 /* ------------------------------------------------------------------ */
-/*  Types de réponse HeiwaStream                                      */
+/*  Types de réponse HeiwaStream (format réel de l'API)               */
 /* ------------------------------------------------------------------ */
 
-export interface HeiwaAnime {
-  id: string | number;
-  slug?: string;
+/** Résultat unique de l'endpoint /find/:title */
+export interface HeiwaFindResult {
+  type: "movie" | "tv";
+  tmdb: number;
   title: string;
-  romaji?: string | null;
-  english?: string | null;
-  native?: string | null;
-  synonyms?: string[] | null;
-  description?: string | null;
-  coverImage?: string | null;
-  bannerImage?: string | null;
-  status?: string | null;
-  format?: string | null;
-  season?: string | null;
-  seasonYear?: number | null;
-  episodes?: number | null;
-  duration?: number | null;
-  studios?: string[] | null;
-  genres?: string[] | null;
-  averageScore?: number | null;
-  popularity?: number | null;
-  trailer?: { id: string; site: string } | null;
-  nextAiringEpisode?: { episode: number } | null;
+  year?: number;
+  kind?: string;
+  ids?: { tmdb?: number; imdb?: string };
+  languages?: string[];
 }
 
-export interface HeiwaSeason {
-  id: string | number;
-  animeId: string | number;
-  number: number;
-  title?: string | null;
-  episodeCount?: number | null;
-}
-
-export interface HeiwaEpisode {
-  id: string | number;
-  animeId: string | number;
-  seasonId?: string | number | null;
-  seasonNumber?: number | null;
-  number: number;
-  title?: string | null;
-  duration?: number | null;
-  thumbnail?: string | null;
-}
-
-export interface HeiwaSource {
-  id: string | number;
-  episodeId: string | number;
-  language: "VOSTFR" | "VF";
-  quality: string;
-  url: string;
-  isM3u8?: boolean;
-  isIframe?: boolean;
+/** Réponse complète de GET /find/:title */
+export interface HeiwaFindResponse {
+  query: string;
+  results: HeiwaFindResult[];
 }
 
 /* ------------------------------------------------------------------ */
 /*  heiwaFetch — fetch typé et tolérant aux erreurs                   */
 /* ------------------------------------------------------------------ */
-
-function isValidId(value: unknown): value is string | number {
-  if (value === undefined || value === null) return false;
-  if (typeof value === "number") return Number.isFinite(value) && value > 0;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed.length > 0 && trimmed !== "undefined";
-  }
-  return false;
-}
 
 function extractShortBody(text: string): string {
   return text.slice(0, 200).replace(/\s+/g, " ").trim();
@@ -114,8 +62,6 @@ export async function heiwaFetch<T>(path: string): Promise<T> {
 
   const contentType = res.headers.get("content-type") ?? "";
 
-  /* Si la réponse est du HTML (challenge Cloudflare, page d'erreur, etc.),
-     on ne renvoie jamais le HTML brut au frontend. */
   if (contentType.includes("text/html")) {
     const body = await res.text().catch(() => "");
     const short = extractShortBody(body);
@@ -144,22 +90,13 @@ export async function heiwaFetch<T>(path: string): Promise<T> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Gardes d'identifiants                                             */
+/*  Endpoints HeiwaStream (SEULEMENT /find selon la doc)              */
 /* ------------------------------------------------------------------ */
 
-function requireId(label: string, value: unknown): string | number {
-  if (!isValidId(value)) {
-    throw new Error(`[HeiwaStream] identifiant "${label}" invalide ou manquant`);
-  }
-  return value as string | number;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Endpoints HeiwaStream                                             */
-/* ------------------------------------------------------------------ */
-
-/** Recherche d'animé par titre. GET /find/:title */
-export async function heiwaSearchAnime(title: string): Promise<HeiwaAnime[]> {
+/** Recherche d'animé par titre. GET /find/:title
+ *  Réponse: { query: string, results: Array<{ type, tmdb, title, year?, kind?, ids?, languages? }> }
+ */
+export async function heiwaSearchAnime(title: string): Promise<HeiwaFindResult[]> {
   if (!title || typeof title !== "string" || title.trim().length === 0) {
     throw new Error("[HeiwaStream] titre de recherche requis");
   }
@@ -203,59 +140,17 @@ export async function heiwaSearchAnime(title: string): Promise<HeiwaAnime[]> {
   const rawJson = await res.json();
   console.log(`[HeiwaStream] réponse brute /find:`, JSON.stringify(rawJson).slice(0, 500));
 
-  // Gestion des différents formats de réponse possibles
-  let results: HeiwaAnime[] = [];
-  if (Array.isArray(rawJson)) {
-    results = rawJson;
-  } else if (rawJson && typeof rawJson === "object") {
-    if (Array.isArray(rawJson.results)) {
-      results = rawJson.results;
-    } else if (Array.isArray(rawJson.data)) {
-      results = rawJson.data;
-    } else if (Array.isArray(rawJson.anime)) {
-      results = rawJson.anime;
-    } else if (isValidId(rawJson.id)) {
-      results = [rawJson];
-    }
+  // Format réel de l'API : { query: string, results: HeiwaFindResult[] }
+  if (rawJson && typeof rawJson === "object" && Array.isArray(rawJson.results)) {
+    return rawJson.results as HeiwaFindResult[];
   }
 
-  return results;
-}
+  // Fallback si l'API change de format
+  if (Array.isArray(rawJson)) {
+    return rawJson as HeiwaFindResult[];
+  }
 
-/** Détails d'un animé. GET /anime/:id */
-export async function heiwaGetAnime(id: string | number): Promise<HeiwaAnime> {
-  requireId("animeId", id);
-  return heiwaFetch<HeiwaAnime>(`/anime/${encodeURIComponent(String(id))}`);
-}
-
-/** Saisons d'un animé. GET /anime/:id/seasons */
-export async function heiwaGetSeasons(
-  animeId: string | number,
-): Promise<HeiwaSeason[]> {
-  requireId("animeId", animeId);
-  return heiwaFetch<HeiwaSeason[]>(
-    `/anime/${encodeURIComponent(String(animeId))}/seasons`,
-  );
-}
-
-/** Épisodes d'une saison. GET /season/:seasonId/episodes */
-export async function heiwaGetEpisodes(
-  seasonId: string | number,
-): Promise<HeiwaEpisode[]> {
-  requireId("seasonId", seasonId);
-  return heiwaFetch<HeiwaEpisode[]>(
-    `/season/${encodeURIComponent(String(seasonId))}/episodes`,
-  );
-}
-
-/** Source de lecture d'un épisode. GET /episode/:episodeId/source */
-export async function heiwaGetEpisodeSource(
-  episodeId: string | number,
-): Promise<HeiwaSource[]> {
-  requireId("episodeId", episodeId);
-  return heiwaFetch<HeiwaSource[]>(
-    `/episode/${encodeURIComponent(String(episodeId))}/source`,
-  );
+  return [];
 }
 
 /* ------------------------------------------------------------------ */
@@ -312,16 +207,24 @@ export function anilistTitleVariants(
   return variants;
 }
 
+/** Résultat du matching AniList → HeiwaStream */
+export interface HeiwaMatchedAnime {
+  tmdb: number;
+  type: "tv" | "movie";
+  title: string;
+  languages?: string[] | undefined;
+}
+
 /**
  * Trouve un animé HeiwaStream à partir des données AniList (matching par titre).
- * Retourne null si aucune correspondance n'est trouvée.
+ * Retourne { tmdb, type, title, languages } ou null si aucune correspondance.
  */
 export async function findHeiwaAnimeForAniList(
   anime: {
     title: { romaji: string | null; english: string | null; native: string | null };
     synonyms?: string[] | null | undefined;
   },
-): Promise<HeiwaAnime | null> {
+): Promise<HeiwaMatchedAnime | null> {
   const variants = anilistTitleVariants(anime.title, anime.synonyms ?? null);
   console.log(
     `[HeiwaStream] titres testés pour le matching: ${variants.join(", ")}`,
@@ -330,13 +233,27 @@ export async function findHeiwaAnimeForAniList(
   for (const variant of variants) {
     try {
       const results = await heiwaSearchAnime(variant);
-      const candidates = results.filter((c) => isValidId(c.id));
 
-      for (const candidate of candidates) {
+      for (const candidate of results) {
+        // L'API retourne tmdb directement, ou dans ids.tmdb
+        const tmdb = candidate.tmdb ?? candidate.ids?.tmdb;
+        if (!tmdb || typeof tmdb !== "number") continue;
+
         const candTitle = normalize(candidate.title);
         const variantNorm = normalize(variant);
-        if (candTitle === variantNorm || candTitle.includes(variantNorm) || variantNorm.includes(candTitle)) {
-          return candidate;
+        if (
+          candTitle === variantNorm ||
+          candTitle.includes(variantNorm) ||
+          variantNorm.includes(candTitle)
+        ) {
+          const matched: HeiwaMatchedAnime = {
+            tmdb,
+            type: candidate.type,
+            title: candidate.title,
+            languages: candidate.languages,
+          };
+          console.log(`[HeiwaStream] correspondance trouvée:`, matched);
+          return matched;
         }
       }
     } catch (err) {
@@ -353,31 +270,6 @@ export async function findHeiwaAnimeForAniList(
 /*  Schémas Zod pour validation des entrées server functions          */
 /* ------------------------------------------------------------------ */
 
-export const HeiwaSearchSchema = z.object({
-  title: z.string().min(1, "Le titre de recherche est requis"),
-});
-
-export const HeiwaAnimeIdSchema = z.object({
-  id: z
-    .string()
-    .min(1, "L'identifiant d'animé est requis")
-    .refine((v) => v !== "undefined", "Identifiant invalide"),
-});
-
-export const HeiwaSeasonIdSchema = z.object({
-  seasonId: z
-    .string()
-    .min(1, "L'identifiant de saison est requis")
-    .refine((v) => v !== "undefined", "Identifiant invalide"),
-});
-
-export const HeiwaEpisodeIdSchema = z.object({
-  episodeId: z
-    .string()
-    .min(1, "L'identifiant d'épisode est requis")
-    .refine((v) => v !== "undefined", "Identifiant invalide"),
-});
-
 export const HeiwaAniListMatchSchema = z.object({
   title: z.object({
     romaji: z.string().nullable(),
@@ -386,3 +278,5 @@ export const HeiwaAniListMatchSchema = z.object({
   }),
   synonyms: z.array(z.string()).optional().nullable(),
 });
+
+export type HeiwaAniListMatchInput = z.infer<typeof HeiwaAniListMatchSchema>;
