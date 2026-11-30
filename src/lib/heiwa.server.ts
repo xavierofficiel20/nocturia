@@ -5,8 +5,13 @@ import { z } from "zod";
   HeiwaStream — proxy serveur (anti-CORS, aucune clé exposée côté client)
 ============================================================================ */
 
-const HEIWA_API_URL = (process.env as { HEIWA_API_URL?: string; HEIWA_API_KEY?: string }).HEIWA_API_URL ?? "https://heiwastream.fr/api";
-const HEIWA_API_KEY = (process.env as { HEIWA_API_URL?: string; HEIWA_API_KEY?: string }).HEIWA_API_KEY;
+const HEIWA_API_URL =
+  (process.env as { VITE_HEIWA_API_URL?: string; HEIWA_API_URL?: string }).VITE_HEIWA_API_URL ??
+  (process.env as { VITE_HEIWA_API_URL?: string; HEIWA_API_URL?: string }).HEIWA_API_URL ??
+  "https://heiwastream.fr/api/v1";
+const HEIWA_API_KEY =
+  (process.env as { VITE_HEIWA_API_KEY?: string; HEIWA_API_KEY?: string }).VITE_HEIWA_API_KEY ??
+  (process.env as { VITE_HEIWA_API_KEY?: string; HEIWA_API_KEY?: string }).HEIWA_API_KEY;
 
 /* --------------------------- Types partagés --------------------------- */
 
@@ -87,6 +92,12 @@ function scoreMatch(queryNorm: string, candidateNorm: string): number {
 /* --------------------------- Fetch interne (serveur uniquement) --------------------------- */
 
 async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (!HEIWA_API_URL) {
+    throw new Error(
+      "HEIWA_API_URL n'est pas définie. Ajoutez VITE_HEIWA_API_URL ou HEIWA_API_URL aux variables d'environnement.",
+    );
+  }
+
   const headers: HeadersInit = {
     Accept: "application/json",
     "Content-Type": "application/json",
@@ -94,9 +105,19 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
   if (HEIWA_API_KEY) {
     (headers as Record<string, string>)["Authorization"] = `Bearer ${HEIWA_API_KEY}`;
   }
-  const res = await fetch(`${HEIWA_API_URL}${path}`, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string>) } });
+  const fullUrl = `${HEIWA_API_URL}${path}`;
+  console.log(`[HeiwaStream] Fetch: ${fullUrl}`);
+
+  const res = await fetch(fullUrl, {
+    ...init,
+    headers: { ...headers, ...(init?.headers as Record<string, string>) },
+  });
+
   if (!res.ok) {
-    throw new Error(`HeiwaStream ${res.status}`);
+    const bodyText = await res.text().catch(() => "");
+    throw new Error(
+      `HeiwaStream ${res.status} ${res.statusText}${bodyText ? ` | ${bodyText}` : ""}`,
+    );
   }
   return res;
 }
