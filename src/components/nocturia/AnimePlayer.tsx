@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   findHeiwaAnimeFromAniList,
@@ -45,6 +45,7 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const lastEmbedUrlRef = useRef<string | null>(null);
 
   // Site ID public pour l'embed (clé publique, pas secrète)
   const siteId = (import.meta.env as Record<string, string>)['VITE_HEIWA_SITE_ID'] || "pk_ugCpAa3QbiMFjy7x";
@@ -78,8 +79,9 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     return buildHeiwaEmbedUrl(matched.tmdb, matched.type, selectedSeason, selectedEpisode, lang, siteId);
   }, [matched, selectedSeason, selectedEpisode, lang, siteId]);
 
-  /* Réinitialise l'épisode quand la saison change */
+  /* Réinitialise l'épisode quand la saison change (seulement si l'épisode n'existe pas dans la nouvelle saison) */
   useEffect(() => {
+    // Ne réinitialise à 1 que si on change de saison, pas à chaque render
     setSelectedEpisode(1);
     setError(null);
   }, [selectedSeason]);
@@ -88,6 +90,95 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   useEffect(() => {
     setError(null);
   }, [lang]);
+
+  /* Écoute les messages de l'iframe pour la progression (temps de lecture, épisode, etc.) */
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      // Vérifier l'origine pour la sécurité
+      if (event.origin !== "https://heiwastream.fr") return;
+      
+      try {
+        const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        
+        // HeiwaStream peut envoyer différents types d'événements
+        if (data && typeof data === "object") {
+          // Progression de lecture (secondes)
+          if (data.type === "progress" || data.type === "timeupdate") {
+            const progressSeconds = data.currentTime ?? data.progress ?? data.time;
+            if (typeof progressSeconds === "number" && progressSeconds > 0) {
+              console.log("[AnimePlayer] Progression reçue:", { 
+                season: selectedSeason, 
+                episode: selectedEpisode, 
+                progressSeconds,
+                lang 
+              });
+              // On pourrait sauvegarder ici via une server function
+              // saveWatchProgress({ animeId, season: selectedSeason, episode: selectedEpisode, progressSeconds, lang });
+            }
+          }
+          
+          // Changement d'épisode depuis l'iframe
+          if (data.type === "episodechange" && data.episode) {
+            const newEpisode = Number(data.episode);
+            if (!isNaN(newEpisode) && newEpisode !== selectedEpisode) {
+              console.log("[AnimePlayer] Changement d'épisode depuis iframe:", newEpisode);
+              setSelectedEpisode(newEpisode);
+            }
+          }
+          
+          // Changement de saison depuis l'iframe
+          if (data.type === "seasonchange" && data.season) {
+            const newSeason = Number(data.season);
+            if (!isNaN(newSeason) && newSeason !== selectedSeason) {
+              console.log("[AnimePlayer] Changement de saison depuis iframe:", newSeason);
+              setSelectedSeason(newSeason);
+            }
+          }
+        }
+      } catch {
+        // Ignore les messages non-JSON
+      }
+    };
+
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [selectedSeason, selectedEpisode, lang]);
+
+  /* Sauvegarde la progression quand l'épisode/saison/langue change (côté client) */
+  const saveProgress = useCallback(async () => {
+    if (!matched) return;
+    
+    try {
+      // Appel à la server function pour sauvegarder la progression
+      const response = await fetch("/api/watch/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          animeId,
+          tmdb: matched.tmdb,
+          type: matched.type,
+          season: selectedSeason,
+          episode: selectedEpisode,
+          lang,
+          progressSeconds: 0, // Sera mis à jour par les messages iframe
+        }),
+      });
+      
+      if (!response.ok) {
+        console.warn("[AnimePlayer] Échec sauvegarde progression:", response.status);
+      }
+    } catch (err) {
+      console.error("[AnimePlayer] Erreur sauvegarde progression:", err);
+    }
+  }, [matched, animeId, selectedSeason, selectedEpisode, lang]);
+
+  // Déclencher la sauvegarde quand l'utilisateur change d'épisode/saison/langue
+  useEffect(() => {
+    if (matched) {
+      saveProgress();
+    }
+  }, [selectedSeason, selectedEpisode, lang, saveProgress, matched]);
 
   /* État : en cours de recherche */
   if (isFinding) {

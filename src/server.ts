@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleAuthRoutes } from "./lib/auth.routes";
+import { handleWatchRoutes } from "./lib/watch.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -55,7 +56,11 @@ export default {
       const authResponse = await handleAuthRoutes(request);
       if (authResponse) return authResponse;
 
-      // 2. Sinon, déléguer au handler TanStack Start (SSR + server functions)
+      // 2. Intercepter les routes watch (progression, historique, liste)
+      const watchResponse = await handleWatchRoutes(request);
+      if (watchResponse) return watchResponse;
+
+      // 3. Sinon, déléguer au handler TanStack Start (SSR + server functions)
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

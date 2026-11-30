@@ -164,26 +164,29 @@ export function getHistory(profileId: string): HistoryItem[] {
   return readHistory(profileId).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** Charge l'historique depuis Supabase (à appeler après connexion). */
+/** Charge l'historique depuis Supabase via l'API serveur (avec auth Discord). */
 export async function loadHistoryFromCloud(
   profileId: string,
 ): Promise<HistoryItem[]> {
-  if (!isSupabaseConfigured || !supabase) return [];
-
   try {
-    const { data, error } = await supabase
-      .from("watch_history")
-      .select("*")
-      .eq("profile_id", profileId)
-      .order("updated_at", { ascending: false });
-
-    if (error) throw error;
-
-    const items = (data ?? []).map(dbWatchHistoryToItem);
+    const response = await fetch("/api/watch/history", {
+      credentials: "include",
+    });
+    
+    if (!response.ok) {
+      if (response.status === 401) {
+        // Non authentifié, retourner l'historique local
+        return readHistory(profileId);
+      }
+      throw new Error(`HTTP ${response.status}`);
+    }
+    
+    const data = await response.json();
+    const items = data.history ?? [];
     writeHistory(profileId, items);
     return items;
   } catch (err) {
-    console.error("[History] Erreur chargement Supabase:", err);
+    console.error("[History] Erreur chargement via API:", err);
     return readHistory(profileId);
   }
 }

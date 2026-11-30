@@ -414,6 +414,8 @@ interface ProfileContextValue {
   updateWatchEntry: (animeId: number, patch: Partial<WatchListEntry>) => void;
   addToHistory: (entry: Omit<HistoryItem, "updatedAt">) => void;
   removeFromHistory: (animeId: number) => void;
+  /** Charge l'historique et la liste depuis le cloud (après connexion) */
+  loadFromCloud: () => Promise<void>;
 }
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
@@ -559,19 +561,25 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     const loadWatchList = async () => {
       let items: WatchListEntry[] = [];
 
-      if (isSupabaseConfigured && supabase && user) {
+      if (isSupabaseConfigured && user) {
         try {
-          const { data, error } = await supabase
-            .from("watch_list")
-            .select("*")
-            .eq("profile_id", activeProfileId)
-            .order("updated_at", { ascending: false });
-
-          if (error) throw error;
-          items = (data ?? []).map(dbWatchListToEntry);
-          writeWatchList(activeProfileId, items);
+          // Utiliser l'API serveur qui vérifie la session Discord
+          const response = await fetch("/api/watch/list", {
+            credentials: "include",
+          });
+          
+          if (response.ok) {
+            const data = await response.json();
+            items = data.watchList ?? [];
+            writeWatchList(activeProfileId, items);
+          } else if (response.status === 401) {
+            // Non authentifié, utiliser localStorage
+            items = readWatchList(activeProfileId);
+          } else {
+            throw new Error(`HTTP ${response.status}`);
+          }
         } catch (err) {
-          console.error("[WatchList] Erreur chargement Supabase:", err);
+          console.error("[WatchList] Erreur chargement via API:", err);
           items = readWatchList(activeProfileId);
         }
       } else {
@@ -582,7 +590,45 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     };
 
     loadWatchList();
-  }, [activeProfileId, user, isSupabaseConfigured, supabase]);
+  }, [activeProfileId, user, isSupabaseConfigured]);
+
+  /* ---------- Chargement depuis le cloud (après connexion) ---------- */
+  const loadFromCloud = useCallback(async () => {
+    if (!activeProfileId || !user || !isSupabaseConfigured) return;
+
+    try {
+      // Charger la liste de lecture
+      const listResponse = await fetch("/api/watch/list", { credentials: "include" });
+      if (listResponse.ok) {
+        const listData = await listResponse.json();
+        const items = listData.watchList ?? [];
+        writeWatchList(activeProfileId, items);
+        setWatchList(items);
+      }
+
+      // Charger l'historique
+      const historyResponse = await fetch("/api/watch/history", { credentials: "include" });
+      if (historyResponse.ok) {
+        const historyData = await historyResponse.json();
+        const historyItems = historyData.history ?? [];
+        writeHistory(activeProfileId, historyItems);
+      }
+    } catch (err) {
+      console.error("[Profiles] Erreur loadFromCloud:", err);
+    }
+  }, [activeProfileId, user, isSupabaseConfigured]);
+
+  /* ---------- Écouter les changements d'authentification ---------- */
+  useEffect(() => {
+    const handleAuthChange = (event: CustomEvent) => {
+      if (event.detail?.authenticated && user && activeProfileId) {
+        loadFromCloud();
+      }
+    };
+
+    window.addEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
+    return () => window.removeEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
+  }, [user, activeProfileId, loadFromCloud]);
 
   const persistWatchList = useCallback(
     (next: WatchListEntry[] | ((prev: WatchListEntry[]) => WatchListEntry[])) => {
@@ -753,19 +799,27 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       }
       writeHistory(activeProfileId, next);
 
-      if (isSupabaseConfigured && supabase && user) {
-        Promise.resolve(
-          supabase
-            .from("watch_history")
-            .upsert(itemToDbWatchHistory(activeProfileId, updated), {
-              onConflict: "profile_id,anime_id",
-            }),
-        ).catch((err: unknown) => {
-          console.error("[History] Erreur upsert Supabase:", err);
+      // Sauvegarder via l'API serveur (avec auth Discord)
+      if (isSupabaseConfigured && user) {
+        fetch("/api/watch/progress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            animeId: entry.animeId,
+            tmdb: entry.animeId, // Fallback, le serveur retrouvera le bon TMDB
+            type: "tv",
+            season: entry.season,
+            episode: entry.episode,
+            lang: entry.language,
+            progressSeconds: 0,
+          }),
+        }).catch((err) => {
+          console.error("[History] Erreur sauvegarde via API:", err);
         });
       }
     },
-    [activeProfileId, user, isSupabaseConfigured, supabase],
+    [activeProfileId, user, isSupabaseConfigured],
   );
 
   const removeFromHistory = useCallback(
@@ -806,6 +860,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       updateWatchEntry,
       addToHistory,
       removeFromHistory,
+      loadFromCloud,
     }),
     [
       profiles,
@@ -823,6 +878,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       updateWatchEntry,
       addToHistory,
       removeFromHistory,
+      loadFromCloud,
     ],
   );
 
