@@ -130,12 +130,16 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
 /* ------------------------------------------------------------------ */
 
 export async function handleAuthMe(request: Request): Promise<Response> {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return jsonResponse({ user: null }, 401);
+  try {
+    const session = getSessionFromRequest(request);
+    // Toujours retourner 200 avec { user: null } si pas de session valide
+    // (pas d'erreur 401/500 pour permettre au client de gérer l'état "non connecté")
+    return jsonResponse({ user: session ?? null }, 200);
+  } catch (err) {
+    console.error("[Auth Routes] Erreur handleAuthMe:", err);
+    // En cas d'erreur inattendue, retourner utilisateur null plutôt que 500
+    return jsonResponse({ user: null }, 200);
   }
-
-  return jsonResponse({ user: session });
 }
 
 /* ------------------------------------------------------------------ */

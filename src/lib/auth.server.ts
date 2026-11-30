@@ -76,12 +76,31 @@ function signPayload(payload: object): string {
 
 /** Vérifie et décode un payload signé. Retourne null si invalide/expiré. */
 function verifyPayload<T>(signed: string): T | null {
-  if (!SESSION_SECRET) return null;
+  if (!SESSION_SECRET) {
+    console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — impossible de vérifier la signature du cookie");
+    return null;
+  }
   const [data, sig] = signed.split(".");
   if (!data || !sig) return null;
 
   const expectedSig = createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
-  if (!timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return null;
+  
+  // Décoder correctement la signature reçue (base64url) et comparer de manière sûre
+  let sigBuf: Buffer;
+  let expectedBuf: Buffer;
+  try {
+    sigBuf = Buffer.from(sig, "base64url");
+    expectedBuf = Buffer.from(expectedSig, "base64url");
+  } catch {
+    return null; // signature malformée
+  }
+
+  // timingSafeEqual nécessite des buffers de même longueur
+  if (sigBuf.length !== expectedBuf.length || sigBuf.length === 0) {
+    return null;
+  }
+
+  if (!timingSafeEqual(sigBuf, expectedBuf)) return null;
 
   try {
     const payload = JSON.parse(data) as T;
