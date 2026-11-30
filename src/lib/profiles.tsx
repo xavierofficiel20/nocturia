@@ -443,6 +443,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   /* ---------- Chargement initial ---------- */
   useEffect(() => {
+    // Ne rien faire si l'utilisateur n'est pas encore défini (chargement en cours)
+    if (user === undefined) return;
+
     let next: NocturiaProfile[] = [];
     let activeId: string | null = null;
 
@@ -461,8 +464,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
           const cloudProfiles = (dbProfiles ?? []).map(dbProfileToProfile);
 
-          // Si le cloud est vide mais que localStorage a des profils, les migrer
-          if (cloudProfiles.length === 0) {
+          // Si le cloud a des profils, les utiliser et synchroniser localStorage
+          if (cloudProfiles.length > 0) {
+            next = cloudProfiles;
+            writeProfiles(next);
+          } else {
+            // Cloud vide : vérifier localStorage pour migration
             const localProfiles = readProfiles();
             if (localProfiles.length > 0) {
               const profilesWithUserId = localProfiles.map((p) => ({
@@ -472,15 +479,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
               await supabase.from("profiles").insert(
                 profilesWithUserId.map((p) => profileToDbProfile(p, user.id)),
               );
-              setProfiles(profilesWithUserId);
               next = profilesWithUserId;
+              writeProfiles(next);
             } else {
               next = [];
             }
-          } else {
-            next = cloudProfiles;
-            // Synchroniser localStorage avec le cloud
-            writeProfiles(next);
           }
 
           // Déterminer le profil actif
@@ -511,16 +514,17 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
       loadFromCloud();
     } else {
-      // Mode localStorage uniquement
-      next = readProfiles();
+      // Mode localStorage uniquement (pas d'utilisateur connecté ou Supabase non configuré)
+      const localProfiles = readProfiles();
       const savedActiveId = window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) || null;
-      const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
-      if (savedActiveId && next.some((p) => p.id === savedActiveId)) {
+      const primary = localProfiles.find((p) => p.isPrimary) ?? localProfiles[0] ?? null;
+      let activeId: string | null = null;
+      if (savedActiveId && localProfiles.some((p) => p.id === savedActiveId)) {
         activeId = savedActiveId;
       } else if (primary) {
         activeId = primary.id;
       }
-      setProfiles(next);
+      setProfiles(localProfiles);
       setActiveProfileId(activeId);
       setIsLoaded(true);
     }
@@ -551,35 +555,43 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     }
   }, [activeProfileId]);
 
-  /* ---------- Liste de lecture du profil actif ---------- */
+  /* ---------- Liste de lecture et historique du profil actif ---------- */
   useEffect(() => {
     if (!activeProfileId) {
       setWatchList([]);
       return;
     }
 
-    const loadWatchList = async () => {
+    const loadWatchListAndHistory = async () => {
       let items: WatchListEntry[] = [];
 
       if (isSupabaseConfigured && user) {
         try {
           // Utiliser l'API serveur qui vérifie la session Discord
-          const response = await fetch("/api/watch/list", {
-            credentials: "include",
-          });
+          const [listResponse, historyResponse] = await Promise.all([
+            fetch("/api/watch/list", { credentials: "include" }),
+            fetch("/api/watch/history", { credentials: "include" }),
+          ]);
           
-          if (response.ok) {
-            const data = await response.json();
+          if (listResponse.ok) {
+            const data = await listResponse.json();
             items = data.watchList ?? [];
             writeWatchList(activeProfileId, items);
-          } else if (response.status === 401) {
+          } else if (listResponse.status === 401) {
             // Non authentifié, utiliser localStorage
             items = readWatchList(activeProfileId);
           } else {
-            throw new Error(`HTTP ${response.status}`);
+            throw new Error(`HTTP ${listResponse.status}`);
+          }
+
+          // Charger l'historique
+          if (historyResponse.ok) {
+            const historyData = await historyResponse.json();
+            const historyItems = historyData.history ?? [];
+            writeHistory(activeProfileId, historyItems);
           }
         } catch (err) {
-          console.error("[WatchList] Erreur chargement via API:", err);
+          console.error("[WatchList/History] Erreur chargement via API:", err);
           items = readWatchList(activeProfileId);
         }
       } else {
@@ -589,7 +601,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       setWatchList(items);
     };
 
-    loadWatchList();
+    loadWatchListAndHistory();
   }, [activeProfileId, user, isSupabaseConfigured]);
 
   /* ---------- Chargement depuis le cloud (après connexion) ---------- */
@@ -629,6 +641,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     window.addEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
     return () => window.removeEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
   }, [user, activeProfileId, loadFromCloud]);
+
+  /* ---------- Déclencher loadFromCloud quand l'utilisateur se connecte et les profils sont chargés ---------- */
+  useEffect(() => {
+    if (isLoaded && user && activeProfileId && isSupabaseConfigured) {
+      loadFromCloud();
+    }
+  }, [isLoaded, user, activeProfileId, isSupabaseConfigured, loadFromCloud]);
 
   const persistWatchList = useCallback(
     (next: WatchListEntry[] | ((prev: WatchListEntry[]) => WatchListEntry[])) => {

@@ -309,6 +309,71 @@ export async function upsertDiscordUser(user: DiscordUser): Promise<{ id: string
   return data;
 }
 
+/** Assure qu'un profil par défaut existe pour l'utilisateur Discord.
+ * Crée le profil s'il n'existe pas, sinon retourne le profil existant. */
+export async function ensureDefaultProfile(discordId: string, discordUser: DiscordUser): Promise<{ id: string } | null> {
+  const supabase = getSupabaseServer();
+
+  // Vérifier si un profil existe déjà pour cet utilisateur
+  const { data: existingProfile, error: profileError } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("user_id", discordId)
+    .maybeSingle();
+
+  if (profileError) {
+    console.error("[Auth Server] Erreur recherche profil:", profileError);
+    return null;
+  }
+
+  if (existingProfile) {
+    return existingProfile;
+  }
+
+  // Créer un profil par défaut
+  const profileName = discordUser.global_name ?? discordUser.username ?? "Nouveau profil";
+  const avatarUrl = discordUser.avatar
+    ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.${discordUser.avatar.startsWith("a_") ? "gif" : "png"}`
+    : null;
+
+  const { data: newProfile, error: createError } = await supabase
+    .from("profiles")
+    .insert({
+      user_id: discordId,
+      name: profileName,
+      bio: "",
+      is_primary: true,
+      avatar_source: "discord",
+      avatar_url: avatarUrl,
+      banner_source: "gradient",
+      accent_gradient: "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
+    })
+    .select("id")
+    .single();
+
+  if (createError) {
+    console.error("[Auth Server] Erreur création profil par défaut:", createError);
+    return null;
+  }
+
+  // Créer aussi les user_settings par défaut
+  const { error: settingsError } = await supabase
+    .from("user_settings")
+    .upsert({
+      user_id: discordId,
+      default_language: "VOSTFR",
+      muted_by_default: false,
+      background_trailers: true,
+      theme: "system",
+    }, { onConflict: "user_id" });
+
+  if (settingsError) {
+    console.warn("[Auth Server] Erreur création user_settings par défaut:", settingsError);
+  }
+
+  return newProfile;
+}
+
 /* ------------------------------------------------------------------ */
 /*  API publique                                                       */
 /* ------------------------------------------------------------------ */

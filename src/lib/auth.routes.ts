@@ -14,6 +14,7 @@ import {
   exchangeCodeForToken,
   fetchDiscordUser,
   upsertDiscordUser,
+  ensureDefaultProfile,
   getSessionFromRequest,
 } from "./auth.server";
 
@@ -114,8 +115,23 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
     );
   }
 
-  // Upsert dans Supabase
-  await upsertDiscordUser(discordUser);
+  // Upsert dans Supabase (utilisateur)
+  const upsertResult = await upsertDiscordUser(discordUser);
+  if (!upsertResult) {
+    return htmlResponse(
+      `<h1>Erreur utilisateur</h1><p>Impossible de créer/mettre à jour l'utilisateur dans la base de données.</p><a href="/connexion">Réessayer</a>`,
+      500,
+    );
+  }
+
+  // Assurer qu'un profil par défaut existe pour cet utilisateur
+  const profileResult = await ensureDefaultProfile(discordUser.id, discordUser);
+  if (!profileResult) {
+    return htmlResponse(
+      `<h1>Erreur profil</h1><p>Impossible de créer le profil par défaut.</p><a href="/connexion">Réessayer</a>`,
+      500,
+    );
+  }
 
   // Créer le cookie de session
   const sessionCookie = createSessionCookie(discordUser);

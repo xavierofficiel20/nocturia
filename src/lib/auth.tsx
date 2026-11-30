@@ -81,7 +81,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fetchUser();
     // Déclencher le chargement depuis le cloud pour les profils
     // Note: on utilise un event personnalisé pour notifier le ProfileProvider
-    window.dispatchEvent(new CustomEvent("nocturia:auth-changed", { detail: { authenticated: true } }));
+    // On utilise setTimeout pour laisser le temps au state de se mettre à jour
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent("nocturia:auth-changed", { detail: { authenticated: true } }));
+    }, 0);
   }, [fetchUser]);
 
   const value = useMemo(

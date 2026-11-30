@@ -27,6 +27,66 @@ function errorResponse(message: string, status = 500, details?: unknown): Respon
   });
 }
 
+/** Récupère ou crée le profil par défaut pour l'utilisateur Discord.
+ * Retourne le profileId ou null en cas d'erreur. */
+async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>, discordId: string): Promise<string | null> {
+  // Chercher le profil principal
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("user_id", discordId)
+    .eq("is_primary", true)
+    .maybeSingle();
+
+  if (profileError) {
+    console.error("[Watch Routes] Erreur recherche profil:", profileError);
+    return null;
+  }
+
+  if (profile) {
+    return profile.id;
+  }
+
+  // Chercher n'importe quel profil pour cet utilisateur
+  const { data: firstProfile, error: firstProfileError } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("user_id", discordId)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (firstProfileError) {
+    console.error("[Watch Routes] Erreur recherche premier profil:", firstProfileError);
+    return null;
+  }
+
+  if (firstProfile) {
+    return firstProfile.id;
+  }
+
+  // Créer un profil par défaut
+  const { data: newProfile, error: createError } = await supabase
+    .from("profiles")
+    .insert({
+      user_id: discordId,
+      name: "Profil principal",
+      is_primary: true,
+      avatar_source: "initial",
+      banner_source: "gradient",
+      accent_gradient: "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
+    })
+    .select("id")
+    .single();
+
+  if (createError || !newProfile) {
+    console.error("[Watch Routes] Impossible de créer le profil:", createError);
+    return null;
+  }
+
+  return newProfile.id;
+}
+
 /* ------------------------------------------------------------------ */
 /*  GET /api/watch/history — Historique "Reprendre la lecture"         */
 /* ------------------------------------------------------------------ */
@@ -62,37 +122,10 @@ export async function handleWatchHistory(request: Request): Promise<Response> {
     return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message });
   }
 
-  // Trouver le profil actif
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("user_id", dbUser.discord_id)
-    .eq("is_primary", true)
-    .maybeSingle();
-
-  if (profileError) {
-    return errorResponse("Erreur recherche profil", 500, { profileError: profileError.message });
-  }
-
-  let profileId = profile?.id;
-
+  // Récupérer ou créer le profil
+  const profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   if (!profileId) {
-    const { data: firstProfile, error: firstProfileError } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("user_id", dbUser.discord_id)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    
-    if (firstProfileError) {
-      return errorResponse("Erreur recherche premier profil", 500, { firstProfileError: firstProfileError.message });
-    }
-    profileId = firstProfile?.id;
-  }
-
-  if (!profileId) {
-    return jsonResponse({ history: [] }, 200);
+    return errorResponse("Impossible de récupérer/créer le profil", 500);
   }
 
   // Charger l'historique
@@ -156,37 +189,10 @@ export async function handleWatchList(request: Request): Promise<Response> {
     return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message });
   }
 
-  // Trouver le profil actif
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("user_id", dbUser.discord_id)
-    .eq("is_primary", true)
-    .maybeSingle();
-
-  if (profileError) {
-    return errorResponse("Erreur recherche profil", 500, { profileError: profileError.message });
-  }
-
-  let profileId = profile?.id;
-
+  // Récupérer ou créer le profil
+  const profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   if (!profileId) {
-    const { data: firstProfile, error: firstProfileError } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("user_id", dbUser.discord_id)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    
-    if (firstProfileError) {
-      return errorResponse("Erreur recherche premier profil", 500, { firstProfileError: firstProfileError.message });
-    }
-    profileId = firstProfile?.id;
-  }
-
-  if (!profileId) {
-    return jsonResponse({ watchList: [] }, 200);
+    return errorResponse("Impossible de récupérer/créer le profil", 500);
   }
 
   // Charger la liste
@@ -260,54 +266,10 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message, sessionDiscordId: session.discordId });
   }
 
-  // Trouver le profil actif
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("user_id", dbUser.discord_id)
-    .eq("is_primary", true)
-    .maybeSingle();
-
-  if (profileError) {
-    return errorResponse("Erreur recherche profil", 500, { profileError: profileError.message });
-  }
-
-  let profileId = profile?.id;
-
+  // Récupérer ou créer le profil
+  const profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   if (!profileId) {
-    const { data: firstProfile, error: firstProfileError } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("user_id", dbUser.discord_id)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    
-    if (firstProfileError) {
-      return errorResponse("Erreur recherche premier profil", 500, { firstProfileError: firstProfileError.message });
-    }
-    profileId = firstProfile?.id;
-  }
-
-  if (!profileId) {
-    // Créer un profil par défaut
-    const { data: newProfile, error: createError } = await supabase
-      .from("profiles")
-      .insert({
-        user_id: dbUser.discord_id,
-        name: "Profil principal",
-        is_primary: true,
-        avatar_source: "initial",
-        banner_source: "gradient",
-        accent_gradient: "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
-      })
-      .select("id")
-      .single();
-
-    if (createError || !newProfile) {
-      return errorResponse("Impossible de créer le profil", 500, { createError: createError?.message });
-    }
-    profileId = newProfile.id;
+    return errorResponse("Impossible de récupérer/créer le profil", 500);
   }
 
   // Upsert dans watch_history
