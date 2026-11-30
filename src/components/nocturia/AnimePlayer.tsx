@@ -8,6 +8,7 @@ import {
 } from "@/lib/heiwa.server.fn";
 import { Play, RefreshCw, Tv, Volume2, VolumeX, ChevronDown, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useProfile } from "@/lib/profiles";
 
 type Lang = "VOSTFR" | "VF";
 
@@ -48,6 +49,8 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const saveProgressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedStateRef = useRef<{ season: number; episode: number; lang: Lang } | null>(null);
+
+  const { activeProfileId, addToHistory } = useProfile();
 
   // Site ID public pour l'embed (clé publique, pas secrète)
   const siteId = (import.meta.env as Record<string, string>)['VITE_HEIWA_SITE_ID'] || "pk_ugCpAa3QbiMFjy7x";
@@ -147,7 +150,8 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   /* Sauvegarde la progression quand l'épisode/saison/langue change (côté client) - DEBOUNCED */
   const saveProgress = useCallback(async () => {
     if (!matched) return;
-    
+    if (!activeProfileId) return;
+
     // Éviter les sauvegardes en double pour le même état
     const currentState = { season: selectedSeason, episode: selectedEpisode, lang };
     if (lastSavedStateRef.current && 
@@ -159,18 +163,22 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     lastSavedStateRef.current = currentState;
 
     try {
-      // Appel à la server function pour sauvegarder la progression
+      // Appel à l'API serveur pour sauvegarder la progression
       const response = await fetch("/api/watch/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
+          profileId: activeProfileId,
           animeId,
           tmdb: matched.tmdb,
           type: matched.type,
           season: selectedSeason,
           episode: selectedEpisode,
           lang,
+          title: displayTitle,
+          coverImage,
+          totalEpisodes,
           progressSeconds: 0, // Sera mis à jour par les messages iframe
         }),
       });
@@ -189,13 +197,24 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
       } else {
         // Succès - clear sync error
         setSyncError(null);
+
+        // Mettre à jour immédiatement l'historique dans ProfileProvider
+        addToHistory({
+          animeId,
+          title: displayTitle,
+          coverImage,
+          season: selectedSeason,
+          episode: selectedEpisode,
+          totalEpisodes,
+          language: lang,
+        });
       }
     } catch (err) {
       console.error("[AnimePlayer] Erreur réseau sauvegarde progression:", err);
       // N'afficher qu'un indicateur non-bloquant
       setSyncError(`Erreur réseau: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [matched, animeId, selectedSeason, selectedEpisode, lang]);
+  }, [matched, animeId, selectedSeason, selectedEpisode, lang, activeProfileId, addToHistory, displayTitle, coverImage, totalEpisodes]);
 
   // Déclencher la sauvegarde DEBOUNCÉE quand l'utilisateur change d'épisode/saison/langue
   useEffect(() => {

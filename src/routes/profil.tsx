@@ -8,7 +8,6 @@ import { PageHeader } from "@/components/nocturia/PageHeader";
 import { ProfileMediaPicker } from "@/components/profiles/ProfileMediaPicker";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
-import { getHistory } from "@/lib/history";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,7 +54,7 @@ function mediaFromEntry(
 }
 
 function ProfilPage() {
-  const { activeProfile, updateProfile, watchList } = useProfile();
+  const { activeProfile, updateProfile, watchList, watchHistory, isCloudReady } = useProfile();
   const { preferences } = useThemePreferences();
   const navigate = useNavigate();
 
@@ -103,7 +102,7 @@ function ProfilPage() {
 
   if (!activeProfile) return null;
 
-  const history = getHistory(activeProfile.id);
+  const history = watchHistory;
   const episodesWatched = watchList.reduce((sum, e) => sum + e.episode, 0);
   const watchingCount = watchList.filter((e) => e.status === "En cours").length;
   const languageCounts = watchList.reduce<Record<string, number>>((acc, e) => {
@@ -271,7 +270,11 @@ function ProfilPage() {
                     Tout voir →
                   </Link>
                 </div>
-                {history.length === 0 ? (
+                {!isCloudReady ? (
+                  <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-8 text-center">
+                    <p className="text-sm text-muted-foreground">Chargement de votre historique…</p>
+                  </div>
+                ) : history.length === 0 ? (
                   <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-8 text-center">
                     <p className="text-sm text-muted-foreground">
                       Aucun animé en cours pour ce profil. Commence à regarder pour reprendre ici.

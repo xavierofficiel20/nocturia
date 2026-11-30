@@ -1,7 +1,7 @@
-/* ============================================================================
-  Profils Nocturia — contexte centralisé, synchronisé avec Supabase
-  Stockage local : localStorage (fallback quand l'utilisateur n'est pas connecté).
-  Tables Supabase : profiles, watch_list, watch_history, user_settings
+﻿/* ============================================================================
+  Profils Nocturia — contexte centralisé, 100 % serveur via routes API
+  Toutes les lectures/écritures Supabase passent par /api/profiles et /api/watch/*
+  avec credentials: "include" (cookie Discord HMAC-SHA256).
 ============================================================================ */
 
 import {
@@ -13,7 +13,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 
 export type AvatarSource = "discord" | "anilist" | "initial";
@@ -57,45 +56,11 @@ export interface HistoryItem {
   updatedAt: number;
 }
 
-/* ---------- Clés localStorage ---------- */
-
-const PROFILES_KEY = "nocturia-profiles";
 const ACTIVE_PROFILE_ID_KEY = "nocturia-active-profile-id";
-const WATCH_LIST_KEY = (profileId: string) => `nocturia-watch-list-${profileId}`;
-const WATCH_HISTORY_KEY = (profileId: string) => `nocturia-history-${profileId}`;
 const MAX_PROFILES = 4;
-
-/* ---------- Constantes ---------- */
-
-function generateId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
 
 const FALLBACK_AVATAR_GRADIENT = "bg-gradient-to-br from-primary via-chart-4 to-chart-5";
 const FALLBACK_BANNER_GRADIENT = "bg-gradient-to-br from-[#16171d] via-primary/25 to-[#16171d]";
-
-const DEFAULT_GRADIENTS = [
-  "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
-  "bg-gradient-to-br from-chart-5 to-chart-4",
-  "bg-gradient-to-br from-destructive to-chart-3",
-  "bg-gradient-to-br from-chart-2 to-chart-5",
-  "bg-gradient-to-tr from-chart-3 to-primary",
-  "bg-gradient-to-br from-chart-4 to-chart-2",
-];
-
-const BANNER_GRADIENTS = [
-  "bg-gradient-to-br from-[#16171d] via-primary/25 to-[#16171d]",
-  "bg-gradient-to-br from-[#16171d] via-chart-4/20 to-[#16171d]",
-  "bg-gradient-to-br from-[#16171d] via-chart-3/20 to-[#16171d]",
-  "bg-gradient-to-br from-[#16171d] via-chart-5/20 to-[#16171d]",
-  "bg-gradient-to-br from-[#16171d] via-destructive/25 to-[#16171d]",
-  "bg-gradient-to-br from-[#16171d] via-chart-2/20 to-[#16171d]",
-];
-
-/* ---------- Type guards ---------- */
 
 function isAvatarSource(value: unknown): value is AvatarSource {
   return value === "discord" || value === "anilist" || value === "initial";
@@ -106,17 +71,11 @@ function isBannerSource(value: unknown): value is BannerSource {
 }
 
 function isWatchStatus(value: unknown): value is WatchStatus {
-  return (
-    value === "En cours" || value === "À voir" || value === "Terminés" || value === "Favoris"
-  );
+  return value === "En cours" || value === "À voir" || value === "Terminés" || value === "Favoris";
 }
 
-/* ---------- Normalisation ---------- */
-
 function normalizeProfile(value: unknown): NocturiaProfile {
-  if (!value || typeof value !== "object") {
-    throw new Error("Profil invalide");
-  }
+  if (!value || typeof value !== "object") throw new Error("Profil invalide");
   const p = value as Partial<Record<keyof NocturiaProfile, unknown>>;
   return {
     id: typeof p.id === "string" && p.id ? p.id : crypto.randomUUID(),
@@ -125,29 +84,17 @@ function normalizeProfile(value: unknown): NocturiaProfile {
     isPrimary: Boolean(p.isPrimary),
     avatarSource: isAvatarSource(p.avatarSource) ? p.avatarSource : "initial",
     avatarUrl: typeof p.avatarUrl === "string" && p.avatarUrl ? p.avatarUrl : null,
-    avatarCharacterName:
-      typeof p.avatarCharacterName === "string" && p.avatarCharacterName
-        ? p.avatarCharacterName
-        : null,
+    avatarCharacterName: typeof p.avatarCharacterName === "string" && p.avatarCharacterName ? p.avatarCharacterName : null,
     bannerSource: isBannerSource(p.bannerSource) ? p.bannerSource : "gradient",
     bannerUrl: typeof p.bannerUrl === "string" && p.bannerUrl ? p.bannerUrl : null,
-    bannerAnimeTitle:
-      typeof p.bannerAnimeTitle === "string" && p.bannerAnimeTitle ? p.bannerAnimeTitle : null,
-    accentGradient:
-      typeof p.accentGradient === "string" && p.accentGradient
-        ? String(p.accentGradient)
-        : FALLBACK_AVATAR_GRADIENT,
-    createdAt:
-      typeof p.createdAt === "string" && p.createdAt
-        ? String(p.createdAt)
-        : new Date().toISOString(),
+    bannerAnimeTitle: typeof p.bannerAnimeTitle === "string" && p.bannerAnimeTitle ? p.bannerAnimeTitle : null,
+    accentGradient: typeof p.accentGradient === "string" && p.accentGradient ? String(p.accentGradient) : FALLBACK_AVATAR_GRADIENT,
+    createdAt: typeof p.createdAt === "string" && p.createdAt ? String(p.createdAt) : new Date().toISOString(),
   };
 }
 
 function normalizeWatchEntry(value: unknown): WatchListEntry {
-  if (!value || typeof value !== "object") {
-    throw new Error("Entrée de liste invalide");
-  }
+  if (!value || typeof value !== "object") throw new Error("Entrée de liste invalide");
   const p = value as Partial<WatchListEntry>;
   return {
     animeId: typeof p.animeId === "number" ? p.animeId : 0,
@@ -162,9 +109,7 @@ function normalizeWatchEntry(value: unknown): WatchListEntry {
 }
 
 function normalizeHistoryItem(value: unknown): HistoryItem {
-  if (!value || typeof value !== "object") {
-    throw new Error("Entrée d'historique invalide");
-  }
+  if (!value || typeof value !== "object") throw new Error("Entrée d'historique invalide");
   const p = value as Partial<HistoryItem>;
   return {
     animeId: typeof p.animeId === "number" ? p.animeId : 0,
@@ -178,243 +123,39 @@ function normalizeHistoryItem(value: unknown): HistoryItem {
   };
 }
 
-/* ---------- localStorage ---------- */
-
-function readProfiles(): NocturiaProfile[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(PROFILES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeProfile);
-  } catch {
-    return [];
+async function fetchJson<T>(input: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(input, {
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    ...init,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${text}`);
   }
+  return res.json();
 }
-
-function writeProfiles(profiles: NocturiaProfile[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles.slice(0, MAX_PROFILES)));
-  } catch (err) {
-    console.warn("[Nocturia] Échec de l'écriture dans localStorage (nocturia-profiles):", err);
-  }
-}
-
-function readWatchList(profileId: string): WatchListEntry[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(WATCH_LIST_KEY(profileId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeWatchEntry);
-  } catch {
-    return [];
-  }
-}
-
-function writeWatchList(profileId: string, items: WatchListEntry[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      WATCH_LIST_KEY(profileId),
-      JSON.stringify(items),
-    );
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-function readHistory(profileId: string): HistoryItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(WATCH_HISTORY_KEY(profileId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeHistoryItem);
-  } catch {
-    return [];
-  }
-}
-
-function writeHistory(profileId: string, items: HistoryItem[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      WATCH_HISTORY_KEY(profileId),
-      JSON.stringify(items),
-    );
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-/* ---------- Mapping Supabase (snake_case <-> camelCase) ---------- */
-
-interface DbProfile {
-  id: string;
-  user_id: string;
-  name: string;
-  bio: string;
-  is_primary: boolean;
-  avatar_source: AvatarSource;
-  avatar_url: string | null;
-  avatar_character_name: string | null;
-  banner_source: BannerSource;
-  banner_url: string | null;
-  banner_anime_title: string | null;
-  accent_gradient: string;
-  created_at: string;
-}
-
-interface DbWatchList {
-  id: string;
-  profile_id: string;
-  anime_id: number;
-  title: string;
-  cover_image: string | null;
-  status: WatchStatus;
-  episode: number;
-  total_episodes: number;
-  language: "VOSTFR" | "VF";
-  updated_at: string;
-}
-
-interface DbWatchHistory {
-  id: string;
-  profile_id: string;
-  anime_id: number;
-  title: string;
-  cover_image: string | null;
-  season: number;
-  episode: number;
-  total_episodes: number;
-  language: "VOSTFR" | "VF";
-  updated_at: string;
-}
-
-function dbProfileToProfile(db: DbProfile): NocturiaProfile {
-  return {
-    id: db.id,
-    name: db.name,
-    bio: db.bio,
-    isPrimary: db.is_primary,
-    avatarSource: db.avatar_source,
-    avatarUrl: db.avatar_url,
-    avatarCharacterName: db.avatar_character_name,
-    bannerSource: db.banner_source,
-    bannerUrl: db.banner_url,
-    bannerAnimeTitle: db.banner_anime_title,
-    accentGradient: db.accent_gradient,
-    createdAt: db.created_at,
-  };
-}
-
-function profileToDbProfile(
-  profile: NocturiaProfile,
-  userId: string,
-): Partial<DbProfile> {
-  return {
-    id: profile.id,
-    user_id: userId,
-    name: profile.name,
-    bio: profile.bio,
-    is_primary: profile.isPrimary,
-    avatar_source: profile.avatarSource,
-    avatar_url: profile.avatarUrl,
-    avatar_character_name: profile.avatarCharacterName,
-    banner_source: profile.bannerSource,
-    banner_url: profile.bannerUrl,
-    banner_anime_title: profile.bannerAnimeTitle,
-    accent_gradient: profile.accentGradient,
-    created_at: profile.createdAt,
-  };
-}
-
-function dbWatchListToEntry(db: DbWatchList): WatchListEntry {
-  return {
-    animeId: db.anime_id,
-    title: db.title,
-    coverImage: db.cover_image,
-    status: db.status,
-    episode: db.episode,
-    totalEpisodes: db.total_episodes,
-    language: db.language,
-    updatedAt: new Date(db.updated_at).getTime(),
-  };
-}
-
-function entryToDbWatchList(
-  profileId: string,
-  entry: WatchListEntry,
-): Partial<DbWatchList> {
-  return {
-    profile_id: profileId,
-    anime_id: entry.animeId,
-    title: entry.title,
-    cover_image: entry.coverImage,
-    status: entry.status,
-    episode: entry.episode,
-    total_episodes: entry.totalEpisodes,
-    language: entry.language,
-    updated_at: new Date(entry.updatedAt).toISOString(),
-  };
-}
-
-function dbWatchHistoryToItem(db: DbWatchHistory): HistoryItem {
-  return {
-    animeId: db.anime_id,
-    title: db.title,
-    coverImage: db.cover_image,
-    season: db.season,
-    episode: db.episode,
-    totalEpisodes: db.total_episodes,
-    language: db.language,
-    updatedAt: new Date(db.updated_at).getTime(),
-  };
-}
-
-function itemToDbWatchHistory(
-  profileId: string,
-  item: HistoryItem,
-): Partial<DbWatchHistory> {
-  return {
-    profile_id: profileId,
-    anime_id: item.animeId,
-    title: item.title,
-    cover_image: item.coverImage,
-    season: item.season,
-    episode: item.episode,
-    total_episodes: item.totalEpisodes,
-    language: item.language,
-    updated_at: new Date(item.updatedAt).toISOString(),
-  };
-}
-
-/* ---------- Contexte ---------- */
 
 interface ProfileContextValue {
   profiles: NocturiaProfile[];
   activeProfile: NocturiaProfile | null;
   activeProfileId: string | null;
   watchList: WatchListEntry[];
+  watchHistory: HistoryItem[];
+  isAuthLoading: boolean;
+  isProfilesLoading: boolean;
+  isCloudReady: boolean;
   canCreate: boolean;
   freeSlots: number;
-  createProfile: (
-    input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string },
-  ) => string | undefined;
-  updateProfile: (id: string, patch: Partial<NocturiaProfile>) => void;
-  deleteProfile: (id: string) => void;
+  createProfile: (input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string }) => Promise<string | undefined>;
+  updateProfile: (id: string, patch: Partial<NocturiaProfile>) => Promise<void>;
+  deleteProfile: (id: string) => Promise<void>;
   selectProfile: (id: string | null) => void;
   addToWatchList: (entry: Omit<WatchListEntry, "updatedAt">) => void;
   removeFromWatchList: (animeId: number) => void;
   updateWatchEntry: (animeId: number, patch: Partial<WatchListEntry>) => void;
   addToHistory: (entry: Omit<HistoryItem, "updatedAt">) => void;
   removeFromHistory: (animeId: number) => void;
-  /** Charge l'historique et la liste depuis le cloud (après connexion) */
   loadFromCloud: () => Promise<void>;
 }
 
@@ -427,291 +168,104 @@ export function useProfile(): ProfileContextValue {
 }
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading: isAuthLoading } = useAuth();
   const [profiles, setProfiles] = useState<NocturiaProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [watchList, setWatchList] = useState<WatchListEntry[]>([]);
-  const [isLoaded, setIsLoaded] = useState(false);
-
-  const activeProfile = useMemo(
-    () => profiles.find((p) => p.id === activeProfileId) ?? null,
-    [profiles, activeProfileId],
-  );
-
+  const [watchHistory, setWatchHistory] = useState<HistoryItem[]>([]);
+  const [isProfilesLoading, setIsProfilesLoading] = useState(false);
+  const [isCloudReady, setIsCloudReady] = useState(false);
+  const activeProfile = useMemo(() => profiles.find((p) => p.id === activeProfileId) ?? null, [profiles, activeProfileId]);
   const canCreate = profiles.length < MAX_PROFILES;
   const freeSlots = MAX_PROFILES - profiles.length;
 
-  /* ---------- Chargement initial ---------- */
   useEffect(() => {
-    // Ne rien faire si l'utilisateur n'est pas encore défini (chargement en cours)
-    if (user === undefined) return;
+    if (isAuthLoading) return;
+    if (!user) {
+      setProfiles([]);
+      setActiveProfileId(null);
+      setWatchList([]);
+      setWatchHistory([]);
+      setIsProfilesLoading(false);
+      setIsCloudReady(false);
+      return;
+    }
+    loadProfilesFromCloud();
+  }, [isAuthLoading, user]);
 
-    let next: NocturiaProfile[] = [];
-    let activeId: string | null = null;
-
-    if (isSupabaseConfigured && supabase && user) {
-      // Charger depuis Supabase
-      const loadFromCloud = async () => {
-        if (!supabase) return;
-        try {
-          const { data: dbProfiles, error } = await supabase
-            .from("profiles")
-            .select("*")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false });
-
-          if (error) throw error;
-
-          const cloudProfiles = (dbProfiles ?? []).map(dbProfileToProfile);
-
-          // Si le cloud a des profils, les utiliser et synchroniser localStorage
-          if (cloudProfiles.length > 0) {
-            next = cloudProfiles;
-            writeProfiles(next);
-            console.log("[Profiles] ✅ Profils chargés depuis Supabase", { count: next.length, userId: user.id });
-          } else {
-            // Cloud vide : vérifier localStorage pour migration
-            const localProfiles = readProfiles();
-            if (localProfiles.length > 0) {
-              const profilesWithUserId = localProfiles.map((p) => ({
-                ...p,
-                id: p.id || generateId(),
-              }));
-              await supabase.from("profiles").insert(
-                profilesWithUserId.map((p) => profileToDbProfile(p, user.id)),
-              );
-              next = profilesWithUserId;
-              writeProfiles(next);
-              console.log("[Profiles] ✅ Profils migrés depuis localStorage vers Supabase", { count: next.length });
-            } else {
-              next = [];
-              console.log("[Profiles] ℹ️ Aucun profil existant - nouvel utilisateur");
-            }
-          }
-
-          // Déterminer le profil actif
-          // Sur un nouvel appareil, localStorage est vide, donc on prend le profil principal
-          const savedActiveId = window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) || null;
-          const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
-          
-          if (savedActiveId && next.some((p) => p.id === savedActiveId)) {
-            activeId = savedActiveId;
-            console.log("[Profiles] ✅ Profil actif restauré depuis localStorage", { activeId });
-          } else if (primary) {
-            activeId = primary.id;
-            console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", { activeId: primary.id });
-          }
-        } catch (err) {
-          console.error("[Profiles] Erreur chargement Supabase:", err);
-          // Fallback localStorage
-          next = readProfiles();
-          const savedActiveId = window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) || null;
-          const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
-          if (savedActiveId && next.some((p) => p.id === savedActiveId)) {
-            activeId = savedActiveId;
-          } else if (primary) {
-            activeId = primary.id;
-          }
-        } finally {
-          setProfiles(next);
-          setActiveProfileId(activeId);
-          setIsLoaded(true);
-        }
-      };
-
-      loadFromCloud();
-    } else {
-      // Mode localStorage uniquement (pas d'utilisateur connecté ou Supabase non configuré)
-      const localProfiles = readProfiles();
-      const savedActiveId = window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) || null;
-      const primary = localProfiles.find((p) => p.isPrimary) ?? localProfiles[0] ?? null;
-      let activeId: string | null = null;
-      if (savedActiveId && localProfiles.some((p) => p.id === savedActiveId)) {
-        activeId = savedActiveId;
-      } else if (primary) {
-        activeId = primary.id;
+  const loadProfilesFromCloud = useCallback(async () => {
+    if (!user) return;
+    setIsProfilesLoading(true);
+    try {
+      const data = await fetchJson<{ ok: boolean; profiles: any[]; created?: boolean }>("/api/profiles");
+      if (!data.ok || !data.profiles) {
+        console.warn("[Profiles] Réponse API invalide", data);
+        setIsProfilesLoading(false);
+        setIsCloudReady(false);
+        return;
       }
-      setProfiles(localProfiles);
-      setActiveProfileId(activeId);
-      setIsLoaded(true);
+      const normalized: NocturiaProfile[] = data.profiles.map(normalizeProfile);
+      setProfiles(normalized);
+      const savedActiveId = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) : null;
+      const primary = normalized.find((p) => p.isPrimary) ?? normalized[0] ?? null;
+      let nextActiveId: string | null = null;
+      if (savedActiveId && normalized.some((p) => p.id === savedActiveId)) {
+        nextActiveId = savedActiveId;
+      } else if (primary) {
+        nextActiveId = primary.id;
+      }
+      setActiveProfileId(nextActiveId);
+      if (nextActiveId && typeof window !== "undefined") window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, nextActiveId);
+      setIsProfilesLoading(false);
+      setIsCloudReady(true);
+      if (nextActiveId) await loadWatchDataForProfile(nextActiveId);
+    } catch (err) {
+      console.error("[Profiles] Erreur chargement profils depuis cloud:", err);
+      setIsProfilesLoading(false);
+      setIsCloudReady(false);
     }
-  }, [user, isSupabaseConfigured, supabase]);
+  }, [user]);
 
-  /* ---------- Persistance des profils (localStorage + Supabase) ---------- */
-  useEffect(() => {
-    if (!isLoaded) return;
-    if (profiles.length > 0) writeProfiles(profiles);
-
-    if (isSupabaseConfigured && supabase && user && profiles.length > 0) {
-      const upsertPromises = profiles.map((p) =>
-        supabase!.from("profiles").upsert(profileToDbProfile(p, user.id)),
-      );
-      Promise.all(upsertPromises).catch((err) => {
-        console.error("[Profiles] Erreur upsert Supabase:", err);
-      });
+  const loadWatchDataForProfile = useCallback(async (profileId: string) => {
+    try {
+      const [listData, historyData] = await Promise.all([
+        fetchJson<{ ok: boolean; watchList: any[] }>(`/api/watch/list?profileId=${encodeURIComponent(profileId)}`),
+        fetchJson<{ ok: boolean; history: any[] }>(`/api/watch/history?profileId=${encodeURIComponent(profileId)}`),
+      ]);
+      if (listData.ok) {
+        const entries = (listData.watchList ?? []).map(normalizeWatchEntry);
+        setWatchList(entries);
+      }
+      if (historyData.ok) {
+        const items = (historyData.history ?? []).map(normalizeHistoryItem);
+        setWatchHistory(items);
+      }
+    } catch (err) {
+      console.error("[Profiles] Erreur chargement watch data:", err);
     }
-  }, [profiles, isLoaded, user, isSupabaseConfigured, supabase]);
+  }, []);
 
-  /* ---------- Persistance de l'identifiant actif ---------- */
   useEffect(() => {
     try {
       if (activeProfileId) window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, activeProfileId);
       else window.localStorage.removeItem(ACTIVE_PROFILE_ID_KEY);
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
   }, [activeProfileId]);
 
-  /* ---------- Liste de lecture et historique du profil actif ---------- */
   useEffect(() => {
-    if (!activeProfileId) {
-      setWatchList([]);
-      return;
-    }
-
-    const loadWatchListAndHistory = async () => {
-      let items: WatchListEntry[] = [];
-
-      if (isSupabaseConfigured && user) {
-        try {
-          // Utiliser l'API serveur qui vérifie la session Discord
-          const [listResponse, historyResponse] = await Promise.all([
-            fetch("/api/watch/list", { credentials: "include" }),
-            fetch("/api/watch/history", { credentials: "include" }),
-          ]);
-          
-          if (listResponse.ok) {
-            const data = await listResponse.json();
-            items = data.watchList ?? [];
-            writeWatchList(activeProfileId, items);
-          } else if (listResponse.status === 401) {
-            // Non authentifié, utiliser localStorage
-            items = readWatchList(activeProfileId);
-          } else {
-            throw new Error(`HTTP ${listResponse.status}`);
-          }
-
-          // Charger l'historique
-          if (historyResponse.ok) {
-            const historyData = await historyResponse.json();
-            const historyItems = historyData.history ?? [];
-            writeHistory(activeProfileId, historyItems);
-          }
-        } catch (err) {
-          console.error("[WatchList/History] Erreur chargement via API:", err);
-          items = readWatchList(activeProfileId);
-        }
-      } else {
-        items = readWatchList(activeProfileId);
-      }
-
-      setWatchList(items);
+    const handleAuthChange = () => {
+      if (user && isCloudReady && activeProfileId) loadWatchDataForProfile(activeProfileId);
     };
-
-    loadWatchListAndHistory();
-  }, [activeProfileId, user, isSupabaseConfigured]);
-
-  /* ---------- Chargement depuis le cloud (après connexion) ---------- */
-  const loadFromCloud = useCallback(async () => {
-    if (!activeProfileId || !user || !isSupabaseConfigured) return;
-
-    console.log("[Profiles] 🔄 Chargement watch_list et watch_history depuis le cloud", { activeProfileId, userId: user.id });
-
-    try {
-      // Charger la liste de lecture
-      const listResponse = await fetch("/api/watch/list", { credentials: "include" });
-      if (listResponse.ok) {
-        const listData = await listResponse.json();
-        const items = listData.watchList ?? [];
-        writeWatchList(activeProfileId, items);
-        setWatchList(items);
-        console.log("[Profiles] ✅ watch_list chargée", { count: items.length });
-      } else if (listResponse.status === 401) {
-        console.log("[Profiles] ⚠️ Non authentifié pour watch_list, utilisation localStorage");
-      } else {
-        console.error("[Profiles] Erreur chargement watch_list:", listResponse.status);
-      }
-
-      // Charger l'historique
-      const historyResponse = await fetch("/api/watch/history", { credentials: "include" });
-      if (historyResponse.ok) {
-        const historyData = await historyResponse.json();
-        const historyItems = historyData.history ?? [];
-        writeHistory(activeProfileId, historyItems);
-        console.log("[Profiles] ✅ watch_history chargée", { count: historyItems.length });
-      } else if (historyResponse.status === 401) {
-        console.log("[Profiles] ⚠️ Non authentifié pour watch_history, utilisation localStorage");
-      } else {
-        console.error("[Profiles] Erreur chargement watch_history:", historyResponse.status);
-      }
-    } catch (err) {
-      console.error("[Profiles] Erreur loadFromCloud:", err);
-    }
-  }, [activeProfileId, user, isSupabaseConfigured]);
-
-  /* ---------- Écouter les changements d'authentification ---------- */
-  useEffect(() => {
-    const handleAuthChange = (event: CustomEvent) => {
-      if (event.detail?.authenticated && user && activeProfileId) {
-        loadFromCloud();
-      }
-    };
-
     window.addEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
     return () => window.removeEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
-  }, [user, activeProfileId, loadFromCloud]);
+  }, [user, isCloudReady, activeProfileId, loadWatchDataForProfile]);
 
-  /* ---------- Déclencher loadFromCloud quand l'utilisateur se connecte et les profils sont chargés ---------- */
-  useEffect(() => {
-    if (isLoaded && user && activeProfileId && isSupabaseConfigured) {
-      loadFromCloud();
-    }
-  }, [isLoaded, user, activeProfileId, isSupabaseConfigured, loadFromCloud]);
-
-  const persistWatchList = useCallback(
-    (next: WatchListEntry[] | ((prev: WatchListEntry[]) => WatchListEntry[])) => {
-      setWatchList((prev) => {
-        const resolved = typeof next === "function" ? next(prev) : next;
-        if (activeProfileId) {
-          writeWatchList(activeProfileId, resolved);
-
-          if (isSupabaseConfigured && supabase && user) {
-            // Upsert chaque entrée
-            const upserts = resolved.map((e) =>
-              Promise.resolve(
-                supabase!.from("watch_list").upsert(entryToDbWatchList(activeProfileId, e), {
-                  onConflict: "profile_id,anime_id",
-                }),
-              ),
-            );
-            Promise.all(upserts).catch((err: unknown) => {
-              const error = err as { code?: string; message?: string; details?: string } | undefined;
-              console.error("[WatchList] Erreur upsert Supabase:", { 
-                code: error?.code, 
-                message: error?.message, 
-                details: error?.details 
-              });
-            });
-          }
-        }
-        return resolved;
-      });
-    },
-    [activeProfileId, user, isSupabaseConfigured, supabase],
-  );
-
-  /* ---------- Profils ---------- */
-  const createProfile = useCallback(
-    (input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string }): string | undefined => {
-      const newId = input.id ?? generateId();
-      setProfiles((current) => {
-        if (current.length >= MAX_PROFILES) return current;
-        const now = new Date().toISOString();
-        const profile: NocturiaProfile = {
-          id: newId,
-          name: input.name || "Nouveau profil",
-          bio: input.bio || "",
-          isPrimary: current.length === 0 || Boolean(input.isPrimary),
+  const createProfile = useCallback(async (input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string }): Promise<string | undefined> => {
+    try {
+      const data = await fetchJson<{ ok: boolean; profile: NocturiaProfile }>("/api/profiles", {
+        method: "POST",
+        body: JSON.stringify({
+          name: input.name ?? "Nouveau profil",
           avatarSource: input.avatarSource ?? "initial",
           avatarUrl: input.avatarUrl ?? null,
           avatarCharacterName: input.avatarCharacterName ?? null,
@@ -719,228 +273,167 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           bannerUrl: input.bannerUrl ?? null,
           bannerAnimeTitle: input.bannerAnimeTitle ?? null,
           accentGradient: input.accentGradient ?? FALLBACK_AVATAR_GRADIENT,
-          createdAt: now,
-        };
-        const next = [profile, ...current].map((p, i) =>
-          profile.isPrimary || (i === 0 && !current.some((c) => c.isPrimary))
-            ? { ...p, isPrimary: p.id === profile.id }
-            : p,
-        );
-        return next.slice(0, MAX_PROFILES);
+          isPrimary: input.isPrimary,
+        }),
       });
-      return newId;
-    },
-    [],
-  );
-
-  const updateProfile = useCallback((id: string, patch: Partial<NocturiaProfile>) => {
-    setProfiles((current) => {
-      const next = current.map((p) => (p.id !== id ? p : { ...p, ...patch }));
-      if (patch.isPrimary === true) {
-        return next.map((p) =>
-          p.id === id ? { ...p, isPrimary: true } : p.isPrimary ? { ...p, isPrimary: false } : p,
-        );
+      if (!data.ok || !data.profile) {
+        console.error("[Profiles] Échec création profil:", data);
+        return undefined;
       }
-      return next;
-    });
+      const newProfile = normalizeProfile(data.profile);
+      setProfiles((current) => {
+        const next = [newProfile, ...current].slice(0, MAX_PROFILES);
+        if (newProfile.isPrimary || current.length === 0) {
+          return next.map((p) => ({ ...p, isPrimary: p.id === newProfile.id ? true : p.isPrimary && current.length === 0 ? false : p.isPrimary }));
+        }
+        return next;
+      });
+      if (!activeProfileId) {
+        setActiveProfileId(newProfile.id);
+        if (typeof window !== "undefined") window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, newProfile.id);
+      }
+      return newProfile.id;
+    } catch (err) {
+      console.error("[Profiles] Erreur création profil:", err);
+      return undefined;
+    }
+  }, [activeProfileId]);
+
+  const updateProfile = useCallback(async (id: string, patch: Partial<NocturiaProfile>): Promise<void> => {
+    try {
+      const updateBody: Record<string, unknown> = { profileId: id };
+      if (patch.name !== undefined) updateBody["name"] = patch.name;
+      if (patch.bio !== undefined) updateBody["bio"] = patch.bio;
+      if (patch.avatarSource !== undefined) updateBody["avatarSource"] = patch.avatarSource;
+      if (patch.avatarUrl !== undefined) updateBody["avatarUrl"] = patch.avatarUrl;
+      if (patch.avatarCharacterName !== undefined) updateBody["avatarCharacterName"] = patch.avatarCharacterName;
+      if (patch.bannerSource !== undefined) updateBody["bannerSource"] = patch.bannerSource;
+      if (patch.bannerUrl !== undefined) updateBody["bannerUrl"] = patch.bannerUrl;
+      if (patch.bannerAnimeTitle !== undefined) updateBody["bannerAnimeTitle"] = patch.bannerAnimeTitle;
+      if (patch.accentGradient !== undefined) updateBody["accentGradient"] = patch.accentGradient;
+      if (patch.isPrimary !== undefined) updateBody["isPrimary"] = patch.isPrimary;
+      const data = await fetchJson<{ ok: boolean; profile: NocturiaProfile }>("/api/profiles", {
+        method: "PATCH",
+        body: JSON.stringify(updateBody),
+      });
+      if (!data.ok || !data.profile) {
+        console.error("[Profiles] Échec mise à jour profil:", data);
+        return;
+      }
+      const updated = normalizeProfile(data.profile);
+      setProfiles((current) => current.map((p) => (p.id === id ? updated : p)));
+    } catch (err) {
+      console.error("[Profiles] Erreur mise à jour profil:", err);
+    }
   }, []);
 
-  const deleteProfile = useCallback(
-    (id: string) => {
+  const deleteProfile = useCallback(async (id: string): Promise<void> => {
+    try {
+      await fetchJson<{ ok: boolean }>("/api/profiles", {
+        method: "DELETE",
+        body: JSON.stringify({ profileId: id }),
+      });
       setProfiles((current) => {
         const next = current.filter((p) => p.id !== id);
         if (next.length === 0) {
           setActiveProfileId(null);
+          if (typeof window !== "undefined") window.localStorage.removeItem(ACTIVE_PROFILE_ID_KEY);
           return next;
         }
         if (activeProfileId === id) {
           const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
-          if (primary) setActiveProfileId(primary.id);
+          if (primary) {
+            setActiveProfileId(primary.id);
+            if (typeof window !== "undefined") window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, primary.id);
+            loadWatchDataForProfile(primary.id);
+          }
         }
         return next;
       });
+    } catch (err) {
+      console.error("[Profiles] Erreur suppression profil:", err);
+    }
+  }, [activeProfileId, loadWatchDataForProfile]);
 
-      // Supprimer de Supabase si connecté
-      if (isSupabaseConfigured && supabase && user) {
-        Promise.resolve(
-          supabase.from("profiles").delete().eq("id", id).eq("user_id", user.id),
-        ).catch((err: unknown) => {
-          console.error("[Profiles] Erreur suppression Supabase:", err);
-        });
-      }
-    },
-    [activeProfileId, user, isSupabaseConfigured, supabase],
-  );
+  const selectProfile = useCallback((id: string | null) => { setActiveProfileId(id); }, []);
 
-  const selectProfile = useCallback((id: string | null) => {
-    setActiveProfileId(id);
-  }, []);
+  const addToWatchList = useCallback((entry: Omit<WatchListEntry, "updatedAt">) => {
+    if (!activeProfileId) return;
+    setWatchList((prev) => {
+      const existing = prev.findIndex((i) => i.animeId === entry.animeId);
+      const updated: WatchListEntry = { ...entry, updatedAt: Date.now() };
+      const next = existing >= 0 ? prev.map((i, idx) => (idx === existing ? updated : i)) : [updated, ...prev];
+      fetchJson<{ ok: boolean }>("/api/watch/list", {
+        method: "POST",
+        body: JSON.stringify({ profileId: activeProfileId, animeId: entry.animeId, title: entry.title, coverImage: entry.coverImage, status: entry.status, episode: entry.episode, totalEpisodes: entry.totalEpisodes, language: entry.language }),
+      }).catch((err) => console.error("[WatchList] Erreur sauvegarde serveur:", err));
+      return next;
+    });
+  }, [activeProfileId]);
 
-  /* ---------- Liste de lecture ---------- */
-  const addToWatchList = useCallback(
-    (entry: Omit<WatchListEntry, "updatedAt">) => {
-      persistWatchList((current) => {
-        const existing = current.findIndex((i) => i.animeId === entry.animeId);
-        const updated: WatchListEntry = { ...entry, updatedAt: Date.now() };
-        if (existing >= 0) {
-          const next = [...current];
-          next[existing] = updated;
-          return next;
-        }
-        return [updated, ...current];
-      });
-    },
-    [persistWatchList],
-  );
+  const removeFromWatchList = useCallback((animeId: number) => {
+    if (!activeProfileId) return;
+    setWatchList((prev) => {
+      const next = prev.filter((i) => i.animeId !== animeId);
+      fetchJson<{ ok: boolean }>("/api/watch/list", {
+        method: "DELETE",
+        body: JSON.stringify({ profileId: activeProfileId, animeId }),
+      }).catch((err) => console.error("[WatchList] Erreur suppression serveur:", err));
+      return next;
+    });
+  }, [activeProfileId]);
 
-  const removeFromWatchList = useCallback(
-    (animeId: number) => {
-      persistWatchList((current) => {
-        const next = current.filter((i) => i.animeId !== animeId);
-        if (isSupabaseConfigured && supabase && user && activeProfileId) {
-          Promise.resolve(
-            supabase
-              .from("watch_list")
-              .delete()
-              .eq("profile_id", activeProfileId)
-              .eq("anime_id", animeId),
-          ).catch((err: unknown) => {
-            const error = err as { code?: string; message?: string; details?: string } | undefined;
-            console.error("[WatchList] Erreur suppression Supabase:", { 
-              code: error?.code, 
-              message: error?.message, 
-              details: error?.details 
-            });
-          });
-        }
-        return next;
-      });
-    },
-    [persistWatchList, activeProfileId, user, isSupabaseConfigured, supabase],
-  );
+  const updateWatchEntry = useCallback((animeId: number, patch: Partial<WatchListEntry>) => {
+    if (!activeProfileId) return;
+    setWatchList((prev) => prev.map((i) => i.animeId === animeId ? { ...i, ...patch, updatedAt: Date.now() } : i));
+    fetchJson<{ ok: boolean }>("/api/watch/list", {
+      method: "POST",
+      body: JSON.stringify({ profileId: activeProfileId, animeId, ...patch }),
+    }).catch((err) => console.error("[WatchList] Erreur mise à jour serveur:", err));
+  }, [activeProfileId]);
 
-  const updateWatchEntry = useCallback(
-    (animeId: number, patch: Partial<WatchListEntry>) => {
-      persistWatchList((current) =>
-        current.map((i) => (i.animeId === animeId ? { ...i, ...patch, updatedAt: Date.now() } : i)),
-      );
-    },
-    [persistWatchList],
-  );
+  const addToHistory = useCallback((entry: Omit<HistoryItem, "updatedAt">) => {
+    if (!activeProfileId) return;
+    setWatchHistory((prev) => {
+      const existing = prev.findIndex((i) => i.animeId === entry.animeId && i.season === entry.season && i.episode === entry.episode);
+      const updated: HistoryItem = { ...entry, updatedAt: Date.now() };
+      const next = existing >= 0 ? prev.map((i, idx) => (idx === existing ? updated : i)) : [updated, ...prev];
+      fetchJson<{ ok: boolean }>("/api/watch/progress", {
+        method: "POST",
+        body: JSON.stringify({ profileId: activeProfileId, animeId: entry.animeId, title: entry.title, coverImage: entry.coverImage, season: entry.season, episode: entry.episode, totalEpisodes: entry.totalEpisodes, language: entry.language, progressSeconds: 0 }),
+      }).catch((err) => console.error("[History] Erreur sauvegarde serveur:", err));
+      return next;
+    });
+  }, [activeProfileId]);
 
-  /* ---------- Historique (Reprendre la lecture) ---------- */
-  const addToHistory = useCallback(
-    (entry: Omit<HistoryItem, "updatedAt">) => {
-      if (!activeProfileId) return;
-      const items = readHistory(activeProfileId);
-      const now = Date.now();
-      const existing = items.findIndex(
-        (i) => i.animeId === entry.animeId && i.season === entry.season && i.episode === entry.episode,
-      );
-      const updated: HistoryItem = { ...entry, updatedAt: now };
-      let next: HistoryItem[];
-      if (existing >= 0) {
-        next = [...items];
-        next[existing] = updated;
-      } else {
-        next = [updated, ...items];
-      }
-      writeHistory(activeProfileId, next);
+  const removeFromHistory = useCallback((animeId: number) => {
+    if (!activeProfileId) return;
+    setWatchHistory((prev) => {
+      const next = prev.filter((i) => i.animeId !== animeId);
+      fetchJson<{ ok: boolean }>("/api/watch/history", {
+        method: "DELETE",
+        body: JSON.stringify({ profileId: activeProfileId, animeId }),
+      }).catch((err) => console.error("[History] Erreur suppression serveur:", err));
+      return next;
+    });
+  }, [activeProfileId]);
 
-      // Sauvegarder via l'API serveur (avec auth Discord)
-      if (isSupabaseConfigured && user) {
-        fetch("/api/watch/progress", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            animeId: entry.animeId,
-            tmdb: entry.animeId, // Fallback, le serveur retrouvera le bon TMDB
-            type: "tv",
-            season: entry.season,
-            episode: entry.episode,
-            lang: entry.language,
-            progressSeconds: 0,
-          }),
-        }).catch((err: unknown) => {
-          const error = err as { code?: string; message?: string; details?: string } | undefined;
-          console.error("[History] Erreur sauvegarde via API:", { 
-            code: error?.code, 
-            message: error?.message, 
-            details: error?.details 
-          });
-        });
-      }
-    },
-    [activeProfileId, user, isSupabaseConfigured],
-  );
+  const loadFromCloud = useCallback(async () => {
+    if (!user || !activeProfileId) return;
+    setIsProfilesLoading(true);
+    try { await loadProfilesFromCloud(); } finally { setIsProfilesLoading(false); }
+  }, [user, activeProfileId, loadProfilesFromCloud]);
 
-  const removeFromHistory = useCallback(
-    (animeId: number) => {
-      if (!activeProfileId) return;
-      const items = readHistory(activeProfileId).filter((i) => i.animeId !== animeId);
-      writeHistory(activeProfileId, items);
-
-      if (isSupabaseConfigured && supabase && user) {
-        Promise.resolve(
-          supabase
-            .from("watch_history")
-            .delete()
-            .eq("profile_id", activeProfileId)
-            .eq("anime_id", animeId),
-        ).catch((err: unknown) => {
-          const error = err as { code?: string; message?: string; details?: string } | undefined;
-          console.error("[History] Erreur suppression Supabase:", { 
-            code: error?.code, 
-            message: error?.message, 
-            details: error?.details 
-          });
-        });
-      }
-    },
-    [activeProfileId, user, isSupabaseConfigured, supabase],
-  );
-
-  const value = useMemo(
-    () => ({
-      profiles,
-      activeProfile,
-      activeProfileId,
-      watchList,
-      canCreate,
-      freeSlots,
-      createProfile,
-      updateProfile,
-      deleteProfile,
-      selectProfile,
-      addToWatchList,
-      removeFromWatchList,
-      updateWatchEntry,
-      addToHistory,
-      removeFromHistory,
-      loadFromCloud,
-    }),
-    [
-      profiles,
-      activeProfile,
-      activeProfileId,
-      watchList,
-      canCreate,
-      freeSlots,
-      createProfile,
-      updateProfile,
-      deleteProfile,
-      selectProfile,
-      addToWatchList,
-      removeFromWatchList,
-      updateWatchEntry,
-      addToHistory,
-      removeFromHistory,
-      loadFromCloud,
-    ],
-  );
+  const value = useMemo(() => ({
+    profiles, activeProfile, activeProfileId, watchList, watchHistory,
+    isAuthLoading, isProfilesLoading, isCloudReady,
+    canCreate, freeSlots,
+    createProfile, updateProfile, deleteProfile, selectProfile,
+    addToWatchList, removeFromWatchList, updateWatchEntry,
+    addToHistory, removeFromHistory, loadFromCloud,
+  }), [profiles, activeProfile, activeProfileId, watchList, watchHistory, isAuthLoading, isProfilesLoading, isCloudReady, canCreate, freeSlots, createProfile, updateProfile, deleteProfile, selectProfile, addToWatchList, removeFromWatchList, updateWatchEntry, addToHistory, removeFromHistory, loadFromCloud]);
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }
 
-export { DEFAULT_GRADIENTS, BANNER_GRADIENTS, FALLBACK_BANNER_GRADIENT, MAX_PROFILES };
+export { MAX_PROFILES, FALLBACK_BANNER_GRADIENT };

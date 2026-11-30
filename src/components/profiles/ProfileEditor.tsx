@@ -65,9 +65,9 @@ export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
     }));
   }, []);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (isCreate) {
-      const newId = createProfile({
+      const newId = await createProfile({
         name: draft.name,
         bio: draft.bio,
         avatarSource: draft.avatarSource,
@@ -80,7 +80,7 @@ export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
       });
       if (newId) selectProfile(newId);
     } else if (profile) {
-      updateProfile(profile.id, {
+      await updateProfile(profile.id, {
         name: draft.name,
         bio: draft.bio,
         avatarSource: draft.avatarSource,

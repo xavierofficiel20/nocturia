@@ -7,7 +7,6 @@ import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { X } from "lucide-react";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { useThemePreferences, type HomeBlockId } from "@/lib/theme";
-import { getHistory, removeHistoryEntry } from "@/lib/history";
 import { useProfile } from "@/lib/profiles";
 import { cn } from "@/lib/utils";
 
@@ -35,9 +34,9 @@ export const Route = createFileRoute("/")({
 function Index() {
   const { data, isLoading, isError, error } = useQuery(homeQuery());
   const { preferences } = useThemePreferences();
-  const { activeProfile } = useProfile();
+  const { activeProfile, watchHistory, isCloudReady, removeFromHistory } = useProfile();
   const featured = data?.trending.media[0];
-  const history = activeProfile ? getHistory(activeProfile.id) : [];
+  const history = watchHistory;
   const visibleBlocks = preferences.homeBlocks.filter((block) => block.visible);
 
   const renderBlock = (id: HomeBlockId) => {
@@ -46,8 +45,12 @@ function Index() {
         return <Hero media={featured} />;
       case "resume":
         return (
-          <Row title="Reprendre la lecture" to="/ma-liste" loading={isLoading}>
-            {history.length === 0 ? (
+          <Row title="Reprendre la lecture" to="/ma-liste" loading={isLoading || !isCloudReady}>
+            {!isCloudReady ? (
+              <div className="w-full rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-center text-sm text-muted-foreground">
+                Chargement de votre historique…
+              </div>
+            ) : history.length === 0 ? (
               <div className="w-full rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-center text-sm text-muted-foreground">
                 Aucun animé en cours. Commencez à regarder pour reprendre ici.
               </div>
@@ -92,8 +95,7 @@ function Index() {
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        if (!activeProfile) return;
-                        removeHistoryEntry(activeProfile.id, item.animeId);
+                        removeFromHistory(item.animeId);
                       }}
                       aria-label={`Retirer ${item.title} de l'historique`}
                       className="absolute top-2 right-2 glass grid h-6 w-6 place-items-center rounded-full transition hover:bg-accent"
