@@ -67,11 +67,15 @@ const STATE_TTL_SECONDS = 60 * 10; // 10 minutes
 /*  Helpers crypto (HMAC-SHA256)                                       */
 /* ------------------------------------------------------------------ */
 
-/** Signe un payload JSON avec HMAC-SHA256 (retourne base64url) */
+/** Signe un payload JSON avec HMAC-SHA256.
+ * Le payload est encodé en base64url AVANT signature pour éviter les problèmes
+ * de caractères spéciaux dans les cookies (RFC 6265). */
 function signPayload(payload: object): string {
   const data = JSON.stringify(payload);
-  const hmac = createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
-  return `${data}.${hmac}`;
+  // Encoder le JSON en base64url pour le transport dans le cookie
+  const dataB64 = Buffer.from(data, "utf8").toString("base64url");
+  const hmac = createHmac("sha256", SESSION_SECRET).update(dataB64).digest("base64url");
+  return `${dataB64}.${hmac}`;
 }
 
 /** Vérifie et décode un payload signé. Retourne null si invalide/expiré. */
@@ -80,10 +84,13 @@ function verifyPayload<T>(signed: string): T | null {
     console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — impossible de vérifier la signature du cookie");
     return null;
   }
-  const [data, sig] = signed.split(".");
-  if (!data || !sig) return null;
+  const [dataB64, sig] = signed.split(".");
+  if (!dataB64 || !sig) {
+    console.log("[Auth Server] 🔍 Cookie malformé (pas de point séparateur)", { signedPrefix: signed.substring(0, 30) });
+    return null;
+  }
 
-  const expectedSig = createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
+  const expectedSig = createHmac("sha256", SESSION_SECRET).update(dataB64).digest("base64url");
   
   // Décoder correctement la signature reçue (base64url) et comparer de manière sûre
   let sigBuf: Buffer;
@@ -92,25 +99,43 @@ function verifyPayload<T>(signed: string): T | null {
     sigBuf = Buffer.from(sig, "base64url");
     expectedBuf = Buffer.from(expectedSig, "base64url");
   } catch {
+    console.log("[Auth Server] 🔍 Signature malformée (base64url invalide)");
     return null; // signature malformée
   }
 
   // timingSafeEqual nécessite des buffers de même longueur
   if (sigBuf.length !== expectedBuf.length || sigBuf.length === 0) {
+    console.log("[Auth Server] 🔍 Longueur de signature invalide");
     return null;
   }
 
-  if (!timingSafeEqual(sigBuf, expectedBuf)) return null;
+  if (!timingSafeEqual(sigBuf, expectedBuf)) {
+    console.log("[Auth Server] 🔍 Signature HMAC invalide (secret différent ou cookie corrompu)");
+    return null;
+  }
+
+  // Décoder le payload JSON depuis base64url
+  let data: string;
+  try {
+    data = Buffer.from(dataB64, "base64url").toString("utf8");
+  } catch {
+    console.log("[Auth Server] 🔍 Échec décodage base64url du payload");
+    return null;
+  }
 
   try {
     const payload = JSON.parse(data) as T;
     // Vérifier expiration
     if (payload && typeof payload === "object" && "exp" in payload) {
       const exp = (payload as { exp: number }).exp;
-      if (Date.now() / 1000 > exp) return null; // expiré
+      if (Date.now() / 1000 > exp) {
+        console.log("[Auth Server] 🔍 Cookie expiré", { exp: new Date(exp * 1000).toISOString() });
+        return null; // expiré
+      }
     }
     return payload;
   } catch {
+    console.log("[Auth Server] 🔍 JSON invalide dans le cookie décodé");
     return null;
   }
 }
