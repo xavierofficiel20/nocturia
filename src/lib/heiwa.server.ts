@@ -163,7 +163,63 @@ export async function heiwaSearchAnime(title: string): Promise<HeiwaAnime[]> {
   if (!title || typeof title !== "string" || title.trim().length === 0) {
     throw new Error("[HeiwaStream] titre de recherche requis");
   }
-  return heiwaFetch<HeiwaAnime[]>(`/find/${encodeURIComponent(title.trim())}`);
+
+  const path = `/find/${encodeURIComponent(title.trim())}`;
+  const fullUrl = `${HEIWA_BASE_URL}${path}`;
+  console.log(`[HeiwaStream] GET ${fullUrl}`);
+
+  const res = await fetch(fullUrl, {
+    method: "GET",
+    headers: heiwaHeaders,
+    redirect: "follow",
+  });
+
+  const contentType = res.headers.get("content-type") ?? "";
+
+  if (contentType.includes("text/html")) {
+    const body = await res.text().catch(() => "");
+    const short = extractShortBody(body);
+    throw new Error(
+      `[HeiwaStream] réponse HTML inattendue (${res.status}) pour ${fullUrl}${short ? `: ${short}` : ""}`,
+    );
+  }
+
+  if (!res.ok) {
+    let bodyText = "";
+    try {
+      bodyText = await res.text();
+    } catch {
+      /* ignore */
+    }
+    const short = extractShortBody(bodyText);
+    console.error(
+      `[HeiwaStream] ${res.status} ${fullUrl}${short ? ` — ${short}` : ""}`,
+    );
+    throw new Error(
+      `[HeiwaStream] erreur API (${res.status})${short ? `: ${short}` : ""}`,
+    );
+  }
+
+  const rawJson = await res.json();
+  console.log(`[HeiwaStream] réponse brute /find:`, JSON.stringify(rawJson).slice(0, 500));
+
+  // Gestion des différents formats de réponse possibles
+  let results: HeiwaAnime[] = [];
+  if (Array.isArray(rawJson)) {
+    results = rawJson;
+  } else if (rawJson && typeof rawJson === "object") {
+    if (Array.isArray(rawJson.results)) {
+      results = rawJson.results;
+    } else if (Array.isArray(rawJson.data)) {
+      results = rawJson.data;
+    } else if (Array.isArray(rawJson.anime)) {
+      results = rawJson.anime;
+    } else if (isValidId(rawJson.id)) {
+      results = [rawJson];
+    }
+  }
+
+  return results;
 }
 
 /** Détails d'un animé. GET /anime/:id */

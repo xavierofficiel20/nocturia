@@ -117,17 +117,29 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
 
   /* État : animé non trouvé sur HeiwaStream */
   if (!finding && !hasAnime && !findError) {
-    return null; /* encore en recherche initiale */
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-20 text-center">
+        <div className="flex items-center justify-center gap-2 text-muted-foreground">
+          Recherche de l'animé sur HeiwaStream…
+        </div>
+      </div>
+    );
   }
 
   if (!hasAnime && !finding) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-20 text-center">
         <Tv className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-        <h2 className="text-xl font-semibold text-foreground">Animé introuvable sur HeiwaStream</h2>
+        <h2 className="text-xl font-semibold text-foreground">Aucun animé correspondant trouvé sur HeiwaStream</h2>
         <p className="mt-2 text-muted-foreground">
           Le titre « {displayTitle} » n'a pas été trouvé sur HeiwaStream. La lecture n'est pas disponible pour cet animé.
         </p>
+        <details className="mt-4 text-xs text-muted-foreground text-left max-w-xs mx-auto">
+          <summary className="cursor-pointer select-none">Détails techniques</summary>
+          <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
+            {JSON.stringify({ animeId, title: displayTitle, variants: title }, null, 2)}
+          </pre>
+        </details>
       </div>
     );
   }
@@ -232,22 +244,39 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
           {!heiwaAnime ? null : (
             <section className="space-y-3">
               <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">Saisons</h3>
-              <div className="flex flex-wrap gap-2">
-                {seasons?.map((s: HeiwaSeason) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setSelectedSeason(s)}
-                    className={cn(
-                      "px-3 py-2 rounded-lg text-sm font-medium transition border",
-                      selectedSeason?.id === s.id
-                        ? "bg-primary border-primary text-primary-foreground"
-                        : "border-line bg-surface text-muted-foreground hover:border-ring hover:text-foreground",
-                    )}
-                  >
-                    Saison {s.number}
-                  </button>
-                ))}
-              </div>
+              {loadingSeasons ? (
+                <div className="h-8 w-24 animate-pulse rounded bg-surface" />
+              ) : seasons && seasons.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {seasons.map((s: HeiwaSeason) => (
+                    <button
+                      key={s.id}
+                      onClick={() => setSelectedSeason(s)}
+                      className={cn(
+                        "px-3 py-2 rounded-lg text-sm font-medium transition border",
+                        selectedSeason?.id === s.id
+                          ? "bg-primary border-primary text-primary-foreground"
+                          : "border-line bg-surface text-muted-foreground hover:border-ring hover:text-foreground",
+                      )}
+                    >
+                      Saison {s.number}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="mx-auto max-w-xs px-5 py-12 text-center">
+                  <Tv className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
+                  <p className="text-sm text-muted-foreground">
+                    Aucune saison retournée pour cet animé.
+                  </p>
+                  <details className="mt-3 text-xs text-muted-foreground text-left">
+                    <summary className="cursor-pointer select-none">Détails techniques</summary>
+                    <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
+                      {JSON.stringify({ heiwaAnimeId: heiwaAnime?.id, seasonsCount: seasons?.length ?? 0 }, null, 2)}
+                    </pre>
+                  </details>
+                </div>
+              )}
             </section>
           )}
 
@@ -276,7 +305,18 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">Aucun épisode disponible pour cette saison.</p>
+              <div className="mx-auto max-w-xs px-5 py-12 text-center">
+                <Tv className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
+                <p className="text-sm text-muted-foreground">
+                  Aucun épisode retourné pour cette saison.
+                </p>
+                <details className="mt-3 text-xs text-muted-foreground text-left">
+                  <summary className="cursor-pointer select-none">Détails techniques</summary>
+                  <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
+                    {JSON.stringify({ selectedSeason: selectedSeason?.id, episodesCount: episodes?.length ?? 0 }, null, 2)}
+                  </pre>
+                </details>
+              </div>
             )}
           </section>
         </div>
