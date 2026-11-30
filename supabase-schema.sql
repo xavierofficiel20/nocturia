@@ -94,7 +94,9 @@ CREATE TABLE IF NOT EXISTS public.watch_history (
   episode INTEGER DEFAULT 1,
   total_episodes INTEGER DEFAULT 12,
   language TEXT CHECK (language IN ('VOSTFR', 'VF')) DEFAULT 'VOSTFR',
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  progress_seconds INTEGER DEFAULT 0,           -- Progression en secondes dans l'épisode
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (profile_id, anime_id)                 -- Une entrée par anime par profil
 );
 
 CREATE INDEX IF NOT EXISTS idx_watch_history_profile_id ON public.watch_history(profile_id);

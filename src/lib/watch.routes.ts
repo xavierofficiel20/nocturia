@@ -18,6 +18,15 @@ function jsonResponse(data: unknown, status = 200, headers: Record<string, strin
   });
 }
 
+function errorResponse(message: string, status = 500, details?: unknown): Response {
+  const body = { ok: false, error: message, details };
+  console.error(`[Watch Routes] ${status} - ${message}`, details ?? "");
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /*  GET /api/watch/history — Historique "Reprendre la lecture"         */
 /* ------------------------------------------------------------------ */
@@ -37,7 +46,7 @@ export interface HistoryItem {
 export async function handleWatchHistory(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
   if (!session) {
-    return jsonResponse({ history: [] }, 401);
+    return errorResponse("Non authentifié", 401);
   }
 
   const supabase = getSupabaseServer();
@@ -50,21 +59,25 @@ export async function handleWatchHistory(request: Request): Promise<Response> {
     .single();
 
   if (userError || !dbUser) {
-    return jsonResponse({ history: [] }, 404);
+    return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message });
   }
 
   // Trouver le profil actif
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id")
     .eq("user_id", dbUser.discord_id)
     .eq("is_primary", true)
     .maybeSingle();
 
+  if (profileError) {
+    return errorResponse("Erreur recherche profil", 500, { profileError: profileError.message });
+  }
+
   let profileId = profile?.id;
 
   if (!profileId) {
-    const { data: firstProfile } = await supabase
+    const { data: firstProfile, error: firstProfileError } = await supabase
       .from("profiles")
       .select("id")
       .eq("user_id", dbUser.discord_id)
@@ -72,6 +85,9 @@ export async function handleWatchHistory(request: Request): Promise<Response> {
       .limit(1)
       .maybeSingle();
     
+    if (firstProfileError) {
+      return errorResponse("Erreur recherche premier profil", 500, { firstProfileError: firstProfileError.message });
+    }
     profileId = firstProfile?.id;
   }
 
@@ -88,8 +104,7 @@ export async function handleWatchHistory(request: Request): Promise<Response> {
     .limit(50);
 
   if (historyError) {
-    console.error("[Watch History] Erreur chargement:", historyError);
-    return jsonResponse({ history: [] }, 500);
+    return errorResponse("Erreur chargement historique", 500, { historyError: historyError.message, historyErrorCode: historyError.code });
   }
 
   const history: HistoryItem[] = (historyData ?? []).map((item) => ({
@@ -125,7 +140,7 @@ export interface WatchListItem {
 export async function handleWatchList(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
   if (!session) {
-    return jsonResponse({ watchList: [] }, 401);
+    return errorResponse("Non authentifié", 401);
   }
 
   const supabase = getSupabaseServer();
@@ -138,21 +153,25 @@ export async function handleWatchList(request: Request): Promise<Response> {
     .single();
 
   if (userError || !dbUser) {
-    return jsonResponse({ watchList: [] }, 404);
+    return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message });
   }
 
   // Trouver le profil actif
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id")
     .eq("user_id", dbUser.discord_id)
     .eq("is_primary", true)
     .maybeSingle();
 
+  if (profileError) {
+    return errorResponse("Erreur recherche profil", 500, { profileError: profileError.message });
+  }
+
   let profileId = profile?.id;
 
   if (!profileId) {
-    const { data: firstProfile } = await supabase
+    const { data: firstProfile, error: firstProfileError } = await supabase
       .from("profiles")
       .select("id")
       .eq("user_id", dbUser.discord_id)
@@ -160,6 +179,9 @@ export async function handleWatchList(request: Request): Promise<Response> {
       .limit(1)
       .maybeSingle();
     
+    if (firstProfileError) {
+      return errorResponse("Erreur recherche premier profil", 500, { firstProfileError: firstProfileError.message });
+    }
     profileId = firstProfile?.id;
   }
 
@@ -175,8 +197,7 @@ export async function handleWatchList(request: Request): Promise<Response> {
     .order("updated_at", { ascending: false });
 
   if (listError) {
-    console.error("[Watch List] Erreur chargement:", listError);
-    return jsonResponse({ watchList: [] }, 500);
+    return errorResponse("Erreur chargement liste", 500, { listError: listError.message, listErrorCode: listError.code });
   }
 
   const watchList: WatchListItem[] = (listData ?? []).map((item) => ({
@@ -210,20 +231,20 @@ interface ProgressPayload {
 export async function handleWatchProgress(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
   if (!session) {
-    return jsonResponse({ error: "Non authentifié" }, 401);
+    return errorResponse("Non authentifié", 401);
   }
 
   let payload: ProgressPayload;
   try {
     payload = await request.json();
-  } catch {
-    return jsonResponse({ error: "Body JSON invalide" }, 400);
+  } catch (e) {
+    return errorResponse("Body JSON invalide", 400, { parseError: String(e) });
   }
 
   const { animeId, tmdb, type, season, episode, lang, progressSeconds = 0 } = payload;
 
   if (!animeId || !tmdb || !type || !season || !episode) {
-    return jsonResponse({ error: "Champs requis manquants" }, 400);
+    return errorResponse("Champs requis manquants", 400, { received: payload });
   }
 
   const supabase = getSupabaseServer();
@@ -236,21 +257,25 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     .single();
 
   if (userError || !dbUser) {
-    return jsonResponse({ error: "Utilisateur non trouvé" }, 404);
+    return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message, sessionDiscordId: session.discordId });
   }
 
   // Trouver le profil actif
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id")
     .eq("user_id", dbUser.discord_id)
     .eq("is_primary", true)
     .maybeSingle();
 
+  if (profileError) {
+    return errorResponse("Erreur recherche profil", 500, { profileError: profileError.message });
+  }
+
   let profileId = profile?.id;
 
   if (!profileId) {
-    const { data: firstProfile } = await supabase
+    const { data: firstProfile, error: firstProfileError } = await supabase
       .from("profiles")
       .select("id")
       .eq("user_id", dbUser.discord_id)
@@ -258,6 +283,9 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
       .limit(1)
       .maybeSingle();
     
+    if (firstProfileError) {
+      return errorResponse("Erreur recherche premier profil", 500, { firstProfileError: firstProfileError.message });
+    }
     profileId = firstProfile?.id;
   }
 
@@ -277,58 +305,64 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
       .single();
 
     if (createError || !newProfile) {
-      console.error("[Watch Progress] Impossible de créer le profil:", createError);
-      return jsonResponse({ error: "Impossible de créer le profil" }, 500);
+      return errorResponse("Impossible de créer le profil", 500, { createError: createError?.message });
     }
     profileId = newProfile.id;
   }
 
   // Upsert dans watch_history
   const now = new Date().toISOString();
+  const historyPayload = {
+    profile_id: profileId,
+    anime_id: animeId,
+    title: `Anime ${animeId}`,
+    cover_image: null,
+    season,
+    episode,
+    total_episodes: 12,
+    language: lang,
+    updated_at: now,
+    progress_seconds: progressSeconds,
+  };
+
   const { error: historyError } = await supabase
     .from("watch_history")
-    .upsert({
-      profile_id: profileId,
-      anime_id: animeId,
-      title: `Anime ${animeId}`,
-      cover_image: null,
-      season,
-      episode,
-      total_episodes: 12,
-      language: lang,
-      updated_at: now,
-      progress_seconds: progressSeconds,
-    }, {
+    .upsert(historyPayload, {
       onConflict: "profile_id,anime_id",
     });
 
   if (historyError) {
-    console.error("[Watch Progress] Erreur upsert watch_history:", historyError);
-    return jsonResponse({ error: "Erreur sauvegarde historique" }, 500);
+    return errorResponse("Erreur sauvegarde historique", 500, { 
+      historyError: historyError.message, 
+      historyErrorCode: historyError.code,
+      historyPayload 
+    });
   }
 
   // Aussi mettre à jour watch_list
+  const listPayload = {
+    profile_id: profileId,
+    anime_id: animeId,
+    title: `Anime ${animeId}`,
+    cover_image: null,
+    status: "En cours",
+    episode,
+    total_episodes: 12,
+    language: lang,
+    updated_at: now,
+  };
+
   const { error: listError } = await supabase
     .from("watch_list")
-    .upsert({
-      profile_id: profileId,
-      anime_id: animeId,
-      title: `Anime ${animeId}`,
-      cover_image: null,
-      status: "En cours",
-      episode,
-      total_episodes: 12,
-      language: lang,
-      updated_at: now,
-    }, {
+    .upsert(listPayload, {
       onConflict: "profile_id,anime_id",
     });
 
   if (listError) {
-    console.warn("[Watch Progress] Erreur upsert watch_list (non bloquant):", listError);
+    console.warn("[Watch Progress] Erreur upsert watch_list (non bloquant):", { listError: listError.message, listPayload });
   }
 
-  return jsonResponse({ success: true, profileId });
+  return jsonResponse({ ok: true, success: true, profileId });
 }
 
 /* ------------------------------------------------------------------ */
