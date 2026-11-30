@@ -8,7 +8,12 @@ import { z } from "zod";
 const RAW_BASE = process.env["HEIWA_API_URL"] ?? "https://heiwastream.fr/api/v1";
 export const HEIWA_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 
-export const HEIWA_API_KEY = process.env["HEIWA_API_KEY"] ?? "";
+/** Clé API nettoyée (trim) + log si absente */
+const rawApiKey = process.env["HEIWA_API_KEY"] ?? "";
+export const HEIWA_API_KEY = rawApiKey.trim();
+if (!HEIWA_API_KEY) {
+  console.warn("[HeiwaStream] ⚠️ HEIWA_API_KEY est vide ou non définie — les requêtes échoueront (401/403).");
+}
 
 /* En-têtes conformes à la documentation officielle de l'API HeiwaStream. */
 const heiwaHeaders: HeadersInit = {
@@ -16,6 +21,27 @@ const heiwaHeaders: HeadersInit = {
   "User-Agent": "Nocturia/1.0",
   Accept: "application/json",
 };
+
+/**
+ * Nettoie un titre pour l'URL de l'endpoint /find/:title
+ * - Remplace les espaces par '+' (pas %20 qui cause 505)
+ * - Supprime la ponctuation problématique (: ' " , . ? !)
+ * - Conserve lettres, chiffres, + et -
+ */
+function cleanTitleForPath(title: string): string {
+  return title
+    .trim()
+    // Remplace apostrophes courbes par rien
+    .replace(/[’']/g, "")
+    // Supprime deux-points et ce qui suit (sous-titre)
+    .replace(/:/g, "")
+    // Supprime autre ponctuation problématique
+    .replace(/[",.?!]/g, "")
+    // Remplace espaces (et séquences d'espaces) par +
+    .replace(/\s+/g, "+")
+    // Supprime + en début/fin
+    .replace(/^\+|\+$/g, "");
+}
 
 /* ------------------------------------------------------------------ */
 /*  Types de réponse HeiwaStream (format réel de l'API)               */
@@ -95,15 +121,22 @@ export async function heiwaFetch<T>(path: string): Promise<T> {
 
 /** Recherche d'animé par titre. GET /find/:title
  *  Réponse: { query: string, results: Array<{ type, tmdb, title, year?, kind?, ids?, languages? }> }
+ *  Note: les espaces doivent être encodés en '+' (pas %20) pour éviter l'erreur 505.
  */
 export async function heiwaSearchAnime(title: string): Promise<HeiwaFindResult[]> {
   if (!title || typeof title !== "string" || title.trim().length === 0) {
     throw new Error("[HeiwaStream] titre de recherche requis");
   }
 
-  const path = `/find/${encodeURIComponent(title.trim())}`;
+  // Nettoie le titre pour l'URL : espaces -> +, suppression ponctuation problématique
+  const cleanTitle = cleanTitleForPath(title);
+  if (!cleanTitle) {
+    throw new Error("[HeiwaStream] titre invalide après nettoyage");
+  }
+
+  const path = `/find/${cleanTitle}`;
   const fullUrl = `${HEIWA_BASE_URL}${path}`;
-  console.log(`[HeiwaStream] GET ${fullUrl}`);
+  console.log(`[HeiwaStream] GET ${fullUrl} (titre original: "${title}")`);
 
   const res = await fetch(fullUrl, {
     method: "GET",
