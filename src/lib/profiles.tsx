@@ -56,7 +56,6 @@ export interface HistoryItem {
   updatedAt: number;
 }
 
-const ACTIVE_PROFILE_ID_KEY = "nocturia-active-profile-id";
 const MAX_PROFILES = 4;
 
 const FALLBACK_AVATAR_GRADIENT = "bg-gradient-to-br from-primary via-chart-4 to-chart-5";
@@ -222,27 +221,22 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       const primary = normalized.find((p) => p.isPrimary) ?? normalized[0] ?? null;
       let nextActiveId: string | null = null;
 
-      // Ordre de priorité strict :
+      // Ordre de priorité strict (uniquement depuis le cloud) :
       // 1. active_profile_id depuis /api/settings (s'il existe dans la liste des profils)
-      // 2. localStorage (si l'ID existe dans la liste)
-      // 3. profil principal (isPrimary)
-      // 4. profiles[0]
+      // 2. profil principal (isPrimary)
+      // 3. profiles[0]
       if (cloudActiveProfileId && normalized.some((p) => p.id === cloudActiveProfileId)) {
         nextActiveId = cloudActiveProfileId;
         console.log("[Profiles] ✅ Profil actif restauré depuis /api/settings", { activeId: nextActiveId });
-      } else {
-        const savedActiveId = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_PROFILE_ID_KEY) : null;
-        if (savedActiveId && normalized.some((p) => p.id === savedActiveId)) {
-          nextActiveId = savedActiveId;
-          console.log("[Profiles] ✅ Profil actif restauré depuis localStorage", { activeId: nextActiveId });
-        } else if (primary) {
-          nextActiveId = primary.id;
-          console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", { activeId: primary.id });
-        }
+      } else if (primary) {
+        nextActiveId = primary.id;
+        console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", { activeId: primary.id });
+      } else if (normalized.length > 0) {
+        nextActiveId = normalized[0]!.id;
+        console.log("[Profiles] ✅ Premier profil sélectionné", { activeId: nextActiveId });
       }
 
       setActiveProfileId(nextActiveId);
-      if (nextActiveId && typeof window !== "undefined") window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, nextActiveId);
       setIsProfilesLoading(false);
       setIsCloudReady(true);
       if (nextActiveId) await loadWatchDataForProfile(nextActiveId);
@@ -271,13 +265,6 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       console.error("[Profiles] Erreur chargement watch data:", err);
     }
   }, []);
-
-  useEffect(() => {
-    try {
-      if (activeProfileId) window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, activeProfileId);
-      else window.localStorage.removeItem(ACTIVE_PROFILE_ID_KEY);
-    } catch { /* ignore */ }
-  }, [activeProfileId]);
 
   // Synchroniser activeProfileId dans /api/settings quand l'utilisateur est connecté
   useEffect(() => {
@@ -340,7 +327,6 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       });
       if (!activeProfileId) {
         setActiveProfileId(newProfile.id);
-        if (typeof window !== "undefined") window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, newProfile.id);
       }
       return newProfile.id;
     } catch (err) {
@@ -387,14 +373,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         const next = current.filter((p) => p.id !== id);
         if (next.length === 0) {
           setActiveProfileId(null);
-          if (typeof window !== "undefined") window.localStorage.removeItem(ACTIVE_PROFILE_ID_KEY);
           return next;
         }
         if (activeProfileId === id) {
           const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
           if (primary) {
             setActiveProfileId(primary.id);
-            if (typeof window !== "undefined") window.localStorage.setItem(ACTIVE_PROFILE_ID_KEY, primary.id);
             loadWatchDataForProfile(primary.id);
           }
         }

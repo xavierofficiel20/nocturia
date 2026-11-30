@@ -322,8 +322,46 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
     return errorResponse("Utilisateur non trouvé", 404, { userError: userError?.message, sessionDiscordId: session.discordId });
   }
 
-  // Résoudre le profileId : utiliser celui fourni ou le profil principal
-  let profileId = requestedProfileId;
+  // Résoudre le profileId : utiliser celui fourni s'il est valide et appartient à l'utilisateur,
+  // sinon résoudre automatiquement via getOrCreateProfile
+  let profileId: string | undefined;
+  if (requestedProfileId) {
+    // Valider le format UUID
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(requestedProfileId)) {
+      console.log("[Watch Routes] profileId invalide (format UUID), résolution automatique", { 
+        requestedProfileId, 
+        discordId: session.discordId 
+      });
+    } else {
+      // Vérifier que le profil appartient à l'utilisateur
+      const { data: profileExists, error: profileCheckError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", requestedProfileId)
+        .eq("user_id", session.discordId)
+        .maybeSingle();
+      
+      if (profileCheckError) {
+        console.error("[Watch Routes] Erreur vérification profileId:", profileCheckError);
+        return errorResponse("Erreur vérification profil", 500, { error: profileCheckError.message });
+      }
+      
+      if (profileExists) {
+        profileId = requestedProfileId;
+        console.log("[Watch Routes] ✅ profileId fourni validé", { 
+          profileId, 
+          discordId: session.discordId 
+        });
+      } else {
+        console.log("[Watch Routes] profileId fourni n'appartient pas à l'utilisateur, résolution automatique", { 
+          requestedProfileId, 
+          discordId: session.discordId 
+        });
+      }
+    }
+  }
+  
   if (!profileId) {
     profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   }
@@ -442,7 +480,42 @@ export async function handleWatchListCreate(request: Request): Promise<Response>
     return errorResponse("Utilisateur non trouvé", 404);
   }
 
-  let profileId = body.profileId;
+  let profileId: string | undefined;
+  if (body.profileId) {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(body.profileId)) {
+      console.log("[Watch Routes] profileId invalide (format UUID), résolution automatique", { 
+        requestedProfileId: body.profileId, 
+        discordId: session.discordId 
+      });
+    } else {
+      const { data: profileExists, error: profileCheckError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", body.profileId)
+        .eq("user_id", session.discordId)
+        .maybeSingle();
+      
+      if (profileCheckError) {
+        console.error("[Watch Routes] Erreur vérification profileId:", profileCheckError);
+        return errorResponse("Erreur vérification profil", 500, { error: profileCheckError.message });
+      }
+      
+      if (profileExists) {
+        profileId = body.profileId;
+        console.log("[Watch Routes] ✅ profileId fourni validé", { 
+          profileId, 
+          discordId: session.discordId 
+        });
+      } else {
+        console.log("[Watch Routes] profileId fourni n'appartient pas à l'utilisateur, résolution automatique", { 
+          requestedProfileId: body.profileId, 
+          discordId: session.discordId 
+        });
+      }
+    }
+  }
+  
   if (!profileId) {
     profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   }
@@ -508,7 +581,42 @@ export async function handleWatchListDelete(request: Request): Promise<Response>
     return errorResponse("Utilisateur non trouvé", 404);
   }
 
-  let profileId = body.profileId;
+  let profileId: string | undefined;
+  if (body.profileId) {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(body.profileId)) {
+      console.log("[Watch Routes] profileId invalide (format UUID), résolution automatique", { 
+        requestedProfileId: body.profileId, 
+        discordId: session.discordId 
+      });
+    } else {
+      const { data: profileExists, error: profileCheckError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", body.profileId)
+        .eq("user_id", session.discordId)
+        .maybeSingle();
+      
+      if (profileCheckError) {
+        console.error("[Watch Routes] Erreur vérification profileId:", profileCheckError);
+        return errorResponse("Erreur vérification profil", 500, { error: profileCheckError.message });
+      }
+      
+      if (profileExists) {
+        profileId = body.profileId;
+        console.log("[Watch Routes] ✅ profileId fourni validé", { 
+          profileId, 
+          discordId: session.discordId 
+        });
+      } else {
+        console.log("[Watch Routes] profileId fourni n'appartient pas à l'utilisateur, résolution automatique", { 
+          requestedProfileId: body.profileId, 
+          discordId: session.discordId 
+        });
+      }
+    }
+  }
+  
   if (!profileId) {
     profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   }
@@ -562,7 +670,42 @@ export async function handleWatchHistoryDelete(request: Request): Promise<Respon
     return errorResponse("Utilisateur non trouvé", 404);
   }
 
-  let profileId = body.profileId;
+  let profileId: string | undefined;
+  if (body.profileId) {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(body.profileId)) {
+      console.log("[Watch Routes] profileId invalide (format UUID), résolution automatique", { 
+        requestedProfileId: body.profileId, 
+        discordId: session.discordId 
+      });
+    } else {
+      const { data: profileExists, error: profileCheckError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", body.profileId)
+        .eq("user_id", session.discordId)
+        .maybeSingle();
+      
+      if (profileCheckError) {
+        console.error("[Watch Routes] Erreur vérification profileId:", profileCheckError);
+        return errorResponse("Erreur vérification profil", 500, { error: profileCheckError.message });
+      }
+      
+      if (profileExists) {
+        profileId = body.profileId;
+        console.log("[Watch Routes] ✅ profileId fourni validé", { 
+          profileId, 
+          discordId: session.discordId 
+        });
+      } else {
+        console.log("[Watch Routes] profileId fourni n'appartient pas à l'utilisateur, résolution automatique", { 
+          requestedProfileId: body.profileId, 
+          discordId: session.discordId 
+        });
+      }
+    }
+  }
+  
   if (!profileId) {
     profileId = await getOrCreateProfile(supabase, dbUser.discord_id);
   }

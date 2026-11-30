@@ -102,8 +102,6 @@ function dbSettingsToPreferences(db: DbUserSettings): ThemePreferences {
   return db.preferences;
 }
 
-const STORAGE_KEY = "nocturia-preferences";
-const LEGACY_STORAGE_KEY = "nocturia-theme";
 const THEME_IDS = new Set<string>(THEMES.map((theme) => theme.id));
 
 function isOneOf<T extends string>(value: unknown, values: readonly T[]): value is T {
@@ -178,21 +176,6 @@ function normalizePreferences(value: unknown): ThemePreferences {
   };
 }
 
-function readPreferences(): ThemePreferences {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) return normalizePreferences(JSON.parse(raw) as unknown);
-
-    const legacyTheme = window.localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacyTheme && THEME_IDS.has(legacyTheme)) {
-      return { ...DEFAULT_PREFERENCES, theme: legacyTheme as ThemeId, homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })) };
-    }
-  } catch {
-    /* localStorage can be unavailable in privacy mode. */
-  }
-  return { ...DEFAULT_PREFERENCES, homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })) };
-}
-
 function readableForeground(hex: string): "#09090b" | "#ffffff" {
   const value = hex.replace("#", "");
   if (!/^[0-9a-f]{6}$/i.test(value)) return "#ffffff";
@@ -255,9 +238,6 @@ function applyPreferences(preferences: ThemePreferences) {
   }
 }
 
-/** Inline script run before paint so saved preferences never flash. */
-export const themeBootScript = `(function(){try{var key="${STORAGE_KEY}";var raw=localStorage.getItem(key);var p=raw?JSON.parse(raw):null;if(!p){var legacy=localStorage.getItem("${LEGACY_STORAGE_KEY}");p=legacy?{theme:legacy}:null}if(!p)return;var root=document.documentElement;if(p.theme)root.setAttribute("data-theme",p.theme);if(p.glassBlur)root.setAttribute("data-glass-blur",p.glassBlur);if(p.cornerRadius)root.setAttribute("data-radius",p.cornerRadius);if(p.gridDensity)root.setAttribute("data-density",p.gridDensity);if(p.defaultLanguage)root.setAttribute("data-language",p.defaultLanguage);if(typeof p.cinemaMode==="boolean"){root.setAttribute("data-cinema-mode",String(p.cinemaMode));root.classList.toggle("cinema-mode",p.cinemaMode)}if(p.theme==="custom"&&typeof p.customAccent==="string"&&/^#[0-9a-f]{6}$/i.test(p.customAccent)){root.style.setProperty("--primary",p.customAccent);var hex=p.customAccent.slice(1);var rgb=[0,2,4].map(function(i){return parseInt(hex.slice(i,i+2),16)/255}).map(function(c){return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});var l=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];root.style.setProperty("--primary-foreground",l>.46?"#09090b":"#ffffff")}}catch(e){}})();`;
-
 interface ThemePreferencesContextValue {
   preferences: ThemePreferences;
   setTheme: (theme: ThemeSelection) => void;
@@ -303,7 +283,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const saveSettingsRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    setPreferences(readPreferences());
     setReady(true);
   }, []);
 
@@ -325,11 +304,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             theme: (data.settings.theme as ThemePreferences["theme"]) ?? cloudPrefs.theme,
           };
           setPreferences(merged);
-          try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-          } catch {
-            /* storage unavailable */
-          }
         }
       } catch (err) {
         console.error("[Theme] Erreur chargement paramètres API:", err);
@@ -342,11 +316,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     applyPreferences(preferences);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
-    } catch {
-      /* storage unavailable */
-    }
   }, [preferences, ready]);
 
   // Sauvegarder dans l'API serveur (debounced) à chaque changement
@@ -380,19 +349,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     };
   }, [preferences, ready, user]);
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY || !event.newValue) return;
-      try {
-        setPreferences(normalizePreferences(JSON.parse(event.newValue) as unknown));
-      } catch {
-        /* Ignore malformed values from another tab. */
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
 
   const setTheme = useCallback((theme: ThemeSelection) => {
     setPreferences((current) => ({ ...current, theme }));
@@ -472,12 +428,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
     };
     setPreferences(defaults);
-    try {
-      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
-    } catch {
-      /* storage unavailable */
-    }
   }, []);
 
   const value = useMemo<ThemePreferencesContextValue>(

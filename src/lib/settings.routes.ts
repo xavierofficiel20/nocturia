@@ -27,6 +27,13 @@ function errorResponse(message: string, status = 500, details?: unknown): Respon
   });
 }
 
+/** Valide qu'une chaîne est un UUID valide, sinon retourne null. */
+function validateUuid(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return uuidRegex.test(value) ? value : null;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
@@ -184,7 +191,7 @@ async function handleUpsertSettings(request: Request): Promise<Response> {
       background_trailers:
         body.background_trailers ?? existing?.background_trailers ?? DEFAULT_SETTINGS.background_trailers,
       theme: body.theme ?? existing?.theme ?? DEFAULT_SETTINGS.theme,
-      active_profile_id: body.active_profile_id ?? existing?.active_profile_id ?? DEFAULT_SETTINGS.active_profile_id,
+      active_profile_id: validateUuid(body.active_profile_id ?? existing?.active_profile_id ?? DEFAULT_SETTINGS.active_profile_id),
       preferences,
       updated_at: now,
     };

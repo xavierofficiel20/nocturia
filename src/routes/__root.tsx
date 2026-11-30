@@ -13,7 +13,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { ThemeProvider, themeBootScript } from "../lib/theme";
+import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { Footer } from "../components/nocturia/Footer";
 import { ProfileProvider } from "../lib/profiles";
@@ -136,7 +136,6 @@ function RootShell({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
         <HeadContent />
       </head>
       <body>

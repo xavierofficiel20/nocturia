@@ -131,24 +131,39 @@ const isFinding = finding;
 
   const effectiveSeasons = fallbackSeasons;
 
-  const effectiveEpisodesInSeason = useMemo(() => {
+  /* Générer les épisodes d'affichage : utiliser les vrais épisodes HeiwaStream,
+     ou générer des épisodes de fallback (1 à totalEpisodes) si l'API n'en retourne aucun. */
+  const displayEpisodes = useMemo(() => {
     if (!matched || effectiveSeasons.length === 0) return [];
-    return allEpisodes.filter((e: HeiwaEpisode) => e.season === selectedSeason);
-  }, [selectedSeason, allEpisodes, matched, effectiveSeasons]);
+    if (allEpisodes.length > 0) {
+      return allEpisodes.filter((e: HeiwaEpisode) => e.season === selectedSeason);
+    }
+    // Fallback AniList : générer des épisodes 1 à totalEpisodes pour la saison sélectionnée
+    const seasonEntry = effectiveSeasons.find((s) => s.season === selectedSeason);
+    if (!seasonEntry) return [];
+    const count = seasonEntry.episodeCount || totalEpisodes;
+    return Array.from({ length: count }, (_, i) => ({
+      season: selectedSeason,
+      episode: i + 1,
+      title: `Épisode ${i + 1}`,
+      still: coverImage ?? undefined,
+      languages: matched.languages,
+    })) as HeiwaEpisode[];
+  }, [selectedSeason, allEpisodes, matched, effectiveSeasons, coverImage, totalEpisodes]);
 
   /* Quand l'utilisateur change de saison, vérifier que l'épisode existe dans la nouvelle saison.
      Sinon, basculer sur le premier épisode disponible. */
   useEffect(() => {
-    if (!matched || effectiveEpisodesInSeason.length === 0) return;
-    const episodeExiste = effectiveEpisodesInSeason.some((e: HeiwaEpisode) => e.episode === selectedEpisode);
+    if (!matched || displayEpisodes.length === 0) return;
+    const episodeExiste = displayEpisodes.some((e: HeiwaEpisode) => e.episode === selectedEpisode);
     if (!episodeExiste) {
-      const premierEp = Math.min(...effectiveEpisodesInSeason.map((e: HeiwaEpisode) => e.episode));
+      const premierEp = Math.min(...displayEpisodes.map((e: HeiwaEpisode) => e.episode));
       console.log(
         `[AnimePlayer] Épisode ${selectedEpisode} inexistant en saison ${selectedSeason}, bascule sur E${premierEp}`,
       );
       setSelectedEpisode(premierEp);
     }
-  }, [selectedSeason, effectiveEpisodesInSeason, selectedEpisode, matched]);
+  }, [selectedSeason, displayEpisodes, selectedEpisode, matched]);
 
   /* Génère l'URL de l'iframe à chaque changement de saison/épisode/langue */
   const embedUrl = useMemo(() => {
@@ -452,7 +467,7 @@ const isFinding = finding;
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Épisode"
               >
-                {effectiveEpisodesInSeason.map((ep: HeiwaEpisode) => (
+                {displayEpisodes.map((ep: HeiwaEpisode) => (
                   <option key={ep.episode} value={ep.episode}>
                     Épisode {ep.episode}
                   </option>
@@ -532,7 +547,7 @@ const isFinding = finding;
               )}
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Épisodes (HeiwaStream)</span>
-                <span>{allEpisodes.length}</span>
+                <span>{displayTotalEpisodes}</span>
               </div>
               {totalEpisodes > 0 && (
                 <div className="flex justify-between">
@@ -556,7 +571,7 @@ const isFinding = finding;
                     : "text-white/70 hover:text-white",
                 )}
               >
-                Épisodes · {allEpisodes.length}
+                Épisodes · {displayTotalEpisodes}
               </button>
               <button
                 onClick={() => setEpisodePanelTab("langues")}
@@ -591,7 +606,7 @@ const isFinding = finding;
                       </select>
                     </div>
                   )}
-                  {effectiveEpisodesInSeason.map((ep: HeiwaEpisode) => {
+                  {displayEpisodes.map((ep: HeiwaEpisode) => {
                     const isActive = ep.episode === selectedEpisode;
                     const epTitle = ep.title || `Épisode ${ep.episode}`;
                     return (
@@ -676,22 +691,22 @@ const isFinding = finding;
             <div className="border-t border-white/10 pt-3 mt-2 shrink-0">
               <button
                 onClick={() => {
-                  const currentEpIndex = allEpisodes.findIndex(
+                  const currentEpIndex = displayEpisodes.findIndex(
                     ((e: HeiwaEpisode) => e.season === selectedSeason && e.episode === selectedEpisode)
                   );
                   const nextEp =
-                    currentEpIndex >= 0 && currentEpIndex + 1 < allEpisodes.length
-                      ? allEpisodes[currentEpIndex + 1]
+                    currentEpIndex >= 0 && currentEpIndex + 1 < displayEpisodes.length
+                      ? displayEpisodes[currentEpIndex + 1]
                       : null;
                   if (nextEp) {
                     setSelectedSeason(nextEp.season);
                     setSelectedEpisode(nextEp.episode);
                   }
                 }}
-                disabled={!allEpisodes.length}
+                disabled={!displayEpisodes.length}
                 className={cn(
                   "w-full flex items-center justify-center gap-2 rounded-full border border-white/10 bg-white text-black font-semibold px-4 py-2.5 transition",
-                  !allEpisodes.length
+                  !displayEpisodes.length
                     ? "opacity-50 cursor-not-allowed"
                     : "hover:bg-white/90",
                 )}
