@@ -81,12 +81,28 @@ const { data: details, isLoading: finding, error: findError, isError: findIsErro
         const animeDetails = await getHeiwaAnimeDetails({
           data: { type: matched.type, tmdb: matched.tmdb },
         });
+        const fetchedDetails = animeDetails?.details;
         console.log("[AnimePlayer] détails chargés", {
           tmdb: matched.tmdb,
-          saisons: animeDetails?.details?.seasons.length ?? 0,
-          épisodes: animeDetails?.details?.episodes.length ?? 0,
+          saisons: fetchedDetails?.seasons.length ?? 0,
+          épisodes: fetchedDetails?.episodes.length ?? 0,
         });
-        return animeDetails?.details;
+
+        // 3. Anti-0-episode : si l'API HeiwaStream ne retourne aucune saison
+        // (BAD_REQUEST, erreur réseau, etc.), on crée une saison 1 avec le total
+        // d'épisodes d'AniList afin que le lecteur reste utilisable.
+        if (fetchedDetails && fetchedDetails.seasons.length === 0 && totalEpisodes > 0) {
+          console.log(
+            `[AnimePlayer] API HeiwaStream sans saisons pour tmdb:${matched.tmdb}, fallback AniList totalEpisodes=${totalEpisodes}`,
+          );
+          return {
+            matched,
+            seasons: [{ season: 1, episodeCount: totalEpisodes }],
+            episodes: [],
+          };
+        }
+
+        return fetchedDetails;
       } catch (err) {
         console.error("[AnimePlayer] erreur recherche HeiwaStream", { animeId, error: err });
         throw err;
@@ -98,56 +114,55 @@ const { data: details, isLoading: finding, error: findError, isError: findIsErro
     retryDelay: 1000,
   });
 
-const hasMatched = !!details && !!details.matched;
-  const isFinding = finding;
+const isFinding = finding;
   const matched = details?.matched;
   const seasons = details?.seasons ?? [];
   const allEpisodes = details?.episodes ?? [];
 
-  if (!matched) {
-    return (
-      <div className="mx-auto max-w-3xl px-5 py-20 text-center">
-        <Tv className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-        <h2 className="text-xl font-semibold text-foreground">Aucun animé correspondant trouvé sur HeiwaStream</h2>
-        <p className="mt-2 text-muted-foreground">
-          Le titre « {displayTitle} » n'a pas été trouvé sur HeiwaStream. La lecture n'est pas disponible pour cet animé.
-        </p>
-        <details className="mt-4 text-xs text-muted-foreground text-left max-w-xs mx-auto">
-          <summary className="cursor-pointer select-none">Détails techniques</summary>
-          <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
-            {JSON.stringify({ animeId, title: displayTitle, variants: title }, null, 2)}
-          </pre>
-        </details>
-      </div>
-    );
-  }
+  /* Anti-0-episode fallback : si l'API HeiwaStream ne retourne aucune saison
+     (BAD_REQUEST, erreur réseau, etc.), on crée une saison 1 avec le total
+     d'épisodes d'AniList afin que le lecteur reste utilisable. */
+  const fallbackSeasons = useMemo(() => {
+    if (matched && seasons.length === 0 && totalEpisodes > 0) {
+      return [{ season: 1, episodeCount: totalEpisodes }];
+    }
+    return seasons;
+  }, [matched, seasons, totalEpisodes]);
 
-  if (!matched) {
-    console.log("[AnimePlayer] aucune correspondance HeiwaStream trouvée");
-    return null;
-  }
-  const episodesInSeason = useMemo(() => {
+  const effectiveSeasons = fallbackSeasons;
+
+  const effectiveEpisodesInSeason = useMemo(() => {
+    if (!matched || effectiveSeasons.length === 0) return [];
     return allEpisodes.filter((e: HeiwaEpisode) => e.season === selectedSeason);
-  }, [selectedSeason, allEpisodes]);
+  }, [selectedSeason, allEpisodes, matched, effectiveSeasons]);
 
   /* Quand l'utilisateur change de saison, vérifier que l'épisode existe dans la nouvelle saison.
      Sinon, basculer sur le premier épisode disponible. */
   useEffect(() => {
-    const episodeExiste = episodesInSeason.some((e: HeiwaEpisode) => e.episode === selectedEpisode);
-    if (!episodeExiste && episodesInSeason.length > 0) {
-      const premierEp = Math.min(...episodesInSeason.map((e: HeiwaEpisode) => e.episode));
+    if (!matched || effectiveEpisodesInSeason.length === 0) return;
+    const episodeExiste = effectiveEpisodesInSeason.some((e: HeiwaEpisode) => e.episode === selectedEpisode);
+    if (!episodeExiste) {
+      const premierEp = Math.min(...effectiveEpisodesInSeason.map((e: HeiwaEpisode) => e.episode));
       console.log(
         `[AnimePlayer] Épisode ${selectedEpisode} inexistant en saison ${selectedSeason}, bascule sur E${premierEp}`,
       );
       setSelectedEpisode(premierEp);
     }
-  }, [selectedSeason, episodesInSeason, selectedEpisode]);
+  }, [selectedSeason, effectiveEpisodesInSeason, selectedEpisode, matched]);
 
   /* Génère l'URL de l'iframe à chaque changement de saison/épisode/langue */
   const embedUrl = useMemo(() => {
     if (!matched) return null;
     return buildHeiwaEmbedUrl(matched.tmdb, matched.type, selectedSeason, selectedEpisode, lang, siteId);
   }, [matched, selectedSeason, selectedEpisode, lang, siteId]);
+
+  /* Si aucune saison HeiwaStream et pas d'épisodes, utiliser le total AniList pour l'affichage */
+  const displayTotalEpisodes = useMemo(() => {
+    if (effectiveSeasons.length > 0) {
+      return effectiveSeasons.reduce((sum, s) => sum + s.episodeCount, 0);
+    }
+    return totalEpisodes;
+  }, [effectiveSeasons, totalEpisodes]);
 
   /* Réinitialise l'épisode quand la saison change - SEULEMENT si l'épisode n'existe pas dans la nouvelle saison.
      On ne connaît pas le nombre d'épisodes par saison côté client, donc on ne réinitialise PAS automatiquement.
@@ -333,7 +348,7 @@ const hasMatched = !!details && !!details.matched;
   }
 
   /* État : animé non trouvé sur HeiwaStream */
-  if (!hasMatched) {
+  if (!matched) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-20 text-center">
         <Tv className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
@@ -412,7 +427,7 @@ const hasMatched = !!details && !!details.matched;
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Saison"
               >
-                {seasons.map((s: HeiwaSeason) => (
+                {effectiveSeasons.map((s: HeiwaSeason) => (
                   <option key={s.season} value={s.season}>
                     Saison {s.season} ({s.episodeCount} ép.)
                   </option>
@@ -437,7 +452,7 @@ const hasMatched = !!details && !!details.matched;
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Épisode"
               >
-                {episodesInSeason.map((ep: HeiwaEpisode) => (
+                {effectiveEpisodesInSeason.map((ep: HeiwaEpisode) => (
                   <option key={ep.episode} value={ep.episode}>
                     Épisode {ep.episode}
                   </option>
@@ -509,10 +524,10 @@ const hasMatched = !!details && !!details.matched;
                   <span>{matched.languages.join(", ")}</span>
                 </div>
               )}
-              {seasons.length > 0 && (
+              {effectiveSeasons.length > 0 && (
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Saisons (HeiwaStream)</span>
-                  <span>{seasons.length}</span>
+                  <span>{effectiveSeasons.length}</span>
                 </div>
               )}
               <div className="flex justify-between">
@@ -560,7 +575,7 @@ const hasMatched = !!details && !!details.matched;
             <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
               {episodePanelTab === "episodes" ? (
                 <>
-                  {seasons.length > 1 && (
+                  {effectiveSeasons.length > 1 && (
                     <div className="flex items-center gap-2 px-2 mb-1">
                       <label className="text-xs text-white/50">Saison</label>
                       <select
@@ -568,7 +583,7 @@ const hasMatched = !!details && !!details.matched;
                         onChange={(e) => setSelectedSeason(Number(e.target.value))}
                         className="bg-white/5 border border-white/10 rounded px-2 py-1 text-xs text-white"
                       >
-                        {seasons.map((s: HeiwaSeason) => (
+                        {effectiveSeasons.map((s: HeiwaSeason) => (
                           <option key={s.season} value={s.season}>
                             Saison {s.season}
                           </option>
@@ -576,7 +591,7 @@ const hasMatched = !!details && !!details.matched;
                       </select>
                     </div>
                   )}
-                  {episodesInSeason.map((ep: HeiwaEpisode) => {
+                  {effectiveEpisodesInSeason.map((ep: HeiwaEpisode) => {
                     const isActive = ep.episode === selectedEpisode;
                     const epTitle = ep.title || `Épisode ${ep.episode}`;
                     return (
