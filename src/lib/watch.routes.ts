@@ -28,9 +28,40 @@ function errorResponse(message: string, status = 500, details?: unknown): Respon
 }
 
 /** Récupère ou crée le profil par défaut pour l'utilisateur Discord.
- * Retourne le profileId ou null en cas d'erreur. */
+ * Retourne le profileId ou undefined en cas d'erreur.
+ * Ordre de priorité :
+ * 1. active_profile_id depuis user_settings (s'il existe dans profiles)
+ * 2. profil principal (is_primary = true)
+ * 3. premier profil créé
+ * 4. création d'un nouveau profil */
 async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>, discordId: string): Promise<string | undefined> {
-  // Chercher le profil principal
+  // 1. Vérifier active_profile_id dans user_settings
+  try {
+    const { data: settings, error: settingsError } = await supabase
+      .from("user_settings")
+      .select("active_profile_id")
+      .eq("user_id", discordId)
+      .maybeSingle();
+
+    if (!settingsError && settings?.active_profile_id) {
+      // Vérifier que ce profil existe bien pour cet utilisateur
+      const { data: profileExists, error: profileCheckError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", settings.active_profile_id)
+        .eq("user_id", discordId)
+        .maybeSingle();
+
+      if (!profileCheckError && profileExists) {
+        console.log("[Watch Routes] ✅ Profil actif depuis user_settings", { profileId: settings.active_profile_id, discordId });
+        return settings.active_profile_id;
+      }
+    }
+  } catch (err) {
+    console.warn("[Watch Routes] Erreur lecture active_profile_id:", err);
+  }
+
+  // 2. Chercher le profil principal
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id")
@@ -53,7 +84,7 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
     return profile.id;
   }
 
-  // Chercher n'importe quel profil pour cet utilisateur
+  // 3. Chercher n'importe quel profil pour cet utilisateur
   const { data: firstProfile, error: firstProfileError } = await supabase
     .from("profiles")
     .select("id")
@@ -77,7 +108,7 @@ async function getOrCreateProfile(supabase: ReturnType<typeof getSupabaseServer>
     return firstProfile.id;
   }
 
-  // Créer un profil par défaut
+  // 4. Créer un profil par défaut
   const { data: newProfile, error: createError } = await supabase
     .from("profiles")
     .insert({

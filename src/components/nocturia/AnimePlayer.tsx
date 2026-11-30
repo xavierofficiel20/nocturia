@@ -4,7 +4,10 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   findHeiwaAnimeFromAniList,
-  type HeiwaMatchedAnime,
+  getHeiwaAnimeDetails,
+  type HeiwaAnimeDetails,
+  type HeiwaEpisode,
+  type HeiwaSeason,
 } from "@/lib/heiwa.server.fn";
 import { Play, RefreshCw, Tv, Volume2, VolumeX, ChevronDown, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -56,17 +59,36 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
   // Site ID public pour l'embed (clé publique, pas secrète)
   const siteId = (import.meta.env as Record<string, string>)['VITE_HEIWA_SITE_ID'] || "pk_ugCpAa3QbiMFjy7x";
 
-  /* --- Étape 1 : trouver l'animé HeiwaStream correspondant à l'AniList --- */
-  const { data: matched, isLoading: finding, error: findError, isError: findIsError } = useQuery({
-    queryKey: ["heiwa", "find", animeId, title],
+  /* --- Étape 1 : trouver l'animé HeiwaStream et charger ses saisons/épisodes --- */
+const { data: details, isLoading: finding, error: findError, isError: findIsError } =
+  useQuery({
+    queryKey: ["heiwa", "details", animeId, title],
     queryFn: async () => {
-      console.log("[AnimePlayer] lancement recherche", { animeId, title });
+      console.log("[AnimePlayer] lancement recherche HeiwaStream", { animeId, title });
       try {
-        const result = await findHeiwaAnimeFromAniList({ data: { title, synonyms: null } });
-        console.log("[AnimePlayer] résultat recherche", { animeId, found: !!result.anime, anime: result.anime });
-        return result.anime;
+        // 1. Trouver l'animé HeiwaStream par matching de titre
+        const matchResult = await findHeiwaAnimeFromAniList({
+          data: { title, synonyms: null },
+        });
+        const matched = matchResult.anime;
+        if (!matched) {
+          console.log("[AnimePlayer] aucune correspondance HeiwaStream trouvée");
+          return null;
+        }
+        console.log("[AnimePlayer] correspondance trouvée", matched);
+
+        // 2. Charger les détails complets (saisons + épisodes) depuis l'API HeiwaStream
+        const animeDetails = await getHeiwaAnimeDetails({
+          data: { type: matched.type, tmdb: matched.tmdb },
+        });
+        console.log("[AnimePlayer] détails chargés", {
+          tmdb: matched.tmdb,
+          saisons: animeDetails?.details?.seasons.length ?? 0,
+          épisodes: animeDetails?.details?.episodes.length ?? 0,
+        });
+        return animeDetails?.details;
       } catch (err) {
-        console.error("[AnimePlayer] erreur recherche", { animeId, error: err });
+        console.error("[AnimePlayer] erreur recherche HeiwaStream", { animeId, error: err });
         throw err;
       }
     },
@@ -76,18 +98,50 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
     retryDelay: 1000,
   });
 
-  const hasMatched = !!matched;
+const hasMatched = !!details && !!details.matched;
   const isFinding = finding;
+  const matched = details?.matched;
+  const seasons = details?.seasons ?? [];
+  const allEpisodes = details?.episodes ?? [];
 
-  /* Épisodes de la saison sélectionnée (découpage simple par blocs de 12) */
+  if (!matched) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-20 text-center">
+        <Tv className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
+        <h2 className="text-xl font-semibold text-foreground">Aucun animé correspondant trouvé sur HeiwaStream</h2>
+        <p className="mt-2 text-muted-foreground">
+          Le titre « {displayTitle} » n'a pas été trouvé sur HeiwaStream. La lecture n'est pas disponible pour cet animé.
+        </p>
+        <details className="mt-4 text-xs text-muted-foreground text-left max-w-xs mx-auto">
+          <summary className="cursor-pointer select-none">Détails techniques</summary>
+          <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px]">
+            {JSON.stringify({ animeId, title: displayTitle, variants: title }, null, 2)}
+          </pre>
+        </details>
+      </div>
+    );
+  }
+
+  if (!matched) {
+    console.log("[AnimePlayer] aucune correspondance HeiwaStream trouvée");
+    return null;
+  }
   const episodesInSeason = useMemo(() => {
-    const start = (selectedSeason - 1) * 12 + 1;
-    const end = Math.min(selectedSeason * 12, totalEpisodes);
-    return Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => ({
-      n: start + i,
-      name: `Épisode ${start + i}`,
-    }));
-  }, [selectedSeason, totalEpisodes]);
+    return allEpisodes.filter((e: HeiwaEpisode) => e.season === selectedSeason);
+  }, [selectedSeason, allEpisodes]);
+
+  /* Quand l'utilisateur change de saison, vérifier que l'épisode existe dans la nouvelle saison.
+     Sinon, basculer sur le premier épisode disponible. */
+  useEffect(() => {
+    const episodeExiste = episodesInSeason.some((e: HeiwaEpisode) => e.episode === selectedEpisode);
+    if (!episodeExiste && episodesInSeason.length > 0) {
+      const premierEp = Math.min(...episodesInSeason.map((e: HeiwaEpisode) => e.episode));
+      console.log(
+        `[AnimePlayer] Épisode ${selectedEpisode} inexistant en saison ${selectedSeason}, bascule sur E${premierEp}`,
+      );
+      setSelectedEpisode(premierEp);
+    }
+  }, [selectedSeason, episodesInSeason, selectedEpisode]);
 
   /* Génère l'URL de l'iframe à chaque changement de saison/épisode/langue */
   const embedUrl = useMemo(() => {
@@ -303,15 +357,16 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* Lecteur vidéo (iframe HeiwaStream) */}
         <div className="col-span-1 lg:col-span-1">
-          <div className="aspect-video rounded-2xl border-0 bg-surface overflow-hidden relative">
+          <div className="relative w-full aspect-video overflow-hidden rounded-xl bg-black">
             {embedUrl ? (
               <iframe
                 ref={iframeRef}
                 title={`Lecture ${displayTitle} - Saison ${selectedSeason} Épisode ${selectedEpisode}`}
                 src={embedUrl}
                 allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                className="block w-full h-full border-0"
-                loading="eager"
+                allowFullScreen
+                scrolling="no"
+                className="absolute inset-0 block w-full h-full border-0 m-0 p-0"
                 onLoad={() => setIframeLoadError(false)}
                 onError={() => setIframeLoadError(true)}
               />
@@ -351,15 +406,16 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                 <span>Saison {selectedSeason}</span>
                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
               </button>
-              {/* Pour simplifier, on utilise un select natif */}
               <select
                 value={selectedSeason}
                 onChange={(e) => setSelectedSeason(Number(e.target.value))}
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Saison"
               >
-                {Array.from({ length: totalEpisodes > 0 ? 1 : 1 }, (_, i) => i + 1).map((s) => (
-                  <option key={s} value={s}>Saison {s}</option>
+                {seasons.map((s: HeiwaSeason) => (
+                  <option key={s.season} value={s.season}>
+                    Saison {s.season} ({s.episodeCount} ép.)
+                  </option>
                 ))}
               </select>
             </div>
@@ -381,8 +437,10 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Épisode"
               >
-                {Array.from({ length: totalEpisodes }, (_, i) => i + 1).map((ep) => (
-                  <option key={ep} value={ep}>Épisode {ep}</option>
+                {episodesInSeason.map((ep: HeiwaEpisode) => (
+                  <option key={ep.episode} value={ep.episode}>
+                    Épisode {ep.episode}
+                  </option>
                 ))}
               </select>
             </div>
@@ -451,10 +509,22 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                   <span>{matched.languages.join(", ")}</span>
                 </div>
               )}
+              {seasons.length > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Saisons (HeiwaStream)</span>
+                  <span>{seasons.length}</span>
+                </div>
+              )}
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Épisodes (AniList)</span>
-                <span>{totalEpisodes}</span>
+                <span className="text-muted-foreground">Épisodes (HeiwaStream)</span>
+                <span>{allEpisodes.length}</span>
               </div>
+              {totalEpisodes > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Épisodes (AniList)</span>
+                  <span>{totalEpisodes}</span>
+                </div>
+              )}
             </div>
           </section>
 
@@ -471,7 +541,7 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                     : "text-white/70 hover:text-white",
                 )}
               >
-                Épisodes · {totalEpisodes}
+                Épisodes · {allEpisodes.length}
               </button>
               <button
                 onClick={() => setEpisodePanelTab("langues")}
@@ -490,7 +560,7 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
             <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
               {episodePanelTab === "episodes" ? (
                 <>
-                  {totalEpisodes > 1 && (
+                  {seasons.length > 1 && (
                     <div className="flex items-center gap-2 px-2 mb-1">
                       <label className="text-xs text-white/50">Saison</label>
                       <select
@@ -498,24 +568,21 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                         onChange={(e) => setSelectedSeason(Number(e.target.value))}
                         className="bg-white/5 border border-white/10 rounded px-2 py-1 text-xs text-white"
                       >
-                        {Array.from(
-                          { length: Math.ceil(totalEpisodes / 12) },
-                          (_, i) => i + 1,
-                        ).map((s) => (
-                          <option key={s} value={s}>
-                            Saison {s}
+                        {seasons.map((s: HeiwaSeason) => (
+                          <option key={s.season} value={s.season}>
+                            Saison {s.season}
                           </option>
                         ))}
                       </select>
                     </div>
                   )}
-                  {episodesInSeason.map((ep) => {
-                    const isActive = ep.n === selectedEpisode;
-                    const epTitle = ep.name;
+                  {episodesInSeason.map((ep: HeiwaEpisode) => {
+                    const isActive = ep.episode === selectedEpisode;
+                    const epTitle = ep.title || `Épisode ${ep.episode}`;
                     return (
                       <button
-                        key={ep.n}
-                        onClick={() => setSelectedEpisode(ep.n)}
+                        key={ep.episode}
+                        onClick={() => setSelectedEpisode(ep.episode)}
                         className={cn(
                           "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition",
                           isActive
@@ -525,10 +592,16 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                       >
                         <div className="shrink-0">
                           <div className="w-24 sm:w-28 aspect-video rounded-lg object-cover bg-surface/50">
-                            {coverImage ? (
+                            {ep.still ? (
+                              <img
+                                src={ep.still}
+                                alt={`Épisode ${ep.episode}`}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : coverImage ? (
                               <img
                                 src={coverImage}
-                                alt={`Épisode ${ep.n}`}
+                                alt={`Épisode ${ep.episode}`}
                                 className="w-full h-full object-cover"
                               />
                             ) : null}
@@ -537,7 +610,7 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span className="text-xs font-bold text-white truncate">
-                              E{String(ep.n).padStart(2, "0")}
+                              E{String(ep.episode).padStart(2, "0")}
                             </span>
                             <span className="text-xs text-white truncate">{epTitle}</span>
                           </div>
@@ -545,12 +618,12 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                             {isActive ? (
                               <>
                                 <span>En lecture</span>
-                                {totalEpisodes > 0 && (
-                                  <span>· {Math.round(totalEpisodes / 4)} min</span>
+                                {ep.runtime && (
+                                  <span>· {ep.runtime} min</span>
                                 )}
                               </>
                             ) : (
-                              <span>Saison {selectedSeason}</span>
+                              <span>Saison {ep.season}</span>
                             )}
                           </div>
                         </div>
@@ -560,7 +633,7 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
                 </>
               ) : (
                 <>
-                  {(matched.languages ?? ["VOSTFR", "VF"]).map((l) => {
+                  {(matched.languages ?? ["VOSTFR", "VF"]).map((l: string) => {
                     const isActive = lang === l;
                     return (
                       <button
@@ -588,20 +661,29 @@ function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguag
             <div className="border-t border-white/10 pt-3 mt-2 shrink-0">
               <button
                 onClick={() => {
-                  const nextEp = selectedEpisode + 1;
-                  if (nextEp <= totalEpisodes) {
-                    setSelectedEpisode(nextEp);
+                  const currentEpIndex = allEpisodes.findIndex(
+                    ((e: HeiwaEpisode) => e.season === selectedSeason && e.episode === selectedEpisode)
+                  );
+                  const nextEp =
+                    currentEpIndex >= 0 && currentEpIndex + 1 < allEpisodes.length
+                      ? allEpisodes[currentEpIndex + 1]
+                      : null;
+                  if (nextEp) {
+                    setSelectedSeason(nextEp.season);
+                    setSelectedEpisode(nextEp.episode);
                   }
                 }}
-                disabled={selectedEpisode >= totalEpisodes}
+                disabled={!allEpisodes.length}
                 className={cn(
                   "w-full flex items-center justify-center gap-2 rounded-full border border-white/10 bg-white text-black font-semibold px-4 py-2.5 transition",
-                  selectedEpisode >= totalEpisodes
+                  !allEpisodes.length
                     ? "opacity-50 cursor-not-allowed"
                     : "hover:bg-white/90",
                 )}
               >
-                <span>Suivant · Saison {selectedSeason} · E{String(selectedEpisode + 1).padStart(2, "0")} ›</span>
+                <span>
+                  Suivant · Saison {selectedSeason} · E{String(selectedEpisode + 1).padStart(2, "0")} ›
+                </span>
               </button>
             </div>
           </section>

@@ -12,7 +12,6 @@ import { setTrailerMuted, trailerEmbedUrl, trailerProvider } from "@/lib/trailer
 import { useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { cn } from "@/lib/utils";
-
 export const Route = createFileRoute("/anime/$id")({
   loader: ({ params }) => {
     const id = Number(params.id);
@@ -33,7 +32,6 @@ export const Route = createFileRoute("/anime/$id")({
   errorComponent: () => <div className="pt-32"><div className="mx-auto max-w-3xl px-5"><ErrorNote /></div></div>,
   notFoundComponent: NotFoundAnime,
 });
-
 function NotFoundAnime() {
   return (
     <div className="mx-auto max-w-xl px-5 pt-40 text-center">
@@ -43,20 +41,16 @@ function NotFoundAnime() {
     </div>
   );
 }
-
 const TABS = ["Épisodes", "Personnages", "Recommandations"] as const;
 type Tab = (typeof TABS)[number];
-
 function AnimePage() {
   const { id } = Route.useLoaderData();
   const { data, isLoading, isError, error } = useQuery(animeQuery(id));
-
   if (isLoading) return <div className="h-[70vh] animate-pulse bg-surface" />;
   if (isError) return <div className="mx-auto max-w-3xl px-5 pt-32"><ErrorNote message={error.message} /></div>;
   if (!data) return <NotFoundAnime />;
   return <AnimeView key={data.id} media={data} />;
 }
-
 function AnimeView({ media }: { media: MediaDetail }) {
   const { preferences } = useThemePreferences();
   const { activeProfileId, addToWatchList, removeFromWatchList, updateWatchEntry } = useProfile();
@@ -68,12 +62,11 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const [muted, setMuted] = useState(preferences.mutedByDefault);
   const [showTrailer, setShowTrailer] = useState(false);
   const trailerFrame = useRef<HTMLIFrameElement>(null);
-  const total = episodeCount(media);
-  const title = titleOf(media);
   const provider = trailerProvider(media.trailer?.site);
   const trailerUrl = trailerEmbedUrl(media.trailer, preferences.mutedByDefault);
   const fallbackImage = media.bannerImage ?? media.coverImage.extraLarge ?? media.coverImage.large;
-
+  const total = episodeCount(media);
+  const title = titleOf(media);
   // Synchroniser l'état "dans ma liste" avec l'API serveur
   useEffect(() => {
     if (!activeProfileId) return;
@@ -92,7 +85,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
       removeFromWatchList(media.id);
     }
   }, [inList, activeProfileId, addToWatchList, removeFromWatchList, media.id, title, fav, total, lang]);
-
   // Synchroniser l'état favori avec l'API serveur
   useEffect(() => {
     if (!activeProfileId) return;
@@ -100,15 +92,12 @@ function AnimeView({ media }: { media: MediaDetail }) {
       updateWatchEntry(media.id, { status: fav ? "Favoris" : "À voir" });
     }
   }, [fav, inList, activeProfileId, updateWatchEntry, media.id]);
-
   useEffect(() => {
     setLang(preferences.defaultLanguage);
   }, [preferences.defaultLanguage]);
-
   useEffect(() => {
     setMuted(preferences.mutedByDefault);
   }, [preferences.mutedByDefault]);
-
   useEffect(() => {
     setShowTrailer(false);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -118,26 +107,16 @@ function AnimeView({ media }: { media: MediaDetail }) {
     }
     return undefined;
   }, [preferences.backgroundTrailers, trailerUrl]);
-
   const toggleTrailerSound = () => {
     const next = !muted;
     setMuted(next);
     setTrailerMuted(trailerFrame.current, provider, next);
   };
-
-  const seasons = useMemo(() => {
-    const prequels = media.relations.edges.filter((e) => e.relationType === "PREQUEL" && e.node.format === "TV").map((e) => e.node);
-    const sequels = media.relations.edges.filter((e) => e.relationType === "SEQUEL" && e.node.format === "TV").map((e) => e.node);
-    return [...prequels, media, ...sequels];
-  }, [media]);
-  const seasonIndex = seasons.findIndex((s) => s.id === media.id);
-
   const episodes = Array.from({ length: total }, (_, i) => {
     const se = media.streamingEpisodes[i];
     const name = se?.title?.replace(/^Episode \d+\s*-\s*/i, "") || `Épisode ${i + 1}`;
     return { n: i + 1, name };
   });
-
   const studio = media.studios?.nodes[0]?.name;
   const badges = [
     media.popularity ? `${Math.round(media.popularity / 1000)} k membres` : null,
@@ -146,7 +125,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
     `${total} épisodes`,
     media.format ? FORMAT_LABELS[media.format] ?? media.format : null,
   ].filter(Boolean) as string[];
-
   return (
     <div>
       <section className="relative isolate min-h-[34rem] overflow-hidden pt-28">
@@ -209,7 +187,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
           </button>
         ) : null}
       </section>
-
       <div className="mx-auto max-w-[1400px] px-5 sm:px-10">
         <div role="tablist" className="no-scrollbar flex gap-2 overflow-x-auto border-b border-line">
           {TABS.map((t) => (
@@ -219,7 +196,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
             </button>
           ))}
         </div>
-
         {tab === "Épisodes" ? (
           <div id="lecteur" className="scroll-mt-24 pt-8">
             <AnimePlayer
@@ -231,7 +207,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
             />
           </div>
         ) : null}
-
         {tab === "Personnages" ? (
           <div className="grid gap-3 pt-8 sm:grid-cols-2 lg:grid-cols-3">
             {media.characters.edges.length === 0 ? <p className="text-muted-foreground">Aucun personnage renseigné.</p> : null}
@@ -251,7 +226,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
             })}
           </div>
         ) : null}
-
         {tab === "Recommandations" ? (
           <div className="grid grid-cols-2 gap-x-4 gap-y-7 pt-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {media.recommendations.nodes.filter((n) => n.mediaRecommendation).length === 0 ? <p className="col-span-full text-muted-foreground">Pas encore de recommandations.</p> : null}

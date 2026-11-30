@@ -64,6 +64,40 @@ export interface HeiwaFindResponse {
   results: HeiwaFindResult[];
 }
 
+/** Détails d'une série TV ou film — GET /api/v1/media/{type}/{tmdb} */
+export interface HeiwaMedia {
+  type: "movie" | "tv";
+  tmdb: number;
+  title: string;
+  year?: number;
+  kind?: string;
+  languages?: string[];
+  seasons?: HeiwaSeason[];
+}
+
+/** Une saison — retournée par GET /api/v1/media/{type}/{tmdb} */
+export interface HeiwaSeason {
+  season: number;
+  episodeCount: number;
+}
+
+/** Un épisode — retourné par GET /api/v1/media/{type}/{tmdb}/episodes */
+export interface HeiwaEpisode {
+  season: number;
+  episode: number;
+  title?: string;
+  still?: string;
+  runtime?: number;
+  languages?: string[];
+}
+
+/** Détails complets d'un animé avec saisons et épisodes */
+export interface HeiwaAnimeDetails {
+  matched: HeiwaMatchedAnime;
+  seasons: HeiwaSeason[];
+  episodes: HeiwaEpisode[];
+}
+
 /* ------------------------------------------------------------------ */
 /*  heiwaFetch — fetch typé et tolérant aux erreurs                   */
 /* ------------------------------------------------------------------ */
@@ -184,6 +218,155 @@ export async function heiwaSearchAnime(title: string): Promise<HeiwaFindResult[]
   }
 
   return [];
+}
+
+/* ------------------------------------------------------------------ */
+/*  Détails média et épisodes — GET /api/v1/media/{type}/{tmdb}       */
+/* ------------------------------------------------------------------ */
+
+/** Détails d'une série TV ou film (inclut la liste des saisons). */
+export async function heiwaGetMedia(
+  type: "tv" | "movie",
+  tmdb: number,
+): Promise<HeiwaMedia | null> {
+  const path = `/media/${type}/${tmdb}`;
+  const fullUrl = `${HEIWA_BASE_URL}${path}`;
+  console.log(`[HeiwaStream] GET ${fullUrl}`);
+
+  try {
+    const res = await fetch(fullUrl, {
+      method: "GET",
+      headers: heiwaHeaders,
+      redirect: "follow",
+    });
+
+    const contentType = res.headers.get("content-type") ?? "";
+
+    if (contentType.includes("text/html")) {
+      const body = await res.text().catch(() => "");
+      const short = extractShortBody(body);
+      throw new Error(
+        `[HeiwaStream] réponse HTML inattendue (${res.status}) pour ${fullUrl}${short ? `: ${short}` : ""}`,
+      );
+    }
+
+    if (!res.ok) {
+      let bodyText = "";
+      try {
+        bodyText = await res.text();
+      } catch {
+        /* ignore */
+      }
+      const short = extractShortBody(bodyText);
+      console.error(
+        `[HeiwaStream] ${res.status} ${fullUrl}${short ? ` — ${short}` : ""}`,
+      );
+      return null;
+    }
+
+    const data = (await res.json()) as HeiwaMedia;
+    console.log(
+      `[HeiwaStream] média chargé: tmdb=${tmdb}, type=${type}, saisons=${data.seasons?.length ?? 0}`,
+    );
+    return data;
+  } catch (err) {
+    console.error(`[HeiwaStream] échec chargement média ${tmdb}:`, err);
+    return null;
+  }
+}
+
+/** Liste des épisodes d'une série TV. GET /api/v1/media/{type}/{tmdb}/episodes */
+export async function heiwaGetEpisodes(
+  type: "tv",
+  tmdb: number,
+): Promise<HeiwaEpisode[]> {
+  const path = `/media/${type}/${tmdb}/episodes`;
+  const fullUrl = `${HEIWA_BASE_URL}${path}`;
+  console.log(`[HeiwaStream] GET ${fullUrl}`);
+
+  try {
+    const res = await fetch(fullUrl, {
+      method: "GET",
+      headers: heiwaHeaders,
+      redirect: "follow",
+    });
+
+    const contentType = res.headers.get("content-type") ?? "";
+
+    if (contentType.includes("text/html")) {
+      const body = await res.text().catch(() => "");
+      const short = extractShortBody(body);
+      throw new Error(
+        `[HeiwaStream] réponse HTML inattendue (${res.status}) pour ${fullUrl}${short ? `: ${short}` : ""}`,
+      );
+    }
+
+    if (!res.ok) {
+      let bodyText = "";
+      try {
+        bodyText = await res.text();
+      } catch {
+        /* ignore */
+      }
+      const short = extractShortBody(bodyText);
+      console.error(
+        `[HeiwaStream] ${res.status} ${fullUrl}${short ? ` — ${short}` : ""}`,
+      );
+      return [];
+    }
+
+    const raw = (await res.json()) as HeiwaEpisode[] | { episodes: HeiwaEpisode[] };
+    const episodes: HeiwaEpisode[] = Array.isArray(raw) ? raw : raw.episodes ?? [];
+
+    // Trier par saison puis épisode croissant
+    episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
+
+    console.log(
+      `[HeiwaStream] épisodes chargés: tmdb=${tmdb}, count=${episodes.length}`,
+    );
+    return episodes;
+  } catch (err) {
+    console.error(`[HeiwaStream] échec chargement épisodes ${tmdb}:`, err);
+    return [];
+  }
+}
+
+/** Récupère les détails complets (média + épisodes) pour un animé HeiwaStream.
+ * Filtre strictement season > 0 (exclut la saison 0 / Spéciaux). */
+export async function heiwaGetAnimeDetails(
+  type: "tv" | "movie",
+  tmdb: number,
+): Promise<HeiwaAnimeDetails | null> {
+  const media = await heiwaGetMedia(type, tmdb);
+  if (!media) return null;
+
+  // Filtrer les saisons : exclure season === 0 (Spéciaux)
+  const seasons = (media.seasons ?? [])
+    .filter((s) => s.season > 0)
+    .sort((a, b) => a.season - b.season);
+
+  let episodes: HeiwaEpisode[] = [];
+  if (type === "tv") {
+    episodes = await heiwaGetEpisodes(type, tmdb);
+    // Filtrer les épisodes de la saison 0
+    episodes = episodes.filter((e) => e.season > 0);
+  }
+
+  const details: HeiwaAnimeDetails = {
+    matched: {
+      tmdb: media.tmdb,
+      type: media.type,
+      title: media.title,
+      languages: media.languages,
+    },
+    seasons,
+    episodes,
+  };
+
+  console.log(
+    `[HeiwaStream] détails complets: tmdb=${tmdb}, saisons=${seasons.length}, épisodes=${episodes.length}`,
+  );
+  return details;
 }
 
 /* ------------------------------------------------------------------ */
