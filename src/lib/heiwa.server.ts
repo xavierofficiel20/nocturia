@@ -1,8 +1,8 @@
-import { createServerFn } from "@tanstack/react-start";
+﻿import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 /* ============================================================================
-  HeiwaStream — proxy serveur (anti-CORS, aucune clé exposée côté client)
+  HeiwaStream â€” proxy serveur (anti-CORS, aucune clÃ© exposÃ©e cÃ´tÃ© client)
 ============================================================================ */
 
 const HEIWA_API_URL =
@@ -13,7 +13,7 @@ const HEIWA_API_KEY =
   (process.env as { VITE_HEIWA_API_KEY?: string; HEIWA_API_KEY?: string }).VITE_HEIWA_API_KEY ??
   (process.env as { VITE_HEIWA_API_KEY?: string; HEIWA_API_KEY?: string }).HEIWA_API_KEY;
 
-/* --------------------------- Types partagés --------------------------- */
+/* --------------------------- Types partagÃ©s --------------------------- */
 
 export interface HeiwaSearchResult {
   id: string;
@@ -74,7 +74,7 @@ function normalizeTitle(title: string): string {
     .replace(/[^\w\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/\b(saison|season|episode|ép|vf|vostfr|hd|french|japanese)\b/g, " ")
+    .replace(/\b(saison|season|episode|Ã©p|vf|vostfr|hd|french|japanese)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -94,13 +94,16 @@ function scoreMatch(queryNorm: string, candidateNorm: string): number {
 async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
   if (!HEIWA_API_URL) {
     throw new Error(
-      "HEIWA_API_URL n'est pas définie. Ajoutez VITE_HEIWA_API_URL ou HEIWA_API_URL aux variables d'environnement.",
+      "HEIWA_API_URL n'est pas dÃ©finie. Ajoutez VITE_HEIWA_API_URL ou HEIWA_API_URL aux variables d'environnement.",
     );
   }
 
   const headers: HeadersInit = {
     Accept: "application/json",
     "Content-Type": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Referer": "https://heiwastream.fr/",
+    "Origin": "https://heiwastream.fr",
   };
   if (HEIWA_API_KEY) {
     (headers as Record<string, string>)["Authorization"] = `Bearer ${HEIWA_API_KEY}`;
@@ -115,6 +118,20 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
 
   if (!res.ok) {
     const bodyText = await res.text().catch(() => "");
+
+    // DÃ©tection du challenge Cloudflare (Just a moment / __cf_chl_opt / text/html)
+    const contentType = res.headers.get("content-type") || "";
+    const isCloudflareChallenge = bodyText.includes("Just a moment") ||
+      bodyText.includes("__cf_chl_opt") ||
+      bodyText.includes("cf-chl-widget") ||
+      contentType.includes("text/html");
+
+    if (isCloudflareChallenge) {
+      throw new Error(
+        `HeiwaStream ${res.status} Cloudflare challenge dÃ©tectÃ© (accÃ¨s bloquÃ© par Cloudflare). VÃ©rifiez les en-tÃªtes User-Agent/Referer ou utilisez une clÃ© API valide.`,
+      );
+    }
+
     throw new Error(
       `HeiwaStream ${res.status} ${res.statusText}${bodyText ? ` | ${bodyText}` : ""}`,
     );
@@ -124,7 +141,7 @@ async function heiwaFetch(path: string, init?: RequestInit): Promise<Response> {
 
 /* --------------------------- Server functions --------------------------- */
 
-/** Recherche un animé HeiwaStream par titre (AniList). */
+/** Recherche un animÃ© HeiwaStream par titre (AniList). */
 export const searchHeiwaAnime = createServerFn()
   .validator(z.object({ query: z.string().min(1) }))
   .handler(async ({ data }) => {
@@ -144,7 +161,7 @@ export const searchHeiwaAnime = createServerFn()
     }
   });
 
-/** Récupère les détails complets (saisons, épisodes, sources) d'un animé HeiwaStream. */
+/** RÃ©cupÃ¨re les dÃ©tails complets (saisons, Ã©pisodes, sources) d'un animÃ© HeiwaStream. */
 export const getHeiwaAnime = createServerFn()
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
@@ -181,7 +198,7 @@ export const getHeiwaAnime = createServerFn()
     }
   });
 
-/** Récupère les sources/embeds d'un épisode précis. */
+/** RÃ©cupÃ¨re les sources/embeds d'un Ã©pisode prÃ©cis. */
 export const getHeiwaEpisodeSources = createServerFn()
   .validator(
     z.object({
@@ -209,10 +226,10 @@ export const getHeiwaEpisodeSources = createServerFn()
     }
   });
 
-/* --------------------------- Correspondance AniList → HeiwaStream --------------------------- */
+/* --------------------------- Correspondance AniList â†’ HeiwaStream --------------------------- */
 
 /**
- * Trouve le meilleur résultat HeiwaStream parmi une liste de candidats
+ * Trouve le meilleur rÃ©sultat HeiwaStream parmi une liste de candidats
  * en comparant les titres AniList (romaji, english, native, synonyms).
  */
 export function matchHeiwaAnime(
@@ -254,3 +271,4 @@ export function matchHeiwaAnime(
 
   return bestScore >= 40 ? best : null;
 }
+
