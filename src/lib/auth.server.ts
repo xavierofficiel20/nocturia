@@ -1,0 +1,330 @@
+/* ============================================================================
+  Authentification Discord OAuth2 — CÔTÉ SERVEUR UNIQUEMENT
+  - Échange de code OAuth2 avec Discord
+  - Cookie de session signé HMAC-SHA256 (HttpOnly, Secure, SameSite=Lax)
+  - Upsert utilisateur dans Supabase (table `users`)
+============================================================================ */
+
+import { createHmac, timingSafeEqual } from "crypto";
+import { getSupabaseServer } from "./supabase.server";
+
+/* ------------------------------------------------------------------ */
+/*  Configuration (variables d'environnement nettoyées)               */
+/* ------------------------------------------------------------------ */
+
+const DISCORD_CLIENT_ID = (process.env["DISCORD_CLIENT_ID"] ?? "").trim();
+const DISCORD_CLIENT_SECRET = (process.env["DISCORD_CLIENT_SECRET"] ?? "").trim();
+const DISCORD_REDIRECT_URI = (process.env["DISCORD_REDIRECT_URI"] ?? "").trim();
+const SESSION_SECRET = (process.env["SESSION_SECRET"] ?? "").trim();
+
+const IS_PROD = process.env["NODE_ENV"] === "production";
+
+if (!DISCORD_CLIENT_ID) console.warn("[Auth Server] ⚠️ DISCORD_CLIENT_ID manquant");
+if (!DISCORD_CLIENT_SECRET) console.warn("[Auth Server] ⚠️ DISCORD_CLIENT_SECRET manquant");
+if (!DISCORD_REDIRECT_URI) console.warn("[Auth Server] ⚠️ DISCORD_REDIRECT_URI manquant");
+if (!SESSION_SECRET) console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — les cookies ne seront pas signés");
+
+/* ------------------------------------------------------------------ */
+/*  Types                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface DiscordUser {
+  id: string;
+  username: string;
+  global_name: string | null;
+  avatar: string | null;
+  email: string | null;
+  verified: boolean;
+  locale: string;
+  mfa_enabled: boolean;
+}
+
+export interface SessionPayload {
+  discordId: string;
+  username: string;
+  globalName: string | null;
+  avatar: string | null;
+  email: string | null;
+  iat: number; // issued at (unix seconds)
+  exp: number; // expires at (unix seconds)
+}
+
+export interface AuthResult {
+  user: SessionPayload | null;
+  error?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Constantes                                                         */
+/* ------------------------------------------------------------------ */
+
+const SESSION_COOKIE_NAME = "nocturia_session";
+const STATE_COOKIE_NAME = "nocturia_oauth_state";
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 jours
+const STATE_TTL_SECONDS = 60 * 10; // 10 minutes
+
+/* ------------------------------------------------------------------ */
+/*  Helpers crypto (HMAC-SHA256)                                       */
+/* ------------------------------------------------------------------ */
+
+/** Signe un payload JSON avec HMAC-SHA256 (retourne base64url) */
+function signPayload(payload: object): string {
+  const data = JSON.stringify(payload);
+  const hmac = createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
+  return `${data}.${hmac}`;
+}
+
+/** Vérifie et décode un payload signé. Retourne null si invalide/expiré. */
+function verifyPayload<T>(signed: string): T | null {
+  if (!SESSION_SECRET) return null;
+  const [data, sig] = signed.split(".");
+  if (!data || !sig) return null;
+
+  const expectedSig = createHmac("sha256", SESSION_SECRET).update(data).digest("base64url");
+  if (!timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return null;
+
+  try {
+    const payload = JSON.parse(data) as T;
+    // Vérifier expiration
+    if (payload && typeof payload === "object" && "exp" in payload) {
+      const exp = (payload as { exp: number }).exp;
+      if (Date.now() / 1000 > exp) return null; // expiré
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Cookies                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Sérialise un cookie avec options sécurisées */
+function serializeCookie(
+  name: string,
+  value: string,
+  options: { maxAge?: number; path?: string; httpOnly?: boolean; secure?: boolean; sameSite?: "lax" | "strict" | "none" } = {},
+): string {
+  const parts = [`${name}=${value}`];
+  if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+  if (options.path) parts.push(`Path=${options.path}`);
+  if (options.httpOnly) parts.push("HttpOnly");
+  if (options.secure) parts.push("Secure");
+  if (options.sameSite) parts.push(`SameSite=${options.sameSite}`);
+  return parts.join("; ");
+}
+
+/** Parse le header Cookie en objet */
+export function parseCookies(cookieHeader: string | null): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!cookieHeader) return cookies;
+  for (const part of cookieHeader.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name && rest.length) cookies[name] = rest.join("=");
+  }
+  return cookies;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Discord OAuth2                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Génère l'URL d'autorisation Discord avec state CSRF */
+export function getDiscordAuthUrl(state: string): string {
+  const params = new URLSearchParams({
+    client_id: DISCORD_CLIENT_ID,
+    redirect_uri: DISCORD_REDIRECT_URI,
+    response_type: "code",
+    scope: "identify email",
+    state,
+    prompt: "consent",
+  });
+  return `https://discord.com/oauth2/authorize?${params.toString()}`;
+}
+
+/** Génère un state aléatoire pour CSRF */
+export function generateState(): string {
+  const array = new Uint8Array(32);
+  crypto.getRandomValues(array);
+  return Array.from(array, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Échange le code OAuth2 contre un access_token Discord */
+export async function exchangeCodeForToken(code: string): Promise<{ access_token: string; token_type: string; expires_in: number; refresh_token: string; scope: string } | null> {
+  const params = new URLSearchParams({
+    client_id: DISCORD_CLIENT_ID,
+    client_secret: DISCORD_CLIENT_SECRET,
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: DISCORD_REDIRECT_URI,
+  });
+
+  const res = await fetch("https://discord.com/api/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    console.error("[Auth Server] Erreur échange token Discord:", res.status, text);
+    return null;
+  }
+
+  return res.json();
+}
+
+/** Récupère le profil utilisateur Discord avec l'access_token */
+export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser | null> {
+  const res = await fetch("https://discord.com/api/users/@me", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    console.error("[Auth Server] Erreur récupération user Discord:", res.status, text);
+    return null;
+  }
+
+  return res.json();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Session cookie                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Crée un cookie de session signé pour l'utilisateur */
+export function createSessionCookie(user: DiscordUser): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload: SessionPayload = {
+    discordId: user.id,
+    username: user.username,
+    globalName: user.global_name,
+    avatar: user.avatar,
+    email: user.email,
+    iat: now,
+    exp: now + SESSION_TTL_SECONDS,
+  };
+  const signed = signPayload(payload);
+  return serializeCookie(SESSION_COOKIE_NAME, signed, {
+    maxAge: SESSION_TTL_SECONDS,
+    path: "/",
+    httpOnly: true,
+    secure: IS_PROD,
+    sameSite: "lax",
+  });
+}
+
+/** Crée un cookie de state CSRF temporaire */
+export function createStateCookie(state: string): string {
+  return serializeCookie(STATE_COOKIE_NAME, state, {
+    maxAge: STATE_TTL_SECONDS,
+    path: "/",
+    httpOnly: true,
+    secure: IS_PROD,
+    sameSite: "lax",
+  });
+}
+
+/** Supprime le cookie de session (logout) */
+export function createClearSessionCookie(): string {
+  return serializeCookie(SESSION_COOKIE_NAME, "", {
+    maxAge: 0,
+    path: "/",
+    httpOnly: true,
+    secure: IS_PROD,
+    sameSite: "lax",
+  });
+}
+
+/** Supprime le cookie de state */
+export function createClearStateCookie(): string {
+  return serializeCookie(STATE_COOKIE_NAME, "", {
+    maxAge: 0,
+    path: "/",
+    httpOnly: true,
+    secure: IS_PROD,
+    sameSite: "lax",
+  });
+}
+
+/** Extrait et vérifie le cookie de session depuis la requête */
+export function getSessionFromRequest(request: Request): SessionPayload | null {
+  const cookies = parseCookies(request.headers.get("cookie"));
+  const sessionCookie = cookies[SESSION_COOKIE_NAME];
+  if (!sessionCookie) return null;
+  return verifyPayload<SessionPayload>(sessionCookie);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Supabase — Upsert utilisateur                                      */
+/* ------------------------------------------------------------------ */
+
+/** Upsert l'utilisateur Discord dans la table `users` */
+export async function upsertDiscordUser(user: DiscordUser): Promise<{ id: string } | null> {
+  const supabase = getSupabaseServer();
+
+  const avatarUrl = user.avatar
+    ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${user.avatar.startsWith("a_") ? "gif" : "png"}`
+    : null;
+
+  const { data, error } = await supabase
+    .from("users")
+    .upsert({
+      discord_id: user.id,
+      username: user.username,
+      global_name: user.global_name,
+      avatar_url: avatarUrl,
+      email: user.email,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "discord_id" })
+    .select("id")
+    .single();
+
+  if (error) {
+    console.error("[Auth Server] Erreur upsert user Supabase:", error);
+    return null;
+  }
+
+  return data;
+}
+
+/* ------------------------------------------------------------------ */
+/*  API publique                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Vérifie la session et retourne l'utilisateur (pour /api/auth/me) */
+export async function getCurrentUser(request: Request): Promise<AuthResult> {
+  const session = getSessionFromRequest(request);
+  if (!session) return { user: null };
+
+  // Optionnel: recharger le profil frais depuis Supabase
+  const supabase = getSupabaseServer();
+  const { data: dbUser } = await supabase
+    .from("users")
+    .select("discord_id, username, global_name, avatar_url, email")
+    .eq("discord_id", session.discordId)
+    .single();
+
+  if (dbUser) {
+    return {
+      user: {
+        ...session,
+        username: dbUser.username,
+        globalName: dbUser.global_name,
+        avatar: dbUser.avatar_url,
+        email: dbUser.email,
+      },
+    };
+  }
+
+  return { user: session };
+}
+
+/** Déconnexion — supprime le cookie */
+export function logout(): { headers: Headers } {
+  const headers = new Headers();
+  headers.append("Set-Cookie", createClearSessionCookie());
+  return { headers };
+}
