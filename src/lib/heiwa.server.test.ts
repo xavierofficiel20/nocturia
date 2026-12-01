@@ -20,7 +20,7 @@ function findResult(input: {
   tmdb: number;
   title: string;
   year: number;
-  kind: "movie" | "series";
+  kind?: "movie" | "series";
 }) {
   return {
     ...input,
@@ -30,6 +30,39 @@ function findResult(input: {
 }
 
 describe("findHeiwaAnimeForAniList", () => {
+  it("finds Frieren by its short title without requiring a kind field", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const query = decodeURIComponent(new URL(String(input)).pathname.split("/").pop() ?? "");
+      const results = query === "Frieren"
+        ? [{ type: "tv", tmdb: 209867, title: "Frieren", year: 2023, ids: { tmdb: 209867 }, languages: ["VOSTFR"] }]
+        : [];
+      return new Response(JSON.stringify({ results }), { status: 200 });
+    });
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
+
+    const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
+    const resolution = await findHeiwaAnimeForAniList({
+      anilistId: 154587,
+      format: "TV",
+      seasonYear: 2023,
+      title: {
+        english: "Frieren: Beyond Journey's End",
+        romaji: "Sousou no Frieren",
+        native: "葬送のフリーレン",
+      },
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/find/Frieren");
+    expect(resolution).toMatchObject({
+      matched: true,
+      anime: { tmdb: 209867, type: "tv" },
+    });
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.stringContaining("best=Frieren (tmdb=209867, type=tv, score=140)"),
+    );
+    infoSpy.mockRestore();
+  });
+
   it("searches titles and rejects an unrelated movie sharing the AniList ID", async () => {
     fetchMock.mockImplementation(async (input) => {
       const query = decodeURIComponent(new URL(String(input)).pathname.split("/").pop() ?? "");
@@ -97,5 +130,23 @@ describe("findHeiwaAnimeForAniList", () => {
       anime: { tmdb: 213191, type: "tv" },
       initialSeason: 2,
     });
+  });
+
+  it("does not cache failed resolutions so a later lookup retries", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
+    const anime = {
+      anilistId: 200001,
+      format: "TV",
+      title: { english: "Retry Anime", romaji: null, native: null },
+    };
+
+    const firstResult = await findHeiwaAnimeForAniList(anime);
+    const firstCallCount = fetchMock.mock.calls.length;
+    const secondResult = await findHeiwaAnimeForAniList(anime);
+
+    expect(firstResult).toMatchObject({ matched: false, reason: "NO_TMDB_MATCH" });
+    expect(secondResult).toMatchObject({ matched: false, reason: "NO_TMDB_MATCH" });
+    expect(fetchMock).toHaveBeenCalledTimes(firstCallCount * 2);
   });
 });

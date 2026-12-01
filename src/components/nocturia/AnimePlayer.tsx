@@ -17,7 +17,7 @@ type Lang = "VOSTFR" | "VF" | "VO";
 
 interface AnimePlayerProps {
   animeId: number;
-  title: { romaji: string | null; english: string | null; native: string | null };
+  title: { romaji: string | null; english: string | null; native: string | null; userPreferred?: string | null };
   format: string | null;
   seasonYear: number | null;
   startYear: number | null;
