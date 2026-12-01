@@ -110,7 +110,9 @@ export function getAniListSeriesRoot(media: Pick<MediaDetail, "title" | "seasonY
   let prequelCount = 0;
   for (let depth = 0; depth < 3; depth += 1) {
     const prequel = currentRelations.edges.find(
-      (edge) => edge.relationType === "PREQUEL" && edge.node.format === "TV",
+      (edge) =>
+        edge.relationType === "PREQUEL" &&
+        ["TV", "TV_SHORT", "ONA"].includes(edge.node.format ?? ""),
     )?.node;
     if (!prequel) break;
     prequelCount += 1;
@@ -334,7 +336,7 @@ export const animeQuery = (id: number) =>
               edges { role node { id name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } image { large } } }
             }
             recommendations(perPage: 12, sort: RATING_DESC) { nodes { mediaRecommendation { ${MEDIA_FIELDS} } } }
-            relations { edges { relationType node { ${relationMediaFields(3)} } } }
+            relations { edges { relationType node { ${relationMediaFields(5)} } } }
             streamingEpisodes { title thumbnail }
           }
         }`,

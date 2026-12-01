@@ -318,6 +318,13 @@ export function anilistTitleVariants(
     variants.push(trimmed);
   };
   const shortTitle = (value: string | null | undefined) => value?.split(/[:\-–—(]/, 1)[0]?.trim();
+  add(rootTitle?.english);
+  add(shortTitle(rootTitle?.english));
+  add(rootTitle?.romaji);
+  for (const synonym of rootSynonyms ?? []) {
+    if (normalizeText(synonym).length >= 3) add(synonym);
+  }
+  add(rootTitle?.native);
   add(shortTitle(title.english));
   add(title.english);
   add(title.userPreferred);
@@ -327,11 +334,6 @@ export function anilistTitleVariants(
   for (const synonym of synonyms ?? []) {
     if (normalizeText(synonym).length >= 3) add(synonym);
   }
-  add(rootTitle?.english);
-  add(rootTitle?.romaji);
-  for (const synonym of rootSynonyms ?? []) {
-    if (normalizeText(synonym).length >= 3) add(synonym);
-  }
   add(prequelTitle?.english);
   add(prequelTitle?.romaji);
   add(cleanSeasonSuffix(title.english ?? ""));
@@ -339,7 +341,6 @@ export function anilistTitleVariants(
   add(cleanSeasonSuffix(title.romaji ?? ""));
   add(title.native);
   add(prequelTitle?.native);
-  add(rootTitle?.native);
   return variants;
 }
 
@@ -393,6 +394,121 @@ function scoreCandidate(
     score += 10;
   }
   return score >= 50 ? score : null;
+}
+
+function decodeHtmlText(value: string): string {
+  return value
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, "\"")
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&mdash;/gi, "—")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseTmdbSearchPage(html: string, expectedType: "movie" | "tv"): HeiwaFindResult[] {
+  const results: HeiwaFindResult[] = [];
+  const linkPattern = /href=["']\/(tv|movie)\/(\d+)(?:-([^"'?#]*))?["']/gi;
+  for (const match of html.matchAll(linkPattern)) {
+    const type = match[1];
+    const tmdb = Number(match[2]);
+    if (type !== expectedType || !Number.isSafeInteger(tmdb) || tmdb <= 0) continue;
+
+    const matchIndex = match.index ?? 0;
+    const before = html.slice(Math.max(0, matchIndex - 1400), matchIndex);
+    const after = html.slice(matchIndex, matchIndex + 2600);
+    const titleAnchor = html.match(
+      new RegExp(`<a\\b[^>]*href=["']\\/${expectedType}\\/${tmdb}(?:-[^"']*)?["'][^>]*>([\\s\\S]*?)<\\/a>`, "i"),
+    );
+    const heading = after.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i)
+      ?? before.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i);
+    const title = decodeHtmlText(titleAnchor?.[1] ?? heading?.[1] ?? (match[3] ?? "").replace(/-/g, " "));
+    if (!title) continue;
+
+    const cardContext = `${before.slice(-1000)} ${after.slice(0, 1600)}`;
+    const yearMatch = cardContext.match(/(?:19|20)\d{2}/);
+    const year = yearMatch ? Number(yearMatch[0]) : undefined;
+    results.push({
+      type: expectedType,
+      tmdb,
+      title,
+      ...(year ? { year } : {}),
+      ids: { tmdb },
+    });
+  }
+  return results;
+}
+
+async function searchTmdbFallback(
+  queries: string[],
+  expectedType: "movie" | "tv",
+  rootYear: number | null,
+): Promise<Array<{ candidate: HeiwaFindResult; query: string }>> {
+  const apiKey = process.env["TMDB_API_KEY"]?.trim();
+  const results: Array<{ candidate: HeiwaFindResult; query: string }> = [];
+  for (const query of queries) {
+    try {
+      if (apiKey) {
+        const params = new URLSearchParams({
+          api_key: apiKey,
+          query,
+          include_adult: "false",
+        });
+        if (rootYear) {
+          params.set(expectedType === "tv" ? "first_air_date_year" : "primary_release_year", String(rootYear));
+        }
+        const response = await fetch(`https://api.themoviedb.org/3/search/${expectedType}?${params}`, {
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) throw new Error(`TMDB API ${response.status}`);
+        const payload = await response.json() as {
+          results?: Array<{
+            id?: number;
+            name?: string;
+            title?: string;
+            first_air_date?: string;
+            release_date?: string;
+          }>;
+        };
+        for (const item of payload.results ?? []) {
+          const tmdb = Number(item.id);
+          const title = item.name ?? item.title;
+          if (!Number.isSafeInteger(tmdb) || tmdb <= 0 || !title) continue;
+          const date = item.first_air_date ?? item.release_date;
+          const year = date ? Number(date.slice(0, 4)) : undefined;
+          results.push({
+            query,
+            candidate: {
+              type: expectedType,
+              tmdb,
+              title,
+              ...(Number.isInteger(year) && year ? { year } : {}),
+              ids: { tmdb },
+            },
+          });
+        }
+      } else {
+        const params = new URLSearchParams({ query });
+        const response = await fetch(`https://www.themoviedb.org/search/${expectedType}?${params}`, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            Accept: "text/html",
+          },
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) throw new Error(`TMDB web search ${response.status}`);
+        for (const candidate of parseTmdbSearchPage(await response.text(), expectedType)) {
+          results.push({ candidate, query });
+        }
+      }
+    } catch (error) {
+      console.warn(`[HeiwaFind] TMDB fallback failed for "${query}":`, error);
+    }
+  }
+  return results;
 }
 
 function addUniqueTitle(titles: string[], seen: Set<string>, value: unknown): void {
@@ -544,10 +660,30 @@ export async function findHeiwaAnimeForAniList(anime: {
     }
   }
 
+  const tmdbQueries = [
+    anime.rootTitle?.english,
+    anime.title.english,
+    anime.rootTitle?.romaji,
+    anime.title.romaji,
+  ].filter((title): title is string => Boolean(title?.trim())).slice(0, 2);
+  if (!best) {
+    const tmdbResults = await searchTmdbFallback(
+      [...new Set(tmdbQueries.map((query) => query.trim()))],
+      expectedType,
+      anime.rootYear ?? anime.seasonYear ?? anime.startYear ?? null,
+    );
+    for (const { candidate, query } of tmdbResults) {
+      const score = scoreCandidate(candidate, expectedType, animeTitles, expectedYears);
+      if (score !== null && (!best || score > best.score)) {
+        best = { candidate, score, query };
+      }
+      if (best?.score && best.score >= 140) break;
+    }
+  }
+
   if (!best) {
     const alternativeTitles = await fetchFrenchAlternativeTitles(
-      [anime.rootTitle?.english, anime.title.english, anime.rootTitle?.romaji, anime.title.romaji]
-        .filter((title): title is string => Boolean(title?.trim())),
+      tmdbQueries,
       expectedType,
     );
     const fallbackTitles = alternativeTitles.filter((title) => !variants.some(
@@ -565,6 +701,20 @@ export async function findHeiwaAnimeForAniList(anime: {
         if (best?.score && best.score >= 140) break;
       } catch (error) {
         console.error(`[HeiwaFind] échec recherche alternative anilistId=${anime.anilistId} query="${variant}":`, error);
+      }
+    }
+    if (!best) {
+      const tmdbResults = await searchTmdbFallback(
+        fallbackTitles.slice(0, 5),
+        expectedType,
+        anime.rootYear ?? anime.seasonYear ?? anime.startYear ?? null,
+      );
+      for (const { candidate, query } of tmdbResults) {
+        const score = scoreCandidate(candidate, expectedType, [...animeTitles, ...alternativeTitles], expectedYears);
+        if (score !== null && (!best || score > best.score)) {
+          best = { candidate, score, query };
+        }
+        if (best?.score && best.score >= 140) break;
       }
     }
   }

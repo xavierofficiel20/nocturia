@@ -52,7 +52,10 @@ describe("findHeiwaAnimeForAniList", () => {
       },
     });
 
-    expect(fetchMock.mock.calls[0]?.[0]).toContain("/find/Frieren");
+    const heiwaQueries = fetchMock.mock.calls
+      .map(([input]) => decodeURIComponent(String(input)))
+      .filter((input) => input.includes("/api/v1/find/"));
+    expect(heiwaQueries[0]).toContain("/find/Frieren");
     expect(resolution).toMatchObject({
       matched: true,
       anime: { tmdb: 209867, type: "tv" },
@@ -219,6 +222,80 @@ describe("findHeiwaAnimeForAniList", () => {
       matched: true,
       anime: { tmdb: 213191, type: "tv", title: "Les Carnets de l'Apothicaire" },
       initialSeason: 1,
+    });
+  });
+
+  it("uses the TMDB API directly when HeiwaStream has no safe match", async () => {
+    vi.stubEnv("TMDB_API_KEY", "tmdb-test");
+    fetchMock.mockImplementation(async (input) => {
+      const requestUrl = new URL(String(input));
+      if (requestUrl.hostname === "api.themoviedb.org") {
+        expect(requestUrl.searchParams.get("query")).toBe("The Apothecary Diaries");
+        expect(requestUrl.searchParams.get("first_air_date_year")).toBe("2023");
+        return new Response(JSON.stringify({
+          results: [{
+            id: 213191,
+            name: "The Apothecary Diaries",
+            first_air_date: "2023-01-10",
+          }],
+        }), { status: 200 });
+      }
+      const query = decodeURIComponent(requestUrl.pathname.split("/").pop() ?? "");
+      if (requestUrl.hostname === "heiwastream.fr" && requestUrl.pathname.includes("/find/")) {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: query ? [] : [] }), { status: 200 });
+    });
+
+    const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
+    const resolution = await findHeiwaAnimeForAniList({
+      anilistId: 161645,
+      format: "TV",
+      seasonYear: 2023,
+      rootYear: 2023,
+      targetSeason: 1,
+      title: { english: "The Apothecary Diaries", romaji: "Kusuriya no Hitorigoto", native: null },
+      rootTitle: { english: "The Apothecary Diaries", romaji: "Kusuriya no Hitorigoto", native: null },
+    });
+
+    expect(resolution).toMatchObject({
+      matched: true,
+      anime: { tmdb: 213191, type: "tv", title: "The Apothecary Diaries", year: 2023 },
+    });
+  });
+
+  it("scrapes a TMDB TV result when no API key is configured", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const requestUrl = new URL(String(input));
+      if (requestUrl.hostname === "www.themoviedb.org") {
+        return new Response(
+          '<div class="card"><h2><a href="/tv/213191-the-apothecary-diaries">The Apothecary Diaries</a></h2><span>2023</span></div>',
+          { status: 200 },
+        );
+      }
+      if (requestUrl.hostname === "heiwastream.fr" && requestUrl.pathname.includes("/find/")) {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      if (requestUrl.hostname === "api.jikan.moe") {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    });
+
+    const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
+    const resolution = await findHeiwaAnimeForAniList({
+      anilistId: 161645,
+      format: "TV",
+      seasonYear: 2023,
+      rootYear: 2023,
+      targetSeason: 1,
+      title: { english: "The Apothecary Diaries", romaji: "Kusuriya no Hitorigoto", native: null },
+      rootTitle: { english: "The Apothecary Diaries", romaji: "Kusuriya no Hitorigoto", native: null },
+    });
+
+    expect(resolution).toMatchObject({
+      matched: true,
+      anime: { tmdb: 213191, type: "tv", title: "The Apothecary Diaries" },
     });
   });
 
