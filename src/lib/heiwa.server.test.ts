@@ -110,7 +110,7 @@ describe("findHeiwaAnimeForAniList", () => {
 
     const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
     const resolution = await findHeiwaAnimeForAniList({
-      anilistId: 166500,
+      anilistId: 176496,
       format: "TV",
       seasonYear: 2025,
       title: {
@@ -129,6 +129,96 @@ describe("findHeiwaAnimeForAniList", () => {
       matched: true,
       anime: { tmdb: 213191, type: "tv" },
       initialSeason: 2,
+    });
+  });
+
+  it("uses the season-one root title and year for season three", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const requestUrl = new URL(String(input));
+      if (requestUrl.hostname === "api.jikan.moe") {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      const query = decodeURIComponent(requestUrl.pathname.split("/").pop() ?? "");
+      const results = query === "The Apothecary Diaries"
+        ? [{ type: "tv", tmdb: 213191, title: "The Apothecary Diaries", year: 2023, ids: { tmdb: 213191 }, languages: ["VOSTFR"] }]
+        : [];
+      return new Response(JSON.stringify({ results }), { status: 200 });
+    });
+
+    const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
+    const resolution = await findHeiwaAnimeForAniList({
+      anilistId: 195516,
+      format: "TV",
+      seasonYear: 2027,
+      rootYear: 2023,
+      targetSeason: 3,
+      title: {
+        english: "The Apothecary Diaries Season 3",
+        romaji: "Kusuriya no Hitorigoto 3rd Season",
+        native: "薬屋のひとりごと 第3期",
+      },
+      rootTitle: {
+        english: "The Apothecary Diaries",
+        romaji: "Kusuriya no Hitorigoto",
+        native: "薬屋のひとりごと",
+      },
+    });
+
+    expect(resolution).toMatchObject({
+      matched: true,
+      anime: { tmdb: 213191, type: "tv" },
+      initialSeason: 3,
+    });
+  });
+
+  it("uses French alternative titles when the main AniList titles are not indexed", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const requestUrl = new URL(String(input));
+      if (requestUrl.hostname === "api.jikan.moe") {
+        return new Response(JSON.stringify({
+          data: [{
+            title_french: "Les Carnets de l'Apothicaire",
+            titles: [{ title: "Les Carnets de l'Apothicaire" }],
+          }],
+        }), { status: 200 });
+      }
+      const query = decodeURIComponent(requestUrl.pathname.split("/").pop() ?? "");
+      const results = query === "Les Carnets de l'Apothicaire"
+        ? [{
+            type: "tv",
+            tmdb: 213191,
+            title: "Les Carnets de l'Apothicaire",
+            year: 2023,
+            ids: { tmdb: 213191 },
+            languages: ["VOSTFR"],
+          }]
+        : [];
+      return new Response(JSON.stringify({ results }), { status: 200 });
+    });
+
+    const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
+    const resolution = await findHeiwaAnimeForAniList({
+      anilistId: 161645,
+      format: "TV",
+      seasonYear: 2023,
+      rootYear: 2023,
+      targetSeason: 1,
+      title: {
+        english: "The Apothecary Diaries",
+        romaji: "Kusuriya no Hitorigoto",
+        native: "薬屋のひとりごと",
+      },
+      rootTitle: {
+        english: "The Apothecary Diaries",
+        romaji: "Kusuriya no Hitorigoto",
+        native: "薬屋のひとりごと",
+      },
+    });
+
+    expect(resolution).toMatchObject({
+      matched: true,
+      anime: { tmdb: 213191, type: "tv", title: "Les Carnets de l'Apothicaire" },
+      initialSeason: 1,
     });
   });
 

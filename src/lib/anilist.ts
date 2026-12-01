@@ -40,8 +40,24 @@ export interface MediaDetail extends Media {
     }[];
   };
   recommendations: { nodes: { mediaRecommendation: Media | null }[] };
-  relations: { edges: { relationType: string; node: Media }[] };
+  relations: { edges: { relationType: string; node: AniListRelationMedia }[] };
   streamingEpisodes: { title: string | null; thumbnail: string | null }[];
+  seriesRoot: {
+    title: { romaji: string | null; english: string | null; native: string | null };
+    synonyms: string[];
+    year: number | null;
+    targetSeason: number;
+  };
+}
+
+export interface AniListRelationMedia {
+  id: number;
+  format: string | null;
+  title: { romaji: string | null; english: string | null; native: string | null; userPreferred: string | null };
+  synonyms: string[] | null;
+  seasonYear: number | null;
+  startDate: { year: number | null } | null;
+  relations?: { edges: { relationType: string; node: AniListRelationMedia }[] };
 }
 
 export interface PageInfo {
@@ -70,6 +86,50 @@ const MEDIA_FIELDS = `
   studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode }
 `;
+
+function relationMediaFields(depth: number): string {
+  const nestedRelations = depth > 1
+    ? `relations { edges { relationType node { ${relationMediaFields(depth - 1)} } } }`
+    : "";
+  return `
+    id
+    format
+    title { romaji english native userPreferred }
+    synonyms
+    seasonYear
+    startDate { year }
+    ${nestedRelations}
+  `;
+}
+
+export function getAniListSeriesRoot(media: Pick<MediaDetail, "title" | "seasonYear" | "startDate" | "synonyms" | "relations">): MediaDetail["seriesRoot"] {
+  let currentRelations = media.relations;
+  let rootTitle = media.title;
+  let rootSynonyms = media.synonyms ?? [];
+  let rootYear = media.seasonYear ?? media.startDate?.year ?? null;
+  let prequelCount = 0;
+  for (let depth = 0; depth < 3; depth += 1) {
+    const prequel = currentRelations.edges.find(
+      (edge) => edge.relationType === "PREQUEL" && edge.node.format === "TV",
+    )?.node;
+    if (!prequel) break;
+    prequelCount += 1;
+    rootTitle = prequel.title;
+    rootSynonyms = prequel.synonyms ?? [];
+    rootYear = prequel.seasonYear ?? prequel.startDate?.year ?? rootYear;
+    currentRelations = prequel.relations ?? { edges: [] };
+  }
+  return {
+    title: {
+      romaji: rootTitle.romaji,
+      english: rootTitle.english,
+      native: rootTitle.native,
+    },
+    synonyms: rootSynonyms,
+    year: rootYear,
+    targetSeason: prequelCount + 1,
+  };
+}
 
 export async function anilist<T>(
   query: string,
@@ -264,7 +324,7 @@ export const animeQuery = (id: number) =>
     staleTime: STALE,
     retry: 1,
     queryFn: async () => {
-      const data = await anilist<{ Media: MediaDetail | null }>(
+      const data = await anilist<{ Media: Omit<MediaDetail, "seriesRoot"> | null }>(
         `query ($id: Int) {
           Media(id: $id, type: ANIME) {
             ${MEDIA_FIELDS}
@@ -274,13 +334,19 @@ export const animeQuery = (id: number) =>
               edges { role node { id name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } image { large } } }
             }
             recommendations(perPage: 12, sort: RATING_DESC) { nodes { mediaRecommendation { ${MEDIA_FIELDS} } } }
-            relations { edges { relationType node { ${MEDIA_FIELDS} } } }
+            relations { edges { relationType node { ${relationMediaFields(3)} } } }
             streamingEpisodes { title thumbnail }
           }
         }`,
         { id },
       );
-      return data.Media;
+      const media = data.Media;
+      if (!media) return null;
+
+      return {
+        ...media,
+        seriesRoot: getAniListSeriesRoot(media),
+      } satisfies MediaDetail;
     },
   });
 

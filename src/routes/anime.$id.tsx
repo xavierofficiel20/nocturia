@@ -226,9 +226,10 @@ function AnimeView({ media }: { media: MediaDetail }) {
               seasonYear={media.seasonYear}
               startYear={media.startDate?.year ?? null}
               synonyms={media.synonyms}
-              prequelTitle={
-                media.relations.edges.find((edge) => edge.relationType === "PREQUEL" && edge.node.format !== "MOVIE")?.node.title ?? null
-              }
+              rootTitle={media.seriesRoot.title}
+              rootSynonyms={media.seriesRoot.synonyms}
+              rootYear={media.seriesRoot.year}
+              targetSeason={media.seriesRoot.targetSeason}
               coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
               totalEpisodes={total}
               defaultLanguage={lang}

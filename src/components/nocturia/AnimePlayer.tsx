@@ -22,7 +22,10 @@ interface AnimePlayerProps {
   seasonYear: number | null;
   startYear: number | null;
   synonyms: string[] | null;
-  prequelTitle: { romaji: string | null; english: string | null; native: string | null } | null;
+  rootTitle: { romaji: string | null; english: string | null; native: string | null };
+  rootSynonyms: string[];
+  rootYear: number | null;
+  targetSeason: number;
   coverImage: string | null;
   totalEpisodes: number;
   defaultLanguage: Lang;
@@ -67,7 +70,10 @@ function AnimePlayer({
   seasonYear,
   startYear,
   synonyms,
-  prequelTitle,
+  rootTitle,
+  rootSynonyms,
+  rootYear,
+  targetSeason,
   coverImage,
   totalEpisodes,
   defaultLanguage,
@@ -76,7 +82,7 @@ function AnimePlayer({
 }: AnimePlayerProps) {
   const displayTitle = title.english ?? title.romaji ?? title.native ?? "Sans titre";
   const [lang, setLang] = useState<Lang>(defaultLanguage);
-  const [selectedSeason, setSelectedSeason] = useState<number>(initialSeason ?? 1);
+  const [selectedSeason, setSelectedSeason] = useState<number>(initialSeason ?? targetSeason);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(initialEpisode);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [iframeLoadError, setIframeLoadError] = useState(false);
@@ -95,13 +101,24 @@ function AnimePlayer({
   /* --- Étape 1 : trouver l'animé HeiwaStream et charger ses saisons/épisodes --- */
 const { data: resolution, isLoading: finding, error: findError, isError: findIsError } =
   useQuery({
-    queryKey: ["heiwa", "details", animeId, title, format, seasonYear, startYear, synonyms, prequelTitle, initialSeason],
+    queryKey: ["heiwa", "details", animeId, title, format, seasonYear, startYear, synonyms, rootTitle, rootSynonyms, rootYear, targetSeason, initialSeason],
     queryFn: async () => {
       console.log("[AnimePlayer] lancement recherche HeiwaStream", { animeId, title });
       try {
         // 1. Trouver l'animé HeiwaStream par matching de titre
         const matchResult = await findHeiwaAnimeFromAniList({
-          data: { anilistId: animeId, title, format, seasonYear, startYear, synonyms, prequelTitle },
+          data: {
+            anilistId: animeId,
+            title,
+            format,
+            seasonYear,
+            startYear,
+            rootYear,
+            targetSeason,
+            synonyms,
+            rootTitle,
+            rootSynonyms,
+          },
         });
         if (!matchResult.matched) {
           console.log("[AnimePlayer] aucune correspondance HeiwaStream trouvée");
@@ -112,7 +129,7 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
           };
         }
         const matched = matchResult.anime;
-        const targetSeason = initialSeason ?? matchResult.initialSeason;
+        const playbackInitialSeason = initialSeason ?? matchResult.initialSeason;
         console.log("[AnimePlayer] correspondance vérifiée", matched);
 
         // 2. Charger les détails complets (saisons + épisodes) depuis l'API HeiwaStream
@@ -134,8 +151,8 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
           return {
             found: true as const,
             matched,
-            initialSeason: targetSeason,
-            seasons: [{ season: targetSeason, episodeCount: totalEpisodes }],
+            initialSeason: playbackInitialSeason,
+            seasons: [{ season: playbackInitialSeason, episodeCount: totalEpisodes }],
             episodes: fetchedDetails?.episodes ?? [],
           };
         }
@@ -143,7 +160,7 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
         return {
           found: true as const,
           matched,
-          initialSeason: targetSeason,
+          initialSeason: playbackInitialSeason,
           seasons: fetchedDetails?.seasons ?? [],
           episodes: fetchedDetails?.episodes ?? [],
         };
@@ -164,8 +181,13 @@ const isFinding = finding;
   const allEpisodes = resolution?.found ? resolution.episodes : [];
 
   useEffect(() => {
-    if (initialSeason === undefined && resolution?.found) {
-      setSelectedSeason(resolution.initialSeason);
+    if (resolution?.found) {
+      const desiredSeason = initialSeason ?? resolution.initialSeason;
+      const availableSeasonNumbers = resolution.seasons.map((season) => season.season).sort((a, b) => a - b);
+      const fallbackSeason = availableSeasonNumbers.filter((season) => season <= desiredSeason).at(-1)
+        ?? availableSeasonNumbers.at(-1)
+        ?? desiredSeason;
+      setSelectedSeason(availableSeasonNumbers.includes(desiredSeason) ? desiredSeason : fallbackSeason);
     }
   }, [initialSeason, resolution]);
 
@@ -180,33 +202,46 @@ const isFinding = finding;
   }, [matched, seasons, totalEpisodes, resolution]);
 
   const effectiveSeasons = fallbackSeasons;
+  const requestedSeason = initialSeason ?? (resolution?.found ? resolution.initialSeason : targetSeason);
+  const availableSeasonNumbers = effectiveSeasons.map((season) => season.season).sort((a, b) => a - b);
+  const playbackSeason = availableSeasonNumbers.includes(selectedSeason)
+    ? selectedSeason
+    : availableSeasonNumbers.filter((season) => season <= requestedSeason).at(-1)
+      ?? availableSeasonNumbers.at(-1)
+      ?? selectedSeason;
+  const unavailableRequestedSeason = Boolean(
+    matched &&
+    requestedSeason > 1 &&
+    availableSeasonNumbers.length > 0 &&
+    !availableSeasonNumbers.includes(requestedSeason),
+  );
 
   /* Générer les épisodes d'affichage : utiliser les vrais épisodes HeiwaStream,
      ou générer des épisodes de fallback (1 à totalEpisodes) si l'API n'en retourne aucun. */
   const displayEpisodes = useMemo(() => {
     if (!matched || effectiveSeasons.length === 0) return [];
     if (allEpisodes.length > 0) {
-      return allEpisodes.filter((e: HeiwaEpisode) => e.season === selectedSeason);
+      return allEpisodes.filter((e: HeiwaEpisode) => e.season === playbackSeason);
     }
     // Fallback AniList : générer des épisodes 1 à totalEpisodes pour la saison sélectionnée
-    const seasonEntry = effectiveSeasons.find((s) => s.season === selectedSeason);
+    const seasonEntry = effectiveSeasons.find((s) => s.season === playbackSeason);
     if (!seasonEntry) return [];
     const count = seasonEntry.episodeCount || totalEpisodes;
     return Array.from({ length: count }, (_, i) => ({
-      season: selectedSeason,
+      season: playbackSeason,
       episode: i + 1,
       title: `Épisode ${i + 1}`,
       still: coverImage ?? undefined,
       languages: matched.languages,
     })) as HeiwaEpisode[];
-  }, [selectedSeason, allEpisodes, matched, effectiveSeasons, coverImage, totalEpisodes]);
+  }, [playbackSeason, allEpisodes, matched, effectiveSeasons, coverImage, totalEpisodes]);
 
   const nextTarget = useMemo(() => {
-    const seasonIndex = effectiveSeasons.findIndex((season) => season.season === selectedSeason);
+    const seasonIndex = effectiveSeasons.findIndex((season) => season.season === playbackSeason);
     if (seasonIndex < 0) return null;
     const currentIndex = displayEpisodes.findIndex((episode) => episode.episode === selectedEpisode);
     if (currentIndex >= 0 && currentIndex + 1 < displayEpisodes.length) {
-      return { season: selectedSeason, episode: displayEpisodes[currentIndex + 1]!.episode };
+      return { season: playbackSeason, episode: displayEpisodes[currentIndex + 1]!.episode };
     }
     const nextSeason = effectiveSeasons[seasonIndex + 1];
     if (!nextSeason) return null;
@@ -216,7 +251,7 @@ const isFinding = finding;
     return nextSeason.episodeCount > 0
       ? { season: nextSeason.season, episode: 1 }
       : null;
-  }, [effectiveSeasons, displayEpisodes, allEpisodes, selectedSeason, selectedEpisode]);
+  }, [effectiveSeasons, displayEpisodes, allEpisodes, playbackSeason, selectedEpisode]);
 
   /* Quand l'utilisateur change de saison, vérifier que l'épisode existe dans la nouvelle saison.
      Sinon, basculer sur le premier épisode disponible. */
@@ -226,17 +261,17 @@ const isFinding = finding;
     if (!episodeExiste) {
       const premierEp = Math.min(...displayEpisodes.map((e: HeiwaEpisode) => e.episode));
       console.log(
-        `[AnimePlayer] Épisode ${selectedEpisode} inexistant en saison ${selectedSeason}, bascule sur E${premierEp}`,
+        `[AnimePlayer] Épisode ${selectedEpisode} inexistant en saison ${playbackSeason}, bascule sur E${premierEp}`,
       );
       setSelectedEpisode(premierEp);
     }
-  }, [selectedSeason, displayEpisodes, selectedEpisode, matched]);
+  }, [playbackSeason, displayEpisodes, selectedEpisode, matched]);
 
   /* Génère l'URL de l'iframe à chaque changement de saison/épisode/langue */
   const embedUrl = useMemo(() => {
     if (!matched) return null;
-    return buildHeiwaEmbedUrl(matched.tmdb, matched.type, selectedSeason, selectedEpisode, lang, siteId);
-  }, [matched, selectedSeason, selectedEpisode, lang, siteId]);
+    return buildHeiwaEmbedUrl(matched.tmdb, matched.type, playbackSeason, selectedEpisode, lang, siteId);
+  }, [matched, playbackSeason, selectedEpisode, lang, siteId]);
 
   /* Si aucune saison HeiwaStream et pas d'épisodes, utiliser le total AniList pour l'affichage */
   const displayTotalEpisodes = useMemo(() => {
@@ -412,7 +447,7 @@ const isFinding = finding;
               <iframe
                 key={embedUrl}
                 ref={iframeRef}
-                title={`${displayTitle} - S${String(selectedSeason).padStart(2, "0")}E${String(selectedEpisode).padStart(2, "0")}`}
+                title={`${displayTitle} - S${String(playbackSeason).padStart(2, "0")}E${String(selectedEpisode).padStart(2, "0")}`}
                 src={embedUrl}
                 allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                 allowFullScreen
@@ -443,6 +478,11 @@ const isFinding = finding;
               </div>
             )}
           </div>
+          {unavailableRequestedSeason ? (
+            <p className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-200" role="status">
+              Saison {requestedSeason} pas encore disponible — lecture de la Saison {playbackSeason}.
+            </p>
+          ) : null}
 
           {/* Contrôles : Saison / Épisode / Langue */}
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -454,11 +494,11 @@ const isFinding = finding;
                 aria-expanded="false"
                 aria-haspopup="listbox"
               >
-                <span>Saison {selectedSeason}</span>
+                <span>Saison {playbackSeason}</span>
                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
               </button>
               <select
-                value={selectedSeason}
+                value={playbackSeason}
                 onChange={(e) => setSelectedSeason(Number(e.target.value))}
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Saison"
@@ -532,7 +572,7 @@ const isFinding = finding;
               <ChevronDown className="h-3 w-3" />
             </summary>
             <pre className="mt-2 p-2 rounded bg-surface overflow-auto text-[10px] max-h-32">
-              {JSON.stringify({ tmdb: matched.tmdb, type: matched.type, season: selectedSeason, episode: selectedEpisode, lang, siteId }, null, 2)}
+              {JSON.stringify({ tmdb: matched.tmdb, type: matched.type, season: playbackSeason, episode: selectedEpisode, lang, siteId }, null, 2)}
             </pre>
           </details>
         </div>
@@ -651,7 +691,7 @@ const isFinding = finding;
                     <div className="flex items-center gap-2 px-2 mb-1">
                       <label className="text-xs text-white/50">Saison</label>
                       <select
-                        value={selectedSeason}
+                        value={playbackSeason}
                         onChange={(e) => setSelectedSeason(Number(e.target.value))}
                         className="bg-white/5 border border-white/10 rounded px-2 py-1 text-xs text-white"
                       >

@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { getAniListSeriesRoot, type AniListRelationMedia } from "./anilist";
+
+function relationMedia(
+  id: number,
+  title: string,
+  year: number,
+  prequel?: AniListRelationMedia,
+): AniListRelationMedia {
+  return {
+    id,
+    format: "TV",
+    title: { english: title, romaji: title, native: null, userPreferred: title },
+    synonyms: [],
+    seasonYear: year,
+    startDate: { year },
+    relations: { edges: prequel ? [{ relationType: "PREQUEL", node: prequel }] : [] },
+  };
+}
+
+describe("getAniListSeriesRoot", () => {
+  it("counts a three-season prequel chain and returns the first season title and year", () => {
+    const root = relationMedia(1, "The Apothecary Diaries", 2023);
+    const secondSeason = relationMedia(2, "The Apothecary Diaries Season 2", 2025, root);
+    const thirdSeason = relationMedia(3, "The Apothecary Diaries Season 3", 2027, secondSeason);
+    const seriesRoot = getAniListSeriesRoot({
+      title: thirdSeason.title,
+      seasonYear: thirdSeason.seasonYear,
+      startDate: thirdSeason.startDate,
+      synonyms: thirdSeason.synonyms,
+      relations: thirdSeason.relations ?? { edges: [] },
+    });
+
+    expect(seriesRoot).toMatchObject({
+      title: { english: "The Apothecary Diaries", romaji: "The Apothecary Diaries" },
+      year: 2023,
+      targetSeason: 3,
+    });
+  });
+
+  it("keeps Frieren as season one when no TV prequel exists", () => {
+    const frieren = relationMedia(154587, "Frieren: Beyond Journey's End", 2023);
+    const seriesRoot = getAniListSeriesRoot({
+      title: frieren.title,
+      seasonYear: frieren.seasonYear,
+      startDate: frieren.startDate,
+      synonyms: frieren.synonyms,
+      relations: frieren.relations ?? { edges: [] },
+    });
+
+    expect(seriesRoot).toMatchObject({
+      title: { english: "Frieren: Beyond Journey's End" },
+      year: 2023,
+      targetSeason: 1,
+    });
+  });
+});
