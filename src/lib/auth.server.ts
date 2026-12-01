@@ -7,6 +7,7 @@
 
 import { createHmac, timingSafeEqual } from "crypto";
 import { getSupabaseServer } from "./supabase.server";
+import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 /* ------------------------------------------------------------------ */
 /*  Configuration (variables d'environnement nettoyées)               */
@@ -254,11 +255,12 @@ export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser
 /** Crée un cookie de session signé pour l'utilisateur */
 export function createSessionCookie(user: DiscordUser): string {
   const now = Math.floor(Date.now() / 1000);
+  const avatarUrl = buildDiscordAvatarUrl(user.id, user.avatar, 256);
   const payload: SessionPayload = {
     discordId: user.id,
     username: user.username,
     globalName: user.global_name,
-    avatar: user.avatar,
+    avatar: avatarUrl,
     email: user.email,
     iat: now * 1000,
     exp: now + SESSION_TTL_SECONDS,
@@ -347,9 +349,7 @@ export function getSessionFromRequest(request: Request): SessionPayload | null {
 export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id: string } | null> {
   const supabase = getSupabaseServer();
 
-  const avatarUrl = user.avatar
-    ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${user.avatar.startsWith("a_") ? "gif" : "png"}`
-    : null;
+  const avatarUrl = buildDiscordAvatarUrl(user.id, user.avatar, 256);
 
   const existing = await supabase
     .from("users")
@@ -404,9 +404,7 @@ export async function ensureDefaultProfile(discordId: string, discordUser: Disco
 
   // Créer un profil par défaut
   const profileName = discordUser.global_name ?? discordUser.username ?? "Nouveau profil";
-  const avatarUrl = discordUser.avatar
-    ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.${discordUser.avatar.startsWith("a_") ? "gif" : "png"}`
-    : null;
+  const avatarUrl = buildDiscordAvatarUrl(discordUser.id, discordUser.avatar, 256);
 
   const { data: newProfile, error: createError } = await supabase
     .from("profiles")
@@ -450,6 +448,17 @@ export async function ensureDefaultProfile(discordId: string, discordUser: Disco
 /* ------------------------------------------------------------------ */
 
 /** Vérifie la session et retourne l'utilisateur (pour /api/auth/me) */
+export function isSessionKicked(
+  session: { iat?: number },
+  forceLogoutAt?: string | null,
+): boolean {
+  if (!forceLogoutAt) return false;
+  const kickedMs = Date.parse(forceLogoutAt);
+  if (!Number.isFinite(kickedMs)) return false;
+  const sessionIat = typeof session.iat === "number" ? session.iat : 0;
+  return kickedMs > sessionIat;
+}
+
 export async function getCurrentUser(request: Request): Promise<AuthResult> {
   const session = getSessionFromRequest(request);
   if (!session) return { user: null };
@@ -463,12 +472,8 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
     .single();
 
   if (dbUser) {
-    if (dbUser.force_logout_at) {
-      const forceLogoutMs = new Date(dbUser.force_logout_at).getTime();
-      const sessionIssuedAtMs = session.iat < 1_000_000_000_000 ? session.iat * 1000 : session.iat;
-      if (forceLogoutMs > sessionIssuedAtMs) {
-        return { user: null, error: "KICKED" };
-      }
+    if (isSessionKicked(session, dbUser.force_logout_at)) {
+      return { user: null, error: "KICKED" };
     }
     if (dbUser.is_banned && session.discordId !== "1409981197043372164") {
       return { user: null, error: "ACCOUNT_BANNED" };
@@ -483,7 +488,7 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
         ...session,
         username: dbUser.username,
         globalName: session.globalName,
-        avatar: dbUser.avatar,
+        avatar: buildDiscordAvatarUrl(dbUser.discord_id, dbUser.avatar ?? session.avatar, 256),
         email: role === "founder" ? (dbUser.email ?? session.email) : null,
         role,
         iat: session.iat,

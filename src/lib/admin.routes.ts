@@ -1,5 +1,6 @@
 import { getSessionFromRequest } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
+import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 export const OWNER_DISCORD_ID = "1409981197043372164";
 export type AdminRole = "user" | "staff" | "founder";
@@ -95,11 +96,21 @@ async function handleUsers(request: Request) {
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
 
   const list = await Promise.all((users ?? []).map(async (user) => {
-    const [{ count: profilesCount }, { count: historyCount }, { count: watchListCount }] = await Promise.all([
-      supabase.from("profiles").select("id", { count: "exact", head: true }).eq("user_id", user.discord_id),
-      supabase.from("watch_history").select("id", { count: "exact", head: true }),
-      supabase.from("watch_list").select("id", { count: "exact", head: true }),
-    ]);
+    const { data: profileRows, count: profilesCount } = await supabase
+      .from("profiles")
+      .select("id", { count: "exact" })
+      .eq("user_id", user.discord_id);
+    const accountProfileIds = (profileRows ?? []).map((profile) => profile.id);
+    let historyCount = 0;
+    let watchListCount = 0;
+    if (accountProfileIds.length) {
+      const [{ count: historyTotal }, { count: listTotal }] = await Promise.all([
+        supabase.from("watch_history").select("id", { count: "exact", head: true }).in("profile_id", accountProfileIds),
+        supabase.from("watch_list").select("id", { count: "exact", head: true }).in("profile_id", accountProfileIds),
+      ]);
+      historyCount = historyTotal ?? 0;
+      watchListCount = listTotal ?? 0;
+    }
     let lastWatched: unknown = null;
     const { data: profileIds } = await supabase
       .from("profiles")
@@ -124,7 +135,7 @@ async function handleUsers(request: Request) {
     const result: Record<string, unknown> = {
       discordId: user.discord_id,
       username: user.username,
-      avatar: user.avatar,
+      avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
       role,
       isOwner: user.discord_id === OWNER_DISCORD_ID,
       discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
@@ -176,7 +187,7 @@ async function handleUserDetails(request: Request) {
   const normalizedUser: Record<string, unknown> = {
     discordId: user.discord_id,
     username: user.username,
-    avatar: user.avatar,
+    avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
     role: resolveEffectiveRole(user.discord_id, user.role),
     isOwner: user.discord_id === OWNER_DISCORD_ID,
     discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
@@ -286,6 +297,9 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   }
   const { error } = await supabase.from("users").update(payload).eq("discord_id", body.discordId);
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+  if (action === "kick") {
+    return json({ ok: true, discordId: body.discordId, kickedAt: now, reason: body.reason?.trim() || null });
+  }
   return json({ ok: true, discordId: body.discordId, action });
 }
 

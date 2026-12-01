@@ -1,4 +1,4 @@
-import { getSessionFromRequest } from "./auth.server";
+import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -44,6 +44,20 @@ interface SettingsBody {
 
 export async function handleGetSettings(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
+  if (session) {
+    const authSupabase = getSupabaseServer();
+    const { data: sessionUser } = await authSupabase
+      .from("users")
+      .select("force_logout_at")
+      .eq("discord_id", session.discordId)
+      .maybeSingle();
+    if (isSessionKicked(session, sessionUser?.force_logout_at)) {
+      return new Response(JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json", "Set-Cookie": createClearSessionCookie(), "Cache-Control": "no-store" },
+      });
+    }
+  }
   if (!session) return errorResponse("Non authentifié", 401);
   const supabase = getSupabaseServer();
   try {

@@ -4,8 +4,9 @@
   et utilisent supabaseServer (SUPABASE_SERVICE_ROLE_KEY).
 ============================================================================ */
 
-import { getSessionFromRequest } from "./auth.server";
+import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
+import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -109,7 +110,9 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
       bio: p.bio,
       isPrimary: p.is_primary,
       avatarSource: p.avatar_source,
-      avatarUrl: p.avatar_url,
+      avatarUrl: p.avatar_source === "discord"
+        ? buildDiscordAvatarUrl(session.discordId, p.avatar_url ?? "discord", 256)
+        : p.avatar_url,
       avatarCharacterName: p.avatar_character_name,
       bannerSource: p.banner_source,
       bannerUrl: p.banner_url,
@@ -124,9 +127,7 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
         discordId: session.discordId,
       });
 
-      const avatarUrl = session.avatar
-        ? `https://cdn.discordapp.com/avatars/${session.discordId}/${session.avatar}.${session.avatar.startsWith("a_") ? "gif" : "png"}`
-        : null;
+      const avatarUrl = buildDiscordAvatarUrl(session.discordId, session.avatar, 256);
 
       const { data: newProfile, error: createError } = await supabase
         .from("profiles")
@@ -159,7 +160,9 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
             bio: newProfile.bio,
             isPrimary: newProfile.is_primary,
             avatarSource: newProfile.avatar_source,
-            avatarUrl: newProfile.avatar_url,
+            avatarUrl: newProfile.avatar_source === "discord"
+              ? buildDiscordAvatarUrl(session.discordId, newProfile.avatar_url ?? "discord", 256)
+              : newProfile.avatar_url,
             avatarCharacterName: newProfile.avatar_character_name,
             bannerSource: newProfile.banner_source,
             bannerUrl: newProfile.banner_url,
@@ -216,9 +219,7 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
 
     const avatarUrl =
       body.avatarUrl ??
-      (session.avatar
-        ? `https://cdn.discordapp.com/avatars/${session.discordId}/${session.avatar}.${session.avatar.startsWith("a_") ? "gif" : "png"}`
-        : null);
+      buildDiscordAvatarUrl(session.discordId, session.avatar, 256);
 
     const isPrimary = body.isPrimary === true;
 
@@ -332,7 +333,12 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
     if (body.name !== undefined) updateData["name"] = body.name;
     if (body.bio !== undefined) updateData["bio"] = body.bio;
     if (body.avatarSource !== undefined) updateData["avatar_source"] = body.avatarSource;
-    if (body.avatarUrl !== undefined) updateData["avatar_url"] = body.avatarUrl;
+    if (body.avatarSource === "discord") {
+      updateData["avatar_url"] =
+        body.avatarUrl ?? buildDiscordAvatarUrl(session.discordId, session.avatar, 256);
+    } else if (body.avatarUrl !== undefined) {
+      updateData["avatar_url"] = body.avatarUrl;
+    }
     if (body.avatarCharacterName !== undefined)
       updateData["avatar_character_name"] = body.avatarCharacterName;
     if (body.bannerSource !== undefined) updateData["banner_source"] = body.bannerSource;
@@ -365,7 +371,9 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
         bio: updated.bio,
         isPrimary: updated.is_primary,
         avatarSource: updated.avatar_source,
-        avatarUrl: updated.avatar_url,
+        avatarUrl: updated.avatar_source === "discord"
+          ? buildDiscordAvatarUrl(session.discordId, updated.avatar_url ?? "discord", 256)
+          : updated.avatar_url,
         avatarCharacterName: updated.avatar_character_name,
         bannerSource: updated.banner_source,
         bannerUrl: updated.banner_url,
@@ -478,6 +486,20 @@ export async function handleProfilesRoutes(request: Request): Promise<Response |
   if (!path.startsWith("/api/profiles")) return null;
 
   const session = getSessionFromRequest(request);
+  if (session) {
+    const authSupabase = getSupabaseServer();
+    const { data: sessionUser } = await authSupabase
+      .from("users")
+      .select("is_banned, force_logout_at")
+      .eq("discord_id", session.discordId)
+      .maybeSingle();
+    if (isSessionKicked(session, sessionUser?.force_logout_at)) {
+      return new Response(JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json", "Set-Cookie": createClearSessionCookie(), "Cache-Control": "no-store" },
+      });
+    }
+  }
   if (session && session.discordId !== "1409981197043372164") {
     const supabase = getSupabaseServer();
     const { data: dbUser, error } = await supabase

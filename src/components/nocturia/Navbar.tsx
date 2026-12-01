@@ -6,6 +6,7 @@ import { Logo } from "./Logo";
 import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
+import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 
 const LINKS = [
   { to: "/", label: "Accueil" },
@@ -102,8 +103,12 @@ export function Navbar() {
                     />
                   ) : activeProfile.avatarSource === "discord" && user?.discordAvatarUrl ? (
                     <img
-                      src={user.discordAvatarUrl}
+                      src={buildDiscordAvatarUrl(user.discordId, user.discordAvatarUrl, 128) ?? user.discordAvatarUrl}
                       alt={user.discordUsername ?? activeProfile.name}
+                      referrerPolicy="no-referrer"
+                      onError={(event) => {
+                        event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
+                      }}
                       className="h-7 w-7 rounded-full object-cover border border-white/20"
                     />
                   ) : activeProfile.avatarSource === "discord" ? (

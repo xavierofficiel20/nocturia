@@ -14,6 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { PickerResult } from "@/components/profiles/ProfileMediaPicker";
 import type { WatchListEntry } from "@/lib/profiles";
+import { useAuth } from "@/lib/auth";
+import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 
 export const Route = createFileRoute("/profil")({
   head: () => ({
@@ -55,6 +57,7 @@ function mediaFromEntry(
 
 function ProfilPage() {
   const { activeProfile, updateProfile, watchList, watchHistory, isCloudReady } = useProfile();
+  const { user } = useAuth();
   const { preferences } = useThemePreferences();
   const navigate = useNavigate();
 
@@ -111,7 +114,11 @@ function ProfilPage() {
   }, {});
   const preferredLanguage = preferences.defaultLanguage ?? "—";
 
-  const avatarUrl = activeProfile.avatarSource === "anilist" ? activeProfile.avatarUrl : null;
+  const avatarUrl = activeProfile.avatarSource === "anilist"
+    ? activeProfile.avatarUrl
+    : activeProfile.avatarSource === "discord"
+      ? buildDiscordAvatarUrl(user?.discordId, activeProfile.avatarUrl ?? user?.avatar, 256)
+      : null;
   const bannerUrl = activeProfile.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
   const initials = activeProfile.name.trim().charAt(0).toUpperCase() || "?";
 
@@ -158,6 +165,10 @@ function ProfilPage() {
               <img
                 src={avatarUrl}
                 alt={activeProfile.name}
+                referrerPolicy="no-referrer"
+                onError={(event) => {
+                  event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
+                }}
                 className="h-28 w-28 rounded-2xl object-cover bg-background ring-4 ring-background shadow-xl"
               />
             ) : activeProfile.avatarSource === "discord" ? (

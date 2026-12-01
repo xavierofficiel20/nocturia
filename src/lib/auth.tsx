@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 interface UserProfile {
   id: string; // discord_id
@@ -79,7 +80,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser({
             id: String(raw.discordId ?? raw.id ?? ""),
             email: typeof raw.email === "string" ? raw.email : null,
-            discordAvatarUrl: typeof raw.avatar === "string" ? `https://cdn.discordapp.com/avatars/${String(raw.discordId ?? raw.id)}/${raw.avatar}.png` : null,
+            discordAvatarUrl: buildDiscordAvatarUrl(
+              raw.discordId ?? raw.id,
+              typeof raw.avatar === "string" ? raw.avatar : null,
+              256,
+            ),
             discordUsername: typeof raw.username === "string" ? raw.username : null,
             discordId: raw.discordId ?? raw.id,
             role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",

@@ -11,6 +11,8 @@ import {
   type AnimeBannerPick,
 } from "@/lib/anilist";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth";
+import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 
 export interface PickerResult {
   avatarSource?: "discord" | "anilist" | "initial";
@@ -61,8 +63,6 @@ const BANNER_GRADIENTS = [
 ];
 
 export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: Props) {
-  if (!open) return null;
-
   const [source, setSource] = useState<string>(
     current?.avatarSource ?? current?.bannerSource ?? "anilist",
   );
@@ -71,6 +71,16 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
   const [isLoading, setIsLoading] = useState(false);
   const [selected, setSelected] = useState<PickerResult>({ ...current });
   const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { user } = useAuth();
+  const discordAvatarUrl = mode === "avatar"
+    ? buildDiscordAvatarUrl(
+        user?.discordId,
+        user?.avatar,
+        256,
+      ) ?? user?.discordAvatarUrl
+    : null;
+
+  if (!open) return null;
 
   const tabs = mode === "avatar" ? AVATAR_TABS : BANNER_TABS;
 
@@ -129,7 +139,8 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
 
   const selectDiscord = () => {
     if (mode === "avatar") {
-      setSelected({ avatarSource: "discord", avatarUrl: null });
+      if (!discordAvatarUrl) return;
+      setSelected({ avatarSource: "discord", avatarUrl: discordAvatarUrl });
     } else {
       setSelected({ bannerSource: "discord", bannerUrl: null });
     }
@@ -258,13 +269,21 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
           {/* Discord */}
           <div role="tabpanel" className={source === "discord" ? "block" : "hidden"}>
             <div className="rounded-xl border border-white/10 bg-white/5 p-6 text-center">
-              <div className="inline-flex items-center justify-center h-14 w-14 rounded-full bg-discord/10 mb-3 text-discord">
-                {mode === "avatar" ? (
-                  <User className="h-6 w-6" />
-                ) : (
-                  <ImageIcon className="h-6 w-6" />
-                )}
-              </div>
+              {mode === "avatar" && discordAvatarUrl ? (
+                <img
+                  src={discordAvatarUrl}
+                  alt="Avatar Discord"
+                  referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
+                  }}
+                  className="mx-auto mb-3 h-20 w-20 rounded-full object-cover ring-2 ring-white/10"
+                />
+              ) : (
+                <div className="inline-flex items-center justify-center h-14 w-14 rounded-full bg-discord/10 mb-3 text-discord">
+                  {mode === "avatar" ? <User className="h-6 w-6" /> : <ImageIcon className="h-6 w-6" />}
+                </div>
+              )}
               <h3 className="font-semibold">
                 {mode === "avatar" ? "Utiliser ta PP Discord" : "Utiliser ta bannière Discord"}
               </h3>
