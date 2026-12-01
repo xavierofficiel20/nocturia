@@ -3,8 +3,6 @@
   Table Supabase : watch_history
 ============================================================================ */
 
-import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-
 const MAX_HISTORY = 50;
 
 export interface HistoryItem {
@@ -115,48 +113,43 @@ export function saveHistoryEntry(
   }
   writeHistory(profileId, items.sort((a, b) => b.updatedAt - a.updatedAt));
 
-  if (isSupabaseConfigured && supabase) {
-    Promise.resolve(
-      supabase
-        .from("watch_history")
-        .upsert(itemToDbWatchHistory(profileId, updated), {
-          onConflict: "profile_id,anime_id",
-        }),
-    ).catch((err: unknown) => {
-      console.error("[History] Erreur upsert Supabase:", err);
-    });
-  }
+  void fetch("/api/watch/progress", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      profileId,
+      animeId: updated.animeId,
+      title: updated.title,
+      coverImage: updated.coverImage,
+      season: updated.season,
+      episode: updated.episode,
+      totalEpisodes: updated.totalEpisodes,
+      lang: updated.language,
+      progressSeconds: 0,
+    }),
+  }).then((res) => {
+    if (!res.ok) console.error("[History] Erreur upsert serveur:", res.status);
+  }).catch((err) => console.error("[History] Erreur upsert serveur:", err));
 }
 
 /** Retire un animé de l'historique d'un profil. */
 export function removeHistoryEntry(profileId: string, animeId: number): void {
   const items = readHistory(profileId).filter((i) => i.animeId !== animeId);
   writeHistory(profileId, items);
-
-  if (isSupabaseConfigured && supabase) {
-    Promise.resolve(
-      supabase
-        .from("watch_history")
-        .delete()
-        .eq("profile_id", profileId)
-        .eq("anime_id", animeId),
-    ).catch((err: unknown) => {
-      console.error("[History] Erreur suppression Supabase:", err);
-    });
-  }
+  void fetch("/api/watch/history", {
+    method: "DELETE",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profileId, animeId }),
+  }).then((res) => {
+    if (!res.ok) console.error("[History] Erreur suppression serveur:", res.status);
+  }).catch((err) => console.error("[History] Erreur suppression serveur:", err));
 }
 
 /** Vide tout l'historique d'un profil. */
 export function clearHistory(profileId: string): void {
   writeHistory(profileId, []);
-
-  if (isSupabaseConfigured && supabase) {
-    Promise.resolve(
-      supabase.from("watch_history").delete().eq("profile_id", profileId),
-    ).catch((err: unknown) => {
-      console.error("[History] Erreur effacement Supabase:", err);
-    });
-  }
 }
 
 /** Retourne l'historique trié par date de mise à jour (plus récent d'abord). */

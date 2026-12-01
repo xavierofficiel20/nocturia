@@ -300,7 +300,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           // Appliquer aussi default_language et theme depuis les settings plats
           const merged: ThemePreferences = {
             ...cloudPrefs,
-            defaultLanguage: (data.settings.default_language as ThemePreferences["defaultLanguage"]) ?? cloudPrefs.defaultLanguage,
+            defaultLanguage: (
+              data.settings.preferredLanguage ??
+              data.settings.default_language
+            ) as ThemePreferences["defaultLanguage"] ?? cloudPrefs.defaultLanguage,
             theme: (data.settings.theme as ThemePreferences["theme"]) ?? cloudPrefs.theme,
           };
           setPreferences(merged);
@@ -330,7 +333,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            default_language: preferences.defaultLanguage,
+            preferredLanguage: preferences.defaultLanguage,
             muted_by_default: preferences.mutedByDefault,
             background_trailers: preferences.backgroundTrailers,
             theme: preferences.theme,

@@ -151,6 +151,23 @@ const isFinding = finding;
     })) as HeiwaEpisode[];
   }, [selectedSeason, allEpisodes, matched, effectiveSeasons, coverImage, totalEpisodes]);
 
+  const nextTarget = useMemo(() => {
+    const seasonIndex = effectiveSeasons.findIndex((season) => season.season === selectedSeason);
+    if (seasonIndex < 0) return null;
+    const currentIndex = displayEpisodes.findIndex((episode) => episode.episode === selectedEpisode);
+    if (currentIndex >= 0 && currentIndex + 1 < displayEpisodes.length) {
+      return { season: selectedSeason, episode: displayEpisodes[currentIndex + 1]!.episode };
+    }
+    const nextSeason = effectiveSeasons[seasonIndex + 1];
+    if (!nextSeason) return null;
+    const nextSeasonEpisodes = allEpisodes.filter((episode) => episode.season === nextSeason.season);
+    const nextEpisode = nextSeasonEpisodes.sort((a, b) => a.episode - b.episode)[0];
+    if (nextEpisode) return { season: nextSeason.season, episode: nextEpisode.episode };
+    return nextSeason.episodeCount > 0
+      ? { season: nextSeason.season, episode: 1 }
+      : null;
+  }, [effectiveSeasons, displayEpisodes, allEpisodes, selectedSeason, selectedEpisode]);
+
   /* Quand l'utilisateur change de saison, vérifier que l'épisode existe dans la nouvelle saison.
      Sinon, basculer sur le premier épisode disponible. */
   useEffect(() => {
@@ -571,7 +588,7 @@ const isFinding = finding;
                     : "text-white/70 hover:text-white",
                 )}
               >
-                Épisodes · {displayTotalEpisodes}
+                Épisodes · {displayEpisodes.length}
               </button>
               <button
                 onClick={() => setEpisodePanelTab("langues")}
@@ -582,7 +599,7 @@ const isFinding = finding;
                     : "text-white/70 hover:text-white",
                 )}
               >
-                Langues · {(matched.languages?.length ?? 0)}
+                Langues · {((matched.languages?.length ?? 0) || 2)}
               </button>
             </div>
 
@@ -691,28 +708,22 @@ const isFinding = finding;
             <div className="border-t border-white/10 pt-3 mt-2 shrink-0">
               <button
                 onClick={() => {
-                  const currentEpIndex = displayEpisodes.findIndex(
-                    ((e: HeiwaEpisode) => e.season === selectedSeason && e.episode === selectedEpisode)
-                  );
-                  const nextEp =
-                    currentEpIndex >= 0 && currentEpIndex + 1 < displayEpisodes.length
-                      ? displayEpisodes[currentEpIndex + 1]
-                      : null;
-                  if (nextEp) {
-                    setSelectedSeason(nextEp.season);
-                    setSelectedEpisode(nextEp.episode);
-                  }
+                  if (!nextTarget) return;
+                  setSelectedSeason(nextTarget.season);
+                  setSelectedEpisode(nextTarget.episode);
                 }}
-                disabled={!displayEpisodes.length}
+                disabled={!nextTarget}
                 className={cn(
                   "w-full flex items-center justify-center gap-2 rounded-full border border-white/10 bg-white text-black font-semibold px-4 py-2.5 transition",
-                  !displayEpisodes.length
+                  !nextTarget
                     ? "opacity-50 cursor-not-allowed"
                     : "hover:bg-white/90",
                 )}
               >
                 <span>
-                  Suivant · Saison {selectedSeason} · E{String(selectedEpisode + 1).padStart(2, "0")} ›
+                  {nextTarget
+                    ? `Suivant · Saison ${nextTarget.season} · E${String(nextTarget.episode).padStart(2, "0")} ›`
+                    : "Dernier épisode"}
                 </span>
               </button>
             </div>

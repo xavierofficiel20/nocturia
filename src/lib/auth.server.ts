@@ -343,9 +343,7 @@ export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id
     .upsert({
       discord_id: user.id,
       username: user.username,
-      global_name: user.global_name,
-      avatar_url: avatarUrl,
-      email: user.email,
+      avatar: avatarUrl,
       updated_at: new Date().toISOString(),
     }, { onConflict: "discord_id" })
     .select("discord_id")
@@ -411,10 +409,9 @@ export async function ensureDefaultProfile(discordId: string, discordUser: Disco
     .from("user_settings")
     .upsert({
       user_id: discordId,
-      default_language: "VOSTFR",
-      muted_by_default: false,
-      background_trailers: true,
-      theme: "system",
+      preferred_language: "VOSTFR",
+      autoplay: true,
+      theme: "violet",
     }, { onConflict: "user_id" });
 
   if (settingsError) {
@@ -437,7 +434,7 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
   const supabase = getSupabaseServer();
   const { data: dbUser } = await supabase
     .from("users")
-    .select("discord_id, username, global_name, avatar_url, email")
+    .select("discord_id, username, avatar")
     .eq("discord_id", session.discordId)
     .single();
 
@@ -446,9 +443,9 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
       user: {
         ...session,
         username: dbUser.username,
-        globalName: dbUser.global_name,
-        avatar: dbUser.avatar_url,
-        email: dbUser.email,
+        globalName: session.globalName,
+        avatar: dbUser.avatar,
+        email: session.email,
       },
     };
   }

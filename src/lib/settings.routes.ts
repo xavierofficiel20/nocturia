@@ -1,251 +1,142 @@
-/* ============================================================================
-  Routes Paramètres Utilisateur (GET/PUT/PATCH /api/settings) — Handlers HTTP purs
-  Toutes les routes valident le cookie Discord via getSessionFromRequest
-  et utilisent supabaseServer (SUPABASE_SERVICE_ROLE_KEY).
-============================================================================ */
-
 import { getSessionFromRequest } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
 
-/* ------------------------------------------------------------------ */
-/*  Helpers                                                            */
-/* ------------------------------------------------------------------ */
-
-function jsonResponse(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
+function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
-
-function errorResponse(message: string, status = 500, details?: unknown): Response {
-  const body = { ok: false, error: message, details };
-  console.error(`[Settings Routes] ${status} - ${message}`, details ?? "");
-  return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
 
-/** Valide qu'une chaîne est un UUID valide, sinon retourne null. */
-function validateUuid(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  return uuidRegex.test(value) ? value : null;
+function errorResponse(message: string, status = 500, details?: unknown): Response {
+  console.error(`[Settings Routes] ${status} - ${message}`, details ?? "");
+  return jsonResponse({ ok: false, error: message, details }, status);
 }
 
-/* ------------------------------------------------------------------ */
-/*  Types                                                              */
-/* ------------------------------------------------------------------ */
+function validateUuid(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+    ? value
+    : null;
+}
 
-interface DbUserSettings {
-  user_id: string;
-  default_language: string;
-  muted_by_default: boolean;
-  background_trailers: boolean;
-  theme: string;
-  active_profile_id: string | null;
-  preferences: Record<string, unknown>;
-  updated_at: string;
+async function ensureUser(supabase: ReturnType<typeof getSupabaseServer>, session: NonNullable<ReturnType<typeof getSessionFromRequest>>) {
+  const { error } = await supabase.from("users").upsert({
+    discord_id: session.discordId,
+    username: session.globalName ?? session.username,
+    avatar: session.avatar,
+  }, { onConflict: "discord_id" });
+  if (error) throw new Error(`[Settings] Impossible de garantir public.users: ${error.message}`);
 }
 
 interface SettingsBody {
+  theme?: string;
+  preferredLanguage?: "VOSTFR" | "VF";
+  preferred_language?: "VOSTFR" | "VF";
+  autoplay?: boolean;
+  activeProfileId?: string | null;
+  active_profile_id?: string | null;
+  preferences?: Record<string, unknown>;
   default_language?: "VOSTFR" | "VF";
   muted_by_default?: boolean;
   background_trailers?: boolean;
-  theme?: string;
-  active_profile_id?: string | null;
-  preferences?: Record<string, unknown>;
 }
-
-/* ------------------------------------------------------------------ */
-/*  Valeurs par défaut                                                 */
-/* ------------------------------------------------------------------ */
-
-const DEFAULT_SETTINGS: DbUserSettings = {
-  user_id: "",
-  default_language: "VOSTFR",
-  muted_by_default: false,
-  background_trailers: true,
-  theme: "violet",
-  active_profile_id: null,
-  preferences: {},
-  updated_at: new Date().toISOString(),
-};
-
-/* ------------------------------------------------------------------ */
-/*  GET /api/settings — Lire les paramètres utilisateur                */
-/* ------------------------------------------------------------------ */
 
 export async function handleGetSettings(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
-  if (!session) {
-    console.log("[Settings Routes] GET /api/settings - 401: Aucune session valide");
-    return errorResponse("Non authentifié", 401);
-  }
-
+  if (!session) return errorResponse("Non authentifié", 401);
   const supabase = getSupabaseServer();
-
   try {
+    await ensureUser(supabase, session);
     const { data, error } = await supabase
       .from("user_settings")
       .select("*")
       .eq("user_id", session.discordId)
       .maybeSingle();
-
-    if (error) {
-      console.error("[Settings Routes] Erreur lecture user_settings:", error);
-      return errorResponse("Erreur lecture paramètres", 500, { error: error.message });
-    }
-
-    if (!data) {
-      // Aucune ligne existante : retourne les valeurs par défaut
-      return jsonResponse({
-        ok: true,
-        settings: {
-          default_language: DEFAULT_SETTINGS.default_language,
-          muted_by_default: DEFAULT_SETTINGS.muted_by_default,
-          background_trailers: DEFAULT_SETTINGS.background_trailers,
-          theme: DEFAULT_SETTINGS.theme,
-          active_profile_id: DEFAULT_SETTINGS.active_profile_id,
-          preferences: DEFAULT_SETTINGS.preferences,
-        },
-      });
-    }
-
+    if (error) return errorResponse("Erreur lecture paramètres", 500, { error: error.message });
     const settings = {
-      default_language: data.default_language,
-      muted_by_default: data.muted_by_default,
-      background_trailers: data.background_trailers,
-      theme: data.theme,
-      active_profile_id: data.active_profile_id,
-      preferences: data.preferences ?? {},
+      theme: data?.theme ?? "violet",
+      preferredLanguage: data?.preferred_language ?? "VOSTFR",
+      autoplay: data?.autoplay ?? true,
+      activeProfileId: validateUuid(data?.active_profile_id),
+      preferences: data?.preferences ?? {},
     };
-
     return jsonResponse({ ok: true, settings });
-  } catch (err) {
-    console.error("[Settings Routes] Erreur inattendue GET /api/settings:", err);
-    return errorResponse("Erreur interne", 500, { error: String(err) });
+  } catch (error) {
+    return errorResponse("Erreur interne", 500, { error: String(error) });
   }
 }
-
-/* ------------------------------------------------------------------ */
-/*  PUT /api/settings — Enregistrer / fusionner les paramètres         */
-/* ------------------------------------------------------------------ */
-
-export async function handlePutSettings(request: Request): Promise<Response> {
-  return handleUpsertSettings(request);
-}
-
-/* ------------------------------------------------------------------ */
-/*  PATCH /api/settings — Fusion partielle des paramètres              */
-/* ------------------------------------------------------------------ */
-
-export async function handlePatchSettings(request: Request): Promise<Response> {
-  return handleUpsertSettings(request);
-}
-
-/* ------------------------------------------------------------------ */
-/*  Upsert commun (PUT et PATCH)                                       */
-/* ------------------------------------------------------------------ */
 
 async function handleUpsertSettings(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
-  if (!session) {
-    console.log("[Settings Routes] PUT/PATCH /api/settings - 401: Aucune session valide");
-    return errorResponse("Non authentifié", 401);
-  }
-
-  const supabase = getSupabaseServer();
-
+  if (!session) return errorResponse("Non authentifié", 401);
   let body: SettingsBody;
   try {
     body = await request.json();
-  } catch (e) {
-    return errorResponse("Body JSON invalide", 400, { parseError: String(e) });
+  } catch (error) {
+    return errorResponse("Body JSON invalide", 400, { parseError: String(error) });
   }
 
+  const supabase = getSupabaseServer();
   try {
-    // Récupérer les paramètres existants pour fusion (PATCH)
+    await ensureUser(supabase, session);
     const { data: existing, error: readError } = await supabase
       .from("user_settings")
       .select("*")
       .eq("user_id", session.discordId)
       .maybeSingle();
+    if (readError) return errorResponse("Erreur lecture paramètres", 500, { error: readError.message });
 
-    if (readError) {
-      console.error("[Settings Routes] Erreur lecture paramètres existants:", readError);
-      return errorResponse("Erreur lecture paramètres", 500, { error: readError.message });
-    }
-
-    const now = new Date().toISOString();
-
-    const preferences = existing?.preferences
-      ? { ...existing.preferences, ...(body.preferences ?? {}) }
-      : body.preferences ?? {};
-
-    const upsertPayload = {
-      user_id: session.discordId,
-      default_language: body.default_language ?? existing?.default_language ?? DEFAULT_SETTINGS.default_language,
-      muted_by_default: body.muted_by_default ?? existing?.muted_by_default ?? DEFAULT_SETTINGS.muted_by_default,
-      background_trailers:
-        body.background_trailers ?? existing?.background_trailers ?? DEFAULT_SETTINGS.background_trailers,
-      theme: body.theme ?? existing?.theme ?? DEFAULT_SETTINGS.theme,
-      active_profile_id: validateUuid(body.active_profile_id ?? existing?.active_profile_id ?? DEFAULT_SETTINGS.active_profile_id),
-      preferences,
-      updated_at: now,
+    const preferredLanguage =
+      body.preferredLanguage ?? body.preferred_language ?? body.default_language ??
+      existing?.preferred_language ?? "VOSTFR";
+    const activeProfileId =
+      validateUuid(body.activeProfileId ?? body.active_profile_id ?? existing?.active_profile_id);
+    const preferences = {
+      ...(existing?.preferences ?? {}),
+      ...(body.preferences ?? {}),
     };
-
-    const { error: upsertError } = await supabase
+    const payload = {
+      user_id: session.discordId,
+      theme: body.theme ?? existing?.theme ?? "violet",
+      preferred_language: preferredLanguage,
+      autoplay: body.autoplay ?? existing?.autoplay ?? true,
+      active_profile_id: activeProfileId,
+      preferences,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await supabase
       .from("user_settings")
-      .upsert(upsertPayload, { onConflict: "user_id" });
-
-    if (upsertError) {
-      console.error("[Settings Routes] Erreur upsert user_settings:", {
-        code: upsertError.code,
-        message: upsertError.message,
-        details: upsertError.details,
-        upsertPayload,
-      });
-      return errorResponse("Erreur sauvegarde paramètres", 500, {
-        error: upsertError.message,
-        details: upsertError.details,
-      });
-    }
-
-    return jsonResponse({ ok: true, settings: upsertPayload });
-  } catch (err) {
-    console.error("[Settings Routes] Erreur inattendue PUT/PATCH /api/settings:", err);
-    return errorResponse("Erreur interne", 500, { error: String(err) });
+      .upsert(payload, { onConflict: "user_id" });
+    if (error) return errorResponse("Erreur sauvegarde paramètres", 500, { error: error.message });
+    return jsonResponse({
+      ok: true,
+      settings: {
+        theme: payload.theme,
+        preferredLanguage: payload.preferred_language,
+        autoplay: payload.autoplay,
+        activeProfileId: payload.active_profile_id,
+        preferences,
+      },
+    });
+  } catch (error) {
+    return errorResponse("Erreur interne", 500, { error: String(error) });
   }
 }
 
-/* ------------------------------------------------------------------ */
-/*  Router principal pour /api/settings                                */
-/* ------------------------------------------------------------------ */
+export function handlePutSettings(request: Request): Promise<Response> {
+  return handleUpsertSettings(request);
+}
+
+export function handlePatchSettings(request: Request): Promise<Response> {
+  return handleUpsertSettings(request);
+}
 
 export async function handleSettingsRoutes(request: Request): Promise<Response | null> {
-  const url = new URL(request.url);
-  const path = url.pathname;
-
-  if (!path.startsWith("/api/settings")) return null;
-
-  try {
-    switch (request.method) {
-      case "GET":
-        if (path === "/api/settings") return handleGetSettings(request);
-        break;
-      case "PUT":
-        if (path === "/api/settings") return handlePutSettings(request);
-        break;
-      case "PATCH":
-        if (path === "/api/settings") return handlePatchSettings(request);
-        break;
-    }
-  } catch (err) {
-    console.error("[Settings Routes] Erreur inattendue:", err);
-    return jsonResponse({ error: "Erreur interne" }, 500);
-  }
-
+  const path = new URL(request.url).pathname;
+  if (path !== "/api/settings") return null;
+  if (request.method === "GET") return handleGetSettings(request);
+  if (request.method === "PUT") return handlePutSettings(request);
+  if (request.method === "PATCH") return handlePatchSettings(request);
   return jsonResponse({ error: "Méthode non autorisée" }, 405);
 }

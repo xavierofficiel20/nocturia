@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -174,6 +175,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [watchHistory, setWatchHistory] = useState<HistoryItem[]>([]);
   const [isProfilesLoading, setIsProfilesLoading] = useState(false);
   const [isCloudReady, setIsCloudReady] = useState(false);
+  const lastSilentResyncRef = useRef(0);
   const activeProfile = useMemo(() => profiles.find((p) => p.id === activeProfileId) ?? null, [profiles, activeProfileId]);
   const canCreate = profiles.length < MAX_PROFILES;
   const freeSlots = MAX_PROFILES - profiles.length;
@@ -210,9 +212,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       // Charger les paramètres utilisateur pour récupérer active_profile_id
       let cloudActiveProfileId: string | null = null;
       try {
-        const settingsRes = await fetchJson<{ ok: boolean; settings: { active_profile_id: string | null } }>("/api/settings");
+        const settingsRes = await fetchJson<{ ok: boolean; settings: { activeProfileId?: string | null; active_profile_id?: string | null } }>("/api/settings");
         if (settingsRes.ok && settingsRes.settings) {
-          cloudActiveProfileId = settingsRes.settings.active_profile_id ?? null;
+          cloudActiveProfileId =
+            settingsRes.settings.activeProfileId ??
+            settingsRes.settings.active_profile_id ??
+            null;
         }
       } catch (err) {
         console.warn("[Profiles] Impossible de charger les paramètres utilisateur:", err);
@@ -276,7 +281,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           method: "PUT",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ active_profile_id: activeProfileId }),
+          body: JSON.stringify({ activeProfileId }),
         });
         if (!res.ok) {
           console.error("[Profiles] Erreur synchronisation active_profile_id:", res.status);
@@ -296,6 +301,26 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     window.addEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
     return () => window.removeEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
   }, [user, isCloudReady, activeProfileId, loadWatchDataForProfile]);
+
+  useEffect(() => {
+    if (!user || !activeProfileId) return;
+    const resync = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastSilentResyncRef.current < 15_000) return;
+      lastSilentResyncRef.current = now;
+      void loadWatchDataForProfile(activeProfileId);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") resync();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", resync);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", resync);
+    };
+  }, [user, activeProfileId, loadWatchDataForProfile]);
 
   const createProfile = useCallback(async (input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string }): Promise<string | undefined> => {
     try {
