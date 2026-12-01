@@ -41,6 +41,14 @@ export interface HeiwaFindResponse {
   results: HeiwaFindResult[];
 }
 
+interface CachedSearch {
+  expiresAt: number;
+  results: Promise<HeiwaFindResult[]>;
+}
+
+const FIND_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const findCache = new Map<string, CachedSearch>();
+
 export interface HeiwaSeason {
   season: number;
   episodeCount: number;
@@ -85,12 +93,21 @@ export interface HeiwaAnimeDetails {
 }
 
 export const HeiwaAniListMatchSchema = z.object({
+  anilistId: z.number().int().positive(),
+  format: z.string().nullable().optional(),
+  seasonYear: z.number().int().nullable().optional(),
+  startYear: z.number().int().nullable().optional(),
   title: z.object({
     romaji: z.string().nullable(),
     english: z.string().nullable(),
     native: z.string().nullable(),
   }),
   synonyms: z.array(z.string()).nullable().optional(),
+  prequelTitle: z.object({
+    romaji: z.string().nullable(),
+    english: z.string().nullable(),
+    native: z.string().nullable(),
+  }).nullable().optional(),
 });
 
 function extractShortBody(text: string): string {
@@ -137,18 +154,42 @@ export async function heiwaFetch<T>(path: string): Promise<T> {
   return (await heiwaFetchRaw(path)) as T;
 }
 
-function cleanTitleForPath(title: string): string {
-  return encodeURIComponent(title.trim().replace(/[’']/g, "")).replace(/%20/g, "+");
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export async function heiwaSearchAnime(title: string): Promise<HeiwaFindResult[]> {
-  const cleanTitle = cleanTitleForPath(title);
-  if (!cleanTitle) return [];
-  const payload = await heiwaFetchRaw(
-    `/find/${cleanTitle}?limit=20`,
-  ) as HeiwaFindResponse | HeiwaFindResult[];
-  if (Array.isArray(payload)) return payload;
-  return Array.isArray(payload.results) ? payload.results : [];
+  const query = title.trim();
+  const normalizedQuery = normalizeText(query);
+  if (!normalizedQuery) return [];
+
+  const now = Date.now();
+  for (const [key, entry] of findCache) {
+    if (entry.expiresAt <= now) findCache.delete(key);
+  }
+  const cached = findCache.get(normalizedQuery);
+  if (cached && cached.expiresAt > now) return cached.results;
+
+  const results = heiwaFetchRaw(`/find/${encodeURIComponent(query)}`)
+    .then((payload) => {
+      if (Array.isArray(payload)) return payload as HeiwaFindResult[];
+      if (payload && typeof payload === "object" && Array.isArray((payload as HeiwaFindResponse).results)) {
+        return (payload as HeiwaFindResponse).results;
+      }
+      return [];
+    })
+    .catch((error: unknown) => {
+      findCache.delete(normalizedQuery);
+      throw error;
+    });
+  findCache.set(normalizedQuery, { expiresAt: now + FIND_CACHE_TTL_MS, results });
+  return results;
 }
 
 export async function heiwaGetMedia(
@@ -258,67 +299,164 @@ export async function heiwaGetAnimeDetails(
   };
 }
 
-function normalizeText(value: string): string {
+function cleanSeasonSuffix(value: string): string {
   return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\w\s]/g, " ")
-    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?season\s*\d*|\d+(?:st|nd|rd|th)\s+season|part\s*\d+|cour\s*\d+|s\d+)\s*$/i, "")
+    .replace(/\s*[:\-–—]\s*.+$/, "")
     .trim();
 }
 
 export function anilistTitleVariants(
   title: { romaji: string | null; english: string | null; native: string | null },
   synonyms: string[] | null | undefined,
+  prequelTitle?: { romaji: string | null; english: string | null; native: string | null } | null,
 ): string[] {
   const variants: string[] = [];
   const seen = new Set<string>();
   const add = (value: string | null | undefined) => {
     const trimmed = value?.trim();
-    if (!trimmed || seen.has(trimmed)) return;
-    seen.add(trimmed);
+    if (!trimmed || normalizeText(trimmed).length < 3) return;
+    const key = normalizeText(trimmed);
+    if (seen.has(key)) return;
+    seen.add(key);
     variants.push(trimmed);
   };
-  add(title.romaji);
   add(title.english);
+  add(title.romaji);
+  add(cleanSeasonSuffix(title.english ?? ""));
+  add(cleanSeasonSuffix(title.romaji ?? ""));
   add(title.native);
-  for (const synonym of synonyms ?? []) add(synonym);
+  add(prequelTitle?.english);
+  add(prequelTitle?.romaji);
+  for (const synonym of synonyms ?? []) {
+    if (normalizeText(synonym).length >= 3) add(synonym);
+  }
   return variants;
 }
 
+function getTargetSeason(title: { english: string | null; romaji: string | null; native: string | null }, hasPrequel: boolean): number {
+  const fullTitle = [title.english, title.romaji, title.native].filter(Boolean).join(" ");
+  const suffix = fullTitle.match(/\b(?:(\d+)(?:st|nd|rd|th)?\s+season|season\s*(\d+)|part\s*(\d+)|cour\s*(\d+)|s(\d+))\b/i);
+  const season = suffix ? Number(suffix.slice(1).find(Boolean)) : 0;
+  return season > 1 ? season : hasPrequel ? 2 : 1;
+}
+
+function getTitleScore(resultTitle: string, animeTitles: string[]): number {
+  const normalizedResult = normalizeText(resultTitle);
+  if (!normalizedResult) return 0;
+  let best = 0;
+  for (const title of animeTitles) {
+    const normalizedTitle = normalizeText(title);
+    if (!normalizedTitle) continue;
+    if (normalizedResult === normalizedTitle) {
+      best = Math.max(best, 100);
+      continue;
+    }
+    if (normalizedResult.includes(normalizedTitle) || normalizedTitle.includes(normalizedResult)) {
+      best = Math.max(best, 60);
+    }
+    const resultTokens = new Set(normalizedResult.split(" "));
+    const titleTokens = new Set(normalizedTitle.split(" "));
+    const intersection = [...resultTokens].filter((token) => titleTokens.has(token)).length;
+    const union = new Set([...resultTokens, ...titleTokens]).size;
+    if (union > 0) best = Math.max(best, Math.round((intersection / union) * 50));
+  }
+  return best;
+}
+
+function scoreCandidate(
+  candidate: HeiwaFindResult,
+  expectedType: "movie" | "tv",
+  animeTitles: string[],
+  expectedYear: number | null,
+  isSequel: boolean,
+): number | null {
+  if (candidate.type !== expectedType) return null;
+  if (candidate.kind !== (expectedType === "movie" ? "movie" : "series")) return null;
+  const tmdb = Number(candidate.tmdb);
+  if (!Number.isSafeInteger(tmdb) || tmdb <= 0) return null;
+
+  let score = getTitleScore(candidate.title, animeTitles);
+  if (typeof candidate.year === "number" && expectedYear !== null) {
+    const yearDifference = Math.abs(candidate.year - expectedYear);
+    if (yearDifference === 0) score += 40;
+    else if (yearDifference === 1) score += 20;
+    else if (!isSequel) score -= 80;
+  }
+  if (candidate.languages?.some((language) => /^(vf|vostfr|vo)$/i.test(language.trim()))) {
+    score += 10;
+  }
+  return score >= 70 ? score : null;
+}
+
+export type HeiwaAniListResolution =
+  | { matched: true; anime: HeiwaMatchedAnime; initialSeason: number }
+  | { matched: false; reason: "NO_TMDB_MATCH"; initialSeason: number };
+
 export async function findHeiwaAnimeForAniList(anime: {
+  anilistId: number;
+  format?: string | null | undefined;
+  seasonYear?: number | null | undefined;
+  startYear?: number | null | undefined;
   title: { romaji: string | null; english: string | null; native: string | null };
   synonyms?: string[] | null | undefined;
-}): Promise<HeiwaMatchedAnime | null> {
-  for (const variant of anilistTitleVariants(anime.title, anime.synonyms)) {
+  prequelTitle?: { romaji: string | null; english: string | null; native: string | null } | null | undefined;
+}): Promise<HeiwaAniListResolution> {
+  const expectedType = anime.format === "MOVIE" ? "movie" : "tv";
+  const isSequel = Boolean(anime.prequelTitle);
+  const initialSeason = getTargetSeason(anime.title, isSequel);
+  const variants = anilistTitleVariants(anime.title, anime.synonyms, anime.prequelTitle);
+  const animeTitles = [
+    anime.title.english,
+    anime.title.romaji,
+    anime.title.native,
+    anime.prequelTitle?.english,
+    anime.prequelTitle?.romaji,
+    anime.prequelTitle?.native,
+    ...(anime.synonyms ?? []),
+  ].filter((value): value is string => Boolean(value?.trim()));
+  const expectedYear = anime.seasonYear ?? anime.startYear ?? null;
+  let best: { candidate: HeiwaFindResult; score: number; query: string } | null = null;
+  let usedQuery = "";
+
+  for (const variant of variants) {
+    usedQuery = variant;
     try {
       for (const candidate of await heiwaSearchAnime(variant)) {
-        const tmdb = Number(candidate.tmdb ?? candidate.ids?.tmdb);
-        if (!Number.isSafeInteger(tmdb) || tmdb <= 0) continue;
-        const candidateName = normalizeText(candidate.title);
-        const variantName = normalizeText(variant);
-        if (
-          candidateName === variantName ||
-          candidateName.includes(variantName) ||
-          variantName.includes(candidateName)
-        ) {
-          return {
-            tmdb,
-            type: candidate.type,
-            title: candidate.title,
-            languages: candidate.languages,
-            year: candidate.year,
-            kind: candidate.kind,
-            ids: candidate.ids,
-            quality: candidate.quality,
-            mobile: candidate.mobile,
-          };
+        const score = scoreCandidate(candidate, expectedType, animeTitles, expectedYear, isSequel);
+        if (score !== null && (!best || score > best.score)) {
+          best = { candidate, score, query: variant };
         }
       }
+      if (best?.score && best.score >= 140) break;
     } catch (error) {
-      console.error(`[HeiwaStream] échec recherche "${variant}":`, error);
+      console.error(`[HeiwaFind] échec recherche anilistId=${anime.anilistId} query="${variant}":`, error);
     }
   }
-  return null;
+
+  if (!best) {
+    console.info(`[HeiwaFind] anilistId=${anime.anilistId} (${anime.format ?? "UNKNOWN"}) -> query="${usedQuery}" -> NO_TMDB_MATCH`);
+    return { matched: false, reason: "NO_TMDB_MATCH", initialSeason };
+  }
+
+  const candidate = best.candidate;
+  console.info(
+    `[HeiwaFind] anilistId=${anime.anilistId} (${anime.format ?? "UNKNOWN"}) -> query="${best.query}" -> tmdb=${candidate.tmdb} type=${candidate.type} title="${candidate.title}" year=${candidate.year ?? "unknown"} score=${best.score}`,
+  );
+  return {
+    matched: true,
+    anime: {
+      tmdb: candidate.tmdb,
+      type: candidate.type,
+      title: candidate.title,
+      languages: candidate.languages,
+      year: candidate.year,
+      kind: candidate.kind,
+      ids: candidate.ids,
+      quality: candidate.quality,
+      mobile: candidate.mobile,
+    },
+    initialSeason,
+  };
 }

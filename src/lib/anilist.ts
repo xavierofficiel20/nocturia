@@ -17,6 +17,7 @@ export interface Media {
   averageScore: number | null;
   genres: string[];
   seasonYear: number | null;
+  startDate?: { year: number | null } | null;
   season: Season | null;
   format: string | null;
   episodes: number | null;
@@ -30,6 +31,7 @@ export interface Media {
 
 export interface MediaDetail extends Media {
   duration: number | null;
+  synonyms: string[] | null;
   characters: {
     edges: {
       role: string;
@@ -57,6 +59,7 @@ const MEDIA_FIELDS = `
   averageScore
   genres
   seasonYear
+  startDate { year }
   season
   format
   episodes
@@ -266,6 +269,7 @@ export const animeQuery = (id: number) =>
           Media(id: $id, type: ANIME) {
             ${MEDIA_FIELDS}
             duration
+            synonyms
             characters(sort: [ROLE, RELEVANCE], perPage: 12) {
               edges { role node { id name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } image { large } } }
             }

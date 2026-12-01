@@ -222,6 +222,13 @@ function AnimeView({ media }: { media: MediaDetail }) {
             <AnimePlayer
               animeId={media.id}
               title={media.title}
+              format={media.format}
+              seasonYear={media.seasonYear}
+              startYear={media.startDate?.year ?? null}
+              synonyms={media.synonyms}
+              prequelTitle={
+                media.relations.edges.find((edge) => edge.relationType === "PREQUEL" && edge.node.format !== "MOVIE")?.node.title ?? null
+              }
               coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
               totalEpisodes={total}
               defaultLanguage={lang}

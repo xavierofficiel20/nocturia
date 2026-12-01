@@ -36,8 +36,7 @@ type HeiwaEpisodesIdInput = z.infer<typeof HeiwaEpisodesIdSchema>;
 export const findHeiwaAnimeFromAniList = createServerFn()
   .validator(HeiwaAniListMatchSchema)
   .handler(async ({ data }: { data: z.infer<typeof HeiwaAniListMatchSchema> }) => {
-    const anime = await findHeiwaAnimeForAniList(data);
-    return { anime };
+    return findHeiwaAnimeForAniList(data);
   });
 
 /** Récupère les détails d'une série TV ou film (saisons incluses). */
