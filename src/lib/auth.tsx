@@ -20,7 +20,6 @@ import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 interface UserProfile {
   id: string; // discord_id
-  email: string | null;
   discordAvatarUrl: string | null;
   discordUsername: string | null;
   discordId?: string | undefined;
@@ -67,7 +66,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const raw = data.user as {
             discordId?: string;
             id?: string;
-            email?: string | null;
             avatar?: string | null;
             username?: string;
             role?: "founder" | "staff" | "user";
@@ -79,7 +77,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           };
           setUser({
             id: String(raw.discordId ?? raw.id ?? ""),
-            email: typeof raw.email === "string" ? raw.email : null,
             discordAvatarUrl: buildDiscordAvatarUrl(
               raw.discordId ?? raw.id,
               typeof raw.avatar === "string" ? raw.avatar : null,

@@ -17,6 +17,7 @@ import {
   ensureDefaultProfile,
   getSessionFromRequest,
   getCurrentUser,
+  sanitizeSessionPayload,
 } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
 
@@ -178,7 +179,7 @@ export async function handleAuthMe(request: Request): Promise<Response> {
         authenticated: false,
         banned: true,
         user: session
-          ? { ...session, role: session.discordId === "1409981197043372164" ? "founder" : "user", isBanned: true, banReason, bannedAt }
+          ? { ...sanitizeSessionPayload(session), role: session.discordId === "1409981197043372164" ? "founder" : "user", isBanned: true, banReason, bannedAt }
           : null,
       }, 200);
     }

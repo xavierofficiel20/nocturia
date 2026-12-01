@@ -34,7 +34,6 @@ export interface DiscordUser {
   username: string;
   global_name: string | null;
   avatar: string | null;
-  email: string | null;
   verified: boolean;
   locale: string;
   mfa_enabled: boolean;
@@ -45,7 +44,6 @@ export interface SessionPayload {
   username: string;
   globalName: string | null;
   avatar: string | null;
-  email: string | null;
   iat: number; // issued at (unix milliseconds)
   exp: number; // expires at (unix seconds)
   role?: "founder" | "staff" | "user";
@@ -194,7 +192,7 @@ export function getDiscordAuthUrl(state: string): string {
     client_id: DISCORD_CLIENT_ID,
     redirect_uri: DISCORD_REDIRECT_URI,
     response_type: "code",
-    scope: "identify email",
+    scope: "identify",
     state,
     prompt: "consent",
   });
@@ -261,7 +259,6 @@ export function createSessionCookie(user: DiscordUser): string {
     username: user.username,
     globalName: user.global_name,
     avatar: avatarUrl,
-    email: user.email,
     iat: now * 1000,
     exp: now + SESSION_TTL_SECONDS,
   };
@@ -360,7 +357,6 @@ export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id
     discord_id: user.id,
     username: user.username,
     avatar: avatarUrl,
-    email: user.email ?? null,
     last_login_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -459,15 +455,22 @@ export function isSessionKicked(
   return kickedMs > sessionIat;
 }
 
+export function sanitizeSessionPayload(session: SessionPayload): SessionPayload {
+  const safeSession = { ...session };
+  Reflect.deleteProperty(safeSession, "email");
+  return safeSession;
+}
+
 export async function getCurrentUser(request: Request): Promise<AuthResult> {
-  const session = getSessionFromRequest(request);
-  if (!session) return { user: null };
+  const sessionPayload = getSessionFromRequest(request);
+  if (!sessionPayload) return { user: null };
+  const session = sanitizeSessionPayload(sessionPayload);
 
   // Optionnel: recharger le profil frais depuis Supabase
   const supabase = getSupabaseServer();
   const { data: dbUser } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, email, role, last_login_at, is_banned, ban_reason, banned_at, force_logout_at")
+    .select("discord_id, username, avatar, role, last_login_at, is_banned, ban_reason, banned_at, force_logout_at")
     .eq("discord_id", session.discordId)
     .single();
 
@@ -489,7 +492,6 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
         username: dbUser.username,
         globalName: session.globalName,
         avatar: buildDiscordAvatarUrl(dbUser.discord_id, dbUser.avatar ?? session.avatar, 256),
-        email: role === "founder" ? (dbUser.email ?? session.email) : null,
         role,
         iat: session.iat,
         isBanned: Boolean(dbUser.is_banned),

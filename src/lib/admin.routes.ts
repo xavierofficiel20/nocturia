@@ -43,7 +43,7 @@ async function requireCaller(request: Request) {
   const supabase = getSupabaseServer();
   const { data: dbUser, error } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, email, role, is_banned")
+    .select("discord_id, username, avatar, role, is_banned")
     .eq("discord_id", session.discordId)
     .maybeSingle();
   if (error) throw new Error(`RBAC lookup failed: ${error.message}`);
@@ -90,7 +90,7 @@ async function handleUsers(request: Request) {
   const supabase = getSupabaseServer();
   const { data: users, error } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, email, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
+    .select("discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
     .order("last_login_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
@@ -149,7 +149,6 @@ async function handleUsers(request: Request) {
       watchListCount: watchListCount ?? 0,
       lastWatched,
     };
-    if (caller.role === "founder") result["email"] = user["email"] ?? null;
     return result;
   }));
   return json({ ok: true, users: list });
@@ -163,7 +162,7 @@ async function handleUserDetails(request: Request) {
   const supabase = getSupabaseServer();
   const { data: user, error } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, email, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
+    .select("discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
     .eq("discord_id", discordId)
     .maybeSingle();
   if (error) return json({ ok: false, error: error.message }, 500);
@@ -197,7 +196,6 @@ async function handleUserDetails(request: Request) {
     banReason: user.ban_reason,
     bannedAt: user.banned_at,
   };
-  if (caller.role === "founder") normalizedUser["email"] = user["email"] ?? null;
   return json({
     ok: true,
     user: normalizedUser,

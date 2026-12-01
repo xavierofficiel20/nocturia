@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Ban, Copy, DoorOpen, Eye, EyeOff, Loader2, Search, Shield, X } from "lucide-react";
+import { Ban, Copy, DoorOpen, Loader2, Search, Shield, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/admin")({
@@ -13,7 +13,6 @@ interface AdminUser {
   avatar: string | null;
   role: "founder" | "staff" | "user";
   isOwner: boolean;
-  email?: string | null;
   discordCreatedAt: string | null;
   createdAt: string;
   lastLoginAt: string | null;
@@ -66,7 +65,6 @@ function AdminPage() {
     reasonTitle: "Site en maintenance",
     reasonMessage: "Nocturia est temporairement indisponible. Revenez bientôt !",
   });
-  const [showEmail, setShowEmail] = useState(false);
   const [modal, setModal] = useState<"ban" | "kick" | "role" | null>(null);
   const [modalTarget, setModalTarget] = useState<AdminUser | null>(null);
   const [modalReason, setModalReason] = useState("");
@@ -104,10 +102,6 @@ function AdminPage() {
       if (payload?.ok) setDetails(payload as AdminDetails);
     });
   }, [selectedId, user?.canAccessAdmin]);
-
-  useEffect(() => {
-    setShowEmail(false);
-  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId && !modal) return;
@@ -302,18 +296,6 @@ function AdminPage() {
                 </div>
                 <div className="mt-5 grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-white/10 p-3"><p className="text-xs text-muted-foreground">Création Discord</p><p className="mt-1 text-sm">{formatDate(details.user.discordCreatedAt)}</p></div>
-                  {user.permissions?.canViewSensitiveInfo ? (
-                    <div className="rounded-xl border border-white/10 p-3">
-                      <p className="text-xs text-muted-foreground">Email</p>
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <p className="truncate text-sm">{showEmail ? (details.user.email ?? "—") : "••••••••••••••••"}</p>
-                        <button type="button" onClick={() => setShowEmail((value) => !value)} className="inline-flex items-center gap-1 text-xs text-primary">
-                          {showEmail ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                          {showEmail ? "Masquer" : "Afficher"}
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
                   <div className="rounded-xl border border-white/10 p-3"><p className="text-xs text-muted-foreground">Inscription</p><p className="mt-1 text-sm">{formatDate(details.user.createdAt)}</p></div>
                   <div className="rounded-xl border border-white/10 p-3"><p className="text-xs text-muted-foreground">Dernière connexion</p><p className="mt-1 text-sm">{formatDate(details.user.lastLoginAt)}</p></div>
                 </div>
