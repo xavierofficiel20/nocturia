@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Hash, MessageCircle, Mic, Trophy, Users, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Hash, Mic, ShieldCheck, Users, Zap } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { Logo } from "@/components/nocturia/Logo";
@@ -18,20 +19,66 @@ export const Route = createFileRoute("/communaute")({
   component: Communaute,
 });
 
-const STATS = [
-  { icon: Users, value: "48 210", label: "membres" },
-  { icon: Zap, value: "3 912", label: "en ligne" },
-  { icon: MessageCircle, value: "1,2 M", label: "messages" },
-  { icon: Trophy, value: "26", label: "événements / mois" },
-];
 const CHANNELS = [
-  { icon: Hash, name: "simulcast-de-la-semaine", note: "Réactions aux sorties" },
-  { icon: Hash, name: "théories-et-spoilers", note: "Balises obligatoires" },
-  { icon: Mic, name: "Soirée visionnage", note: "Chaque vendredi, 21 h" },
-  { icon: Hash, name: "fan-art", note: "Partage tes créations" },
+  { icon: Hash, name: "animés", note: "Sorties, discussions et recommandations" },
+  { icon: Hash, name: "jeux-gacha", note: "Équipes, tirages et entraide" },
+  { icon: Mic, name: "vocal-visionnage", note: "Visionnages et discussions en direct" },
+  { icon: Hash, name: "discussions", note: "Théories, actualités et échanges" },
 ];
 
+interface DiscordStats {
+  ok: boolean;
+  memberCount: number;
+  onlineCount: number;
+  boostCount: number;
+  serverName: string;
+  inviteUrl: string;
+}
+
+const INVITE_URL = "https://discord.gg/B2umQkPBFS";
+
+function formatCount(value: number): string {
+  return new Intl.NumberFormat("fr-FR").format(value);
+}
+
 function Communaute() {
+  const [stats, setStats] = useState<DiscordStats>({
+    ok: true,
+    memberCount: 0,
+    onlineCount: 0,
+    boostCount: 0,
+    serverName: "Nocturia",
+    inviteUrl: INVITE_URL,
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/discord/stats", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json() as Promise<DiscordStats>;
+      })
+      .then((payload) => {
+        if (payload.ok) setStats(payload);
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        console.error("[Community] Impossible de charger les statistiques Discord:", error);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const STATS = [
+    { icon: Users, value: formatCount(stats.memberCount), label: "membres" },
+    { icon: Zap, value: formatCount(stats.onlineCount), label: "en ligne" },
+    { icon: ShieldCheck, value: formatCount(stats.boostCount), label: "boosts serveur" },
+    { icon: Mic, value: "24/7", label: "communauté active" },
+  ];
+
   return (
     <div>
       <PageHeader eyebrow="Ensemble" title="Communauté">Discute, débats et regarde à plusieurs avec les membres de Nocturia.</PageHeader>
@@ -43,16 +90,21 @@ function Communaute() {
             <span className="grid h-16 w-16 place-items-center rounded-2xl bg-discord text-discord-foreground"><DiscordIcon className="h-8 w-8" /></span>
             <div>
               <Logo />
-              <p className="text-sm text-muted-foreground">Serveur Discord officiel</p>
+              <p className="text-sm text-muted-foreground">{stats.serverName} — Serveur Discord officiel</p>
             </div>
           </div>
           <h2 className="mt-8 text-3xl font-extrabold tracking-tight sm:text-4xl">Le QG des fans d'animés.</h2>
-          <p className="mt-3 max-w-lg text-muted-foreground">Alertes de sorties, salons par série, soirées visionnage en vocal et tournois de blind test chaque semaine.</p>
+          <p className="mt-3 max-w-lg text-muted-foreground">Alertes de sorties, discussions animés, jeux gacha et soirées visionnage en vocal.</p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <button className="inline-flex items-center gap-2.5 rounded-full bg-discord px-7 py-3.5 text-sm font-bold text-discord-foreground transition hover:brightness-110">
+            <a
+              href={INVITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2.5 rounded-full bg-discord px-7 py-3.5 text-sm font-bold text-discord-foreground transition hover:brightness-110"
+            >
               <DiscordIcon className="h-5 w-5" /> Rejoindre le serveur
-            </button>
-            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground"><span className="h-2 w-2 animate-pulse rounded-full bg-chart-2" />3 912 membres en ligne</span>
+            </a>
+            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground"><span className="h-2 w-2 animate-pulse rounded-full bg-chart-2" />{formatCount(stats.onlineCount)} membres en ligne</span>
           </div>
         </section>
         <section className="grid grid-cols-2 gap-4">

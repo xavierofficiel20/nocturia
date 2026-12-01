@@ -385,12 +385,12 @@ const isFinding = finding;
               <iframe
                 key={embedUrl}
                 ref={iframeRef}
-                title={`Lecture ${displayTitle} - Saison ${selectedSeason} Épisode ${selectedEpisode}`}
+                title={`${displayTitle} - S${String(selectedSeason).padStart(2, "0")}E${String(selectedEpisode).padStart(2, "0")}`}
                 src={embedUrl}
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                 allowFullScreen
                 scrolling="no"
-                className="absolute inset-0 block w-full h-full border-0 m-0 p-0"
+                className="absolute inset-y-0 left-0 block h-full w-[calc(100%+16px)] max-w-none border-0 m-0 p-0"
                 onLoad={() => setIframeLoadError(false)}
                 onError={() => setIframeLoadError(true)}
               />

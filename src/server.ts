@@ -6,6 +6,7 @@ import { handleAuthRoutes } from "./lib/auth.routes";
 import { handleWatchRoutes } from "./lib/watch.routes";
 import { handleProfilesRoutes } from "./lib/profiles.routes";
 import { handleSettingsRoutes } from "./lib/settings.routes";
+import { handleDiscordStats } from "./lib/discord.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -69,6 +70,10 @@ export default {
       // 4. Intercepter les routes watch (progression, historique, liste)
       const watchResponse = await handleWatchRoutes(request);
       if (watchResponse) return watchResponse;
+
+      // 5. Statistiques publiques du serveur Discord
+      const discordStatsResponse = await handleDiscordStats(request);
+      if (discordStatsResponse) return discordStatsResponse;
 
       // 3. Sinon, déléguer au handler TanStack Start (SSR + server functions)
       const handler = await getServerEntry();

@@ -253,9 +253,14 @@ function Profils() {
             Tes profils, ta liste et ta reprise de lecture sont synchronisés via ton compte Discord,
             sur tous tes appareils.
           </p>
-          <button className="glass mt-5 inline-flex items-center gap-2.5 rounded-full px-7 py-3.5 text-sm font-bold transition hover:border-ring">
+          <a
+            href="https://discord.gg/B2umQkPBFS"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="glass mt-5 inline-flex items-center gap-2.5 rounded-full px-7 py-3.5 text-sm font-bold transition hover:border-ring"
+          >
             <DiscordIcon className="h-5 w-5 text-discord" /> Rejoindre le serveur Nocturia
-          </button>
+          </a>
         </>
       )}
 
