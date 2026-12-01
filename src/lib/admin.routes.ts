@@ -1,0 +1,339 @@
+import { getSessionFromRequest } from "./auth.server";
+import { getSupabaseServer } from "./supabase.server";
+
+export const OWNER_DISCORD_ID = "1409981197043372164";
+export type AdminRole = "user" | "staff" | "founder";
+
+const NO_STORE_HEADERS = {
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+};
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers: NO_STORE_HEADERS });
+}
+
+function forbidden(message = "Forbidden"): Response {
+  return json({ ok: false, error: "403 Forbidden", message }, 403);
+}
+
+export function resolveEffectiveRole(discordId: string, dbRole?: string | null): AdminRole {
+  if (discordId === OWNER_DISCORD_ID) return "founder";
+  if (dbRole === "founder" || dbRole === "staff") return dbRole;
+  return "user";
+}
+
+export function getDiscordAccountCreatedAt(discordId: string): string | null {
+  try {
+    const ms = Number((BigInt(discordId) >> 22n) + 1420070400000n);
+    return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getCaller() {
+  return null;
+}
+
+async function requireCaller(request: Request) {
+  const session = getSessionFromRequest(request);
+  if (!session) return { session: null, role: "user" as AdminRole, dbUser: null };
+  const supabase = getSupabaseServer();
+  const { data: dbUser, error } = await supabase
+    .from("users")
+    .select("discord_id, username, avatar, email, role, is_banned")
+    .eq("discord_id", session.discordId)
+    .maybeSingle();
+  if (error) throw new Error(`RBAC lookup failed: ${error.message}`);
+  return {
+    session,
+    dbUser,
+    role: resolveEffectiveRole(session.discordId, dbUser?.role),
+  };
+}
+
+async function requireAdmin(request: Request) {
+  const caller = await requireCaller(request);
+  if (!caller.session) return { caller, response: forbidden("Authentification requise") };
+  if (caller.role !== "founder" && caller.role !== "staff") {
+    return { caller, response: forbidden("Accès administrateur requis") };
+  }
+  return { caller, response: null };
+}
+
+async function handleSiteStatus(request: Request) {
+  if (request.method === "GET") {
+    const supabase = getSupabaseServer();
+    const { data, error } = await supabase
+      .from("site_status")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error) return json({ ok: false, error: error.message }, 500);
+    return json({
+      ok: true,
+      isLocked: Boolean(data?.is_locked),
+      reasonType: data?.reason_type ?? "maintenance",
+      reasonTitle: data?.reason_title ?? "Site en maintenance",
+      reasonMessage: data?.reason_message ?? "Nocturia est temporairement indisponible.",
+      updatedAt: data?.updated_at ?? null,
+    });
+  }
+  return json({ ok: false, error: "Méthode non autorisée" }, 405);
+}
+
+async function handleUsers(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  const supabase = getSupabaseServer();
+  const { data: users, error } = await supabase
+    .from("users")
+    .select("discord_id, username, avatar, email, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
+    .order("last_login_at", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false });
+  if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+
+  const list = await Promise.all((users ?? []).map(async (user) => {
+    const [{ count: profilesCount }, { count: historyCount }, { count: watchListCount }] = await Promise.all([
+      supabase.from("profiles").select("id", { count: "exact", head: true }).eq("user_id", user.discord_id),
+      supabase.from("watch_history").select("id", { count: "exact", head: true }),
+      supabase.from("watch_list").select("id", { count: "exact", head: true }),
+    ]);
+    let lastWatched: unknown = null;
+    const { data: profileIds } = await supabase
+      .from("profiles")
+      .select("id, name")
+      .eq("user_id", user.discord_id);
+    if (profileIds?.length) {
+      const { data: history } = await supabase
+        .from("watch_history")
+        .select("*")
+        .in("profile_id", profileIds.map((profile) => profile.id))
+        .order("updated_at", { ascending: false })
+        .limit(1);
+      if (history?.[0]) {
+        const profile = profileIds.find((item) => item.id === history[0].profile_id);
+        lastWatched = {
+          ...history[0],
+          profileName: profile?.name ?? null,
+        };
+      }
+    }
+    const role = resolveEffectiveRole(user.discord_id, user.role);
+    const result: Record<string, unknown> = {
+      discordId: user.discord_id,
+      username: user.username,
+      avatar: user.avatar,
+      role,
+      isOwner: user.discord_id === OWNER_DISCORD_ID,
+      discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
+      createdAt: user.created_at,
+      lastLoginAt: user.last_login_at,
+      isBanned: Boolean(user.is_banned),
+      banReason: user.ban_reason,
+      bannedAt: user.banned_at,
+      profilesCount: profilesCount ?? 0,
+      historyCount: historyCount ?? 0,
+      watchListCount: watchListCount ?? 0,
+      lastWatched,
+    };
+    if (caller.role === "founder") result["email"] = user["email"] ?? null;
+    return result;
+  }));
+  return json({ ok: true, users: list });
+}
+
+async function handleUserDetails(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  const discordId = new URL(request.url).searchParams.get("discordId");
+  if (!discordId) return json({ ok: false, error: "discordId requis" }, 400);
+  const supabase = getSupabaseServer();
+  const { data: user, error } = await supabase
+    .from("users")
+    .select("discord_id, username, avatar, email, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
+    .eq("discord_id", discordId)
+    .maybeSingle();
+  if (error) return json({ ok: false, error: error.message }, 500);
+  if (!user) return json({ ok: false, error: "Compte introuvable" }, 404);
+
+  const [{ data: profiles }, { data: settings }, { data: watchHistory }, { data: watchList }] = await Promise.all([
+    supabase.from("profiles").select("*").eq("user_id", discordId).order("created_at", { ascending: true }),
+    supabase.from("user_settings").select("theme, preferred_language, autoplay").eq("user_id", discordId).maybeSingle(),
+    supabase.from("watch_history").select("*").in("profile_id", (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map((p) => p.id) ?? []).order("updated_at", { ascending: false }),
+    supabase.from("watch_list").select("*").in("profile_id", (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map((p) => p.id) ?? []).order("updated_at", { ascending: false }),
+  ]);
+  const profileMap = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+  const normalizeHistory = (watchHistory ?? []).map((item) => ({
+    ...item,
+    profileName: profileMap.get(item.profile_id)?.name ?? null,
+  }));
+  const normalizeList = (watchList ?? []).map((item) => ({
+    ...item,
+    profileName: profileMap.get(item.profile_id)?.name ?? null,
+  }));
+  const normalizedUser: Record<string, unknown> = {
+    discordId: user.discord_id,
+    username: user.username,
+    avatar: user.avatar,
+    role: resolveEffectiveRole(user.discord_id, user.role),
+    isOwner: user.discord_id === OWNER_DISCORD_ID,
+    discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
+    createdAt: user.created_at,
+    lastLoginAt: user.last_login_at,
+    isBanned: Boolean(user.is_banned),
+    banReason: user.ban_reason,
+    bannedAt: user.banned_at,
+  };
+  if (caller.role === "founder") normalizedUser["email"] = user["email"] ?? null;
+  return json({
+    ok: true,
+    user: normalizedUser,
+    profiles: profiles ?? [],
+    watchHistory: normalizeHistory,
+    watchList: normalizeList,
+    lastWatched: normalizeHistory[0] ?? null,
+    settings: settings ?? null,
+  });
+}
+
+async function handleSetRole(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") return forbidden("Seul le Fondateur peut modifier les rôles");
+  let body: { discordId?: string; role?: AdminRole };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body.discordId || !body.role || !["founder", "staff", "user"].includes(body.role)) {
+    return json({ ok: false, error: "Payload invalide" }, 400);
+  }
+  if (body.discordId === OWNER_DISCORD_ID) {
+    return json({ ok: false, error: "Impossible de modifier le Fondateur principal" }, 403);
+  }
+  if (body.discordId === caller.session?.discordId) {
+    return json({ ok: false, error: "Impossible de modifier votre propre rôle" }, 400);
+  }
+  if (body.role === "founder" && caller.session?.discordId !== OWNER_DISCORD_ID) {
+    return json({ ok: false, error: "Seul le Fondateur principal peut nommer un autre Fondateur" }, 403);
+  }
+  const supabase = getSupabaseServer();
+  const { data: target, error: targetError } = await supabase
+    .from("users")
+    .select("discord_id")
+    .eq("discord_id", body.discordId)
+    .maybeSingle();
+  if (targetError) return json({ ok: false, error: targetError.message }, 500);
+  if (!target) return json({ ok: false, error: "Compte introuvable" }, 404);
+  const { error } = await supabase
+    .from("users")
+    .update({ role: body.role, updated_at: new Date().toISOString() })
+    .eq("discord_id", body.discordId);
+  if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+  return json({ ok: true, discordId: body.discordId, role: body.role });
+}
+
+async function handleModeration(request: Request, action: "ban" | "unban" | "kick") {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: { discordId?: string; reason?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body.discordId) return json({ ok: false, error: "discordId requis" }, 400);
+  if (body.discordId === OWNER_DISCORD_ID) return json({ ok: false, error: "Impossible de modérer le Fondateur principal" }, 403);
+  if (body.discordId === caller.session?.discordId) return json({ ok: false, error: "Impossible de vous modérer vous-même" }, 400);
+
+  const supabase = getSupabaseServer();
+  const { data: target, error: targetError } = await supabase
+    .from("users")
+    .select("discord_id, role")
+    .eq("discord_id", body.discordId)
+    .maybeSingle();
+  if (targetError) return json({ ok: false, error: targetError.message }, 500);
+  if (!target) return json({ ok: false, error: "Compte introuvable" }, 404);
+  const targetRole = resolveEffectiveRole(target.discord_id, target.role);
+  if (caller.role === "staff" && targetRole !== "user") {
+    return json({ ok: false, error: "L'Équipe support ne peut modérer que les Membres" }, 403);
+  }
+
+  const now = new Date().toISOString();
+  let payload: Record<string, unknown>;
+  if (action === "ban") {
+    payload = {
+      is_banned: true,
+      ban_reason: body.reason?.trim() || "Compte suspendu",
+      banned_at: now,
+      banned_by: caller.session?.discordId,
+      force_logout_at: now,
+      updated_at: now,
+    };
+  } else if (action === "unban") {
+    payload = {
+      is_banned: false,
+      ban_reason: null,
+      banned_at: null,
+      banned_by: null,
+      updated_at: now,
+    };
+  } else {
+    payload = { force_logout_at: now, updated_at: now };
+  }
+  const { error } = await supabase.from("users").update(payload).eq("discord_id", body.discordId);
+  if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+  return json({ ok: true, discordId: body.discordId, action });
+}
+
+async function handleSiteStatusUpdate(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") return forbidden("Seul le Fondateur peut verrouiller le site");
+  let body: {
+    isLocked?: boolean;
+    reasonType?: "maintenance" | "technical_issue" | "update" | "security" | "custom";
+    reasonTitle?: string;
+    reasonMessage?: string;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  const allowed = ["maintenance", "technical_issue", "update", "security", "custom"];
+  const reasonType = body.reasonType && allowed.includes(body.reasonType) ? body.reasonType : "maintenance";
+  const supabase = getSupabaseServer();
+  const { error } = await supabase
+    .from("site_status")
+    .upsert({
+      id: 1,
+      is_locked: body.isLocked === true,
+      reason_type: reasonType,
+      reason_title: body.reasonTitle?.trim() || "Site en maintenance",
+      reason_message: body.reasonMessage?.trim() || "Nocturia est temporairement indisponible.",
+      updated_at: new Date().toISOString(),
+      updated_by: caller.session?.discordId,
+    }, { onConflict: "id" });
+  if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+  return json({ ok: true, isLocked: body.isLocked === true });
+}
+
+export async function handleAdminRoutes(request: Request): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  if (path === "/api/site/status") return handleSiteStatus(request);
+  if (!path.startsWith("/api/admin/")) return null;
+  if (path === "/api/admin/site-status") {
+    if (request.method === "PUT") return handleSiteStatusUpdate(request);
+  }
+  if (path === "/api/admin/users" && request.method === "GET") return handleUsers(request);
+  if (path === "/api/admin/user-details" && request.method === "GET") return handleUserDetails(request);
+  if (path === "/api/admin/users/role" && request.method === "PUT") return handleSetRole(request);
+  if (path === "/api/admin/users/ban" && request.method === "POST") return handleModeration(request, "ban");
+  if (path === "/api/admin/users/unban" && request.method === "POST") return handleModeration(request, "unban");
+  if (path === "/api/admin/users/kick" && request.method === "POST") return handleModeration(request, "kick");
+  return json({ ok: false, error: "Méthode non autorisée" }, 405);
+}

@@ -135,6 +135,17 @@ export function handlePatchSettings(request: Request): Promise<Response> {
 export async function handleSettingsRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path !== "/api/settings") return null;
+  const session = getSessionFromRequest(request);
+  if (session && session.discordId !== "1409981197043372164") {
+    const supabase = getSupabaseServer();
+    const { data: dbUser, error } = await supabase
+      .from("users")
+      .select("is_banned")
+      .eq("discord_id", session.discordId)
+      .maybeSingle();
+    if (error) return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (dbUser?.is_banned) return errorResponse("ACCOUNT_BANNED", 403);
+  }
   if (request.method === "GET") return handleGetSettings(request);
   if (request.method === "PUT") return handlePutSettings(request);
   if (request.method === "PATCH") return handlePatchSettings(request);

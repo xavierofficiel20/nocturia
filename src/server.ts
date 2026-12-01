@@ -7,6 +7,7 @@ import { handleWatchRoutes } from "./lib/watch.routes";
 import { handleProfilesRoutes } from "./lib/profiles.routes";
 import { handleSettingsRoutes } from "./lib/settings.routes";
 import { handleDiscordStats } from "./lib/discord.routes";
+import { handleAdminRoutes } from "./lib/admin.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -74,6 +75,10 @@ export default {
       // 5. Statistiques publiques du serveur Discord
       const discordStatsResponse = await handleDiscordStats(request);
       if (discordStatsResponse) return discordStatsResponse;
+
+      // 6. API publiques/admin et verrouillage global
+      const adminResponse = await handleAdminRoutes(request);
+      if (adminResponse) return adminResponse;
 
       // 3. Sinon, déléguer au handler TanStack Start (SSR + server functions)
       const handler = await getServerEntry();

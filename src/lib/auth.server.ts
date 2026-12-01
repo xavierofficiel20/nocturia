@@ -45,8 +45,21 @@ export interface SessionPayload {
   globalName: string | null;
   avatar: string | null;
   email: string | null;
-  iat: number; // issued at (unix seconds)
+  iat: number; // issued at (unix milliseconds)
   exp: number; // expires at (unix seconds)
+  role?: "founder" | "staff" | "user";
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: string | null;
+  canAccessAdmin?: boolean;
+  permissions?: {
+    canLockSite: boolean;
+    canManageRoles: boolean;
+    canViewSensitiveInfo: boolean;
+    canBanUsers: boolean;
+    canKickUsers: boolean;
+    canViewAccountInfo: boolean;
+  };
 }
 
 export interface AuthResult {
@@ -247,7 +260,7 @@ export function createSessionCookie(user: DiscordUser): string {
     globalName: user.global_name,
     avatar: user.avatar,
     email: user.email,
-    iat: now,
+    iat: now * 1000,
     exp: now + SESSION_TTL_SECONDS,
   };
   const signed = signPayload(payload);
@@ -338,14 +351,25 @@ export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id
     ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${user.avatar.startsWith("a_") ? "gif" : "png"}`
     : null;
 
+  const existing = await supabase
+    .from("users")
+    .select("role")
+    .eq("discord_id", user.id)
+    .maybeSingle();
+  const payload: Record<string, unknown> = {
+    discord_id: user.id,
+    username: user.username,
+    avatar: avatarUrl,
+    email: user.email ?? null,
+    last_login_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  if (user.id === "1409981197043372164") payload["role"] = "founder";
+  else if (!existing.data) payload["role"] = "user";
+
   const { data, error } = await supabase
     .from("users")
-    .upsert({
-      discord_id: user.id,
-      username: user.username,
-      avatar: avatarUrl,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: "discord_id" })
+    .upsert(payload, { onConflict: "discord_id" })
     .select("discord_id")
     .single();
 
@@ -434,18 +458,47 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
   const supabase = getSupabaseServer();
   const { data: dbUser } = await supabase
     .from("users")
-    .select("discord_id, username, avatar")
+    .select("discord_id, username, avatar, email, role, last_login_at, is_banned, ban_reason, banned_at, force_logout_at")
     .eq("discord_id", session.discordId)
     .single();
 
   if (dbUser) {
+    if (dbUser.force_logout_at) {
+      const forceLogoutMs = new Date(dbUser.force_logout_at).getTime();
+      const sessionIssuedAtMs = session.iat < 1_000_000_000_000 ? session.iat * 1000 : session.iat;
+      if (forceLogoutMs > sessionIssuedAtMs) {
+        return { user: null, error: "KICKED" };
+      }
+    }
+    if (dbUser.is_banned && session.discordId !== "1409981197043372164") {
+      return { user: null, error: "ACCOUNT_BANNED" };
+    }
+    const role = session.discordId === "1409981197043372164"
+      ? "founder"
+      : dbUser["role"] === "founder" || dbUser["role"] === "staff"
+        ? dbUser["role"]
+        : "user";
     return {
       user: {
         ...session,
         username: dbUser.username,
         globalName: session.globalName,
         avatar: dbUser.avatar,
-        email: session.email,
+        email: role === "founder" ? (dbUser.email ?? session.email) : null,
+        role,
+        iat: session.iat,
+        isBanned: Boolean(dbUser.is_banned),
+        banReason: dbUser.ban_reason,
+        bannedAt: dbUser.banned_at,
+        canAccessAdmin: role === "founder" || role === "staff",
+        permissions: {
+          canLockSite: role === "founder",
+          canManageRoles: role === "founder",
+          canViewSensitiveInfo: role === "founder",
+          canBanUsers: role === "founder" || role === "staff",
+          canKickUsers: role === "founder" || role === "staff",
+          canViewAccountInfo: role === "founder" || role === "staff",
+        },
       },
     };
   }

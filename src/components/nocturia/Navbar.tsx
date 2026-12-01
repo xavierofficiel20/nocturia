@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Bookmark, ChevronDown, LogIn, LogOut, Menu, Search, Settings, User, Users, X } from "lucide-react";
+import { Bookmark, ChevronDown, LogIn, LogOut, Menu, Search, Settings, Shield, User, Users, X } from "lucide-react";
 import { DiscordIcon } from "./DiscordIcon";
 import { Logo } from "./Logo";
 import { SearchModal } from "./SearchModal";
@@ -155,6 +155,15 @@ export function Navbar() {
                 >
                   <Settings className="h-4 w-4 text-primary" /> Paramètres
                 </Link>
+                {user?.canAccessAdmin ? (
+                  <a
+                    href="/admin"
+                    onClick={() => setDevOpen(false)}
+                    className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-white/10"
+                  >
+                    <Shield className="h-4 w-4 text-amber-400" /> Panel Admin
+                  </a>
+                ) : null}
                 <div className="my-1 h-px bg-white/10" />
                 <Link
                   to="/profils"

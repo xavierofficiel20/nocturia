@@ -8,6 +8,14 @@ CREATE TABLE IF NOT EXISTS public.users (
   discord_id TEXT PRIMARY KEY,
   username TEXT NOT NULL,
   avatar TEXT,
+  email TEXT,
+  role TEXT NOT NULL DEFAULT 'user',
+  last_login_at TIMESTAMPTZ DEFAULT NOW(),
+  is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+  ban_reason TEXT,
+  banned_at TIMESTAMPTZ,
+  banned_by TEXT,
+  force_logout_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -76,4 +84,14 @@ CREATE TABLE IF NOT EXISTS public.watch_list (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT uq_watch_list_profile_anime UNIQUE (profile_id, anime_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.site_status (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+  reason_type TEXT NOT NULL DEFAULT 'maintenance',
+  reason_title TEXT NOT NULL DEFAULT 'Site en maintenance',
+  reason_message TEXT NOT NULL DEFAULT 'Nocturia est temporairement indisponible. Revenez bientôt !',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by TEXT
 );

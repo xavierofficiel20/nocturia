@@ -16,7 +16,9 @@ import {
   upsertDiscordUser,
   ensureDefaultProfile,
   getSessionFromRequest,
+  getCurrentUser,
 } from "./auth.server";
+import { getSupabaseServer } from "./supabase.server";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -147,13 +149,40 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
 
 export async function handleAuthMe(request: Request): Promise<Response> {
   try {
-    const session = getSessionFromRequest(request);
-    // Toujours retourner 200 avec { user: null } si pas de session valide
-    // (pas d'erreur 401/500 pour permettre au client de gérer l'état "non connecté")
-    if (!session) {
-      console.log("[Auth Routes] /api/auth/me - Aucune session valide trouvée");
+    const result = await getCurrentUser(request);
+    if (result.error === "KICKED") {
+      return new Response(JSON.stringify({ authenticated: false, kicked: true, user: null }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": createClearSessionCookie(),
+        },
+      });
     }
-    return jsonResponse({ user: session ?? null }, 200);
+    if (result.error === "ACCOUNT_BANNED") {
+      const session = getSessionFromRequest(request);
+      let banReason: string | null = null;
+      let bannedAt: string | null = null;
+      if (session) {
+        const supabase = getSupabaseServer();
+        const { data } = await supabase
+          .from("users")
+          .select("ban_reason, banned_at")
+          .eq("discord_id", session.discordId)
+          .maybeSingle();
+        banReason = data?.ban_reason ?? null;
+        bannedAt = data?.banned_at ?? null;
+      }
+      return jsonResponse({
+        authenticated: false,
+        banned: true,
+        user: session
+          ? { ...session, role: session.discordId === "1409981197043372164" ? "founder" : "user", isBanned: true, banReason, bannedAt }
+          : null,
+      }, 200);
+    }
+    return jsonResponse({ authenticated: Boolean(result.user), user: result.user }, 200);
   } catch (err) {
     console.error("[Auth Routes] Erreur handleAuthMe:", err);
     // En cas d'erreur inattendue, retourner utilisateur null plutôt que 500

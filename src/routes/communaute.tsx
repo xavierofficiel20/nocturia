@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Hash, Mic, ShieldCheck, Users, Zap } from "lucide-react";
+import { Mic, ShieldCheck, Target, Users, Zap } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { Logo } from "@/components/nocturia/Logo";
@@ -19,12 +19,7 @@ export const Route = createFileRoute("/communaute")({
   component: Communaute,
 });
 
-const CHANNELS = [
-  { icon: Hash, name: "animés", note: "Sorties, discussions et recommandations" },
-  { icon: Hash, name: "jeux-gacha", note: "Équipes, tirages et entraide" },
-  { icon: Mic, name: "vocal-visionnage", note: "Visionnages et discussions en direct" },
-  { icon: Hash, name: "discussions", note: "Théories, actualités et échanges" },
-];
+const MEMBER_GOAL = 1000;
 
 interface DiscordStats {
   ok: boolean;
@@ -78,6 +73,9 @@ function Communaute() {
     { icon: ShieldCheck, value: formatCount(stats.boostCount), label: "boosts serveur" },
     { icon: Mic, value: "24/7", label: "communauté active" },
   ];
+  const safeMembers = Math.max(0, Number(stats.memberCount) || 0);
+  const progressPercent = Math.min(100, (safeMembers / MEMBER_GOAL) * 100);
+  const remainingMembers = Math.max(0, MEMBER_GOAL - safeMembers);
 
   return (
     <div>
@@ -116,18 +114,50 @@ function Communaute() {
             </div>
           ))}
         </section>
-        <section className="glass rounded-3xl p-6 lg:col-span-2">
-          <h3 className="mb-4 text-lg font-bold">Salons populaires</h3>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {CHANNELS.map((c) => (
-              <div key={c.name} className="flex min-w-0 items-center gap-3 rounded-2xl border border-line bg-surface p-4">
-                <c.icon className="h-4 w-4 shrink-0 text-primary" />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{c.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{c.note}</p>
-                </div>
+        <section className="rounded-2xl border border-white/10 bg-[#111216] p-6 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 grid h-9 w-9 place-items-center rounded-xl bg-discord/15 text-discord">
+                <Target className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-lg font-bold">Objectif communautaire</h3>
+                <p className="text-sm text-muted-foreground">Cap sur les 1 000 membres sur le serveur Discord Nocturia</p>
               </div>
-            ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold">{formatCount(safeMembers)} / 1 000 membres</span>
+              <span className="rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-xs font-bold text-cyan-300">
+                {progressPercent.toFixed(1).replace(".", ",")} %
+              </span>
+            </div>
+          </div>
+          <div
+            className="mt-6 h-3.5 w-full overflow-hidden rounded-full bg-white/[0.07] p-0.5"
+            role="progressbar"
+            aria-valuenow={safeMembers}
+            aria-valuemin={0}
+            aria-valuemax={MEMBER_GOAL}
+            aria-label="Objectif communautaire Discord"
+          >
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#5865F2] via-indigo-400 to-cyan-400 transition-all duration-700 ease-out"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+            <span className={remainingMembers === 0 ? "font-semibold text-cyan-300" : ""}>
+              {remainingMembers === 0
+                ? "Objectif des 1 000 membres atteint !"
+                : `Plus que ${formatCount(remainingMembers)} membres avant l'objectif !`}
+            </span>
+            <div className="flex items-center gap-2">
+              {[250, 500, 750, 1000].map((milestone, index) => (
+                <span key={milestone} className={safeMembers >= milestone ? "font-bold text-cyan-300" : ""}>
+                  {index > 0 ? "· " : ""}{formatCount(milestone)}
+                </span>
+              ))}
+            </div>
           </div>
         </section>
       </div>

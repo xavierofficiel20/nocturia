@@ -22,6 +22,23 @@ interface UserProfile {
   email: string | null;
   discordAvatarUrl: string | null;
   discordUsername: string | null;
+  discordId?: string | undefined;
+  username?: string;
+  globalName?: string | null;
+  avatar?: string | null;
+  role?: "founder" | "staff" | "user";
+  canAccessAdmin?: boolean;
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: string | null;
+  permissions?: {
+    canLockSite: boolean;
+    canManageRoles: boolean;
+    canViewSensitiveInfo: boolean;
+    canBanUsers: boolean;
+    canKickUsers: boolean;
+    canViewAccountInfo: boolean;
+  } | undefined;
 }
 
 interface AuthContextValue {
@@ -45,7 +62,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await fetch("/api/auth/me", { credentials: "include" });
       if (res.ok) {
         const data = await res.json();
-        setUser(data.user);
+        if (data.user) {
+          const raw = data.user as {
+            discordId?: string;
+            id?: string;
+            email?: string | null;
+            avatar?: string | null;
+            username?: string;
+            role?: "founder" | "staff" | "user";
+            canAccessAdmin?: boolean;
+            isBanned?: boolean;
+            banReason?: string | null;
+            bannedAt?: string | null;
+            permissions?: UserProfile["permissions"];
+          };
+          setUser({
+            id: String(raw.discordId ?? raw.id ?? ""),
+            email: typeof raw.email === "string" ? raw.email : null,
+            discordAvatarUrl: typeof raw.avatar === "string" ? `https://cdn.discordapp.com/avatars/${String(raw.discordId ?? raw.id)}/${raw.avatar}.png` : null,
+            discordUsername: typeof raw.username === "string" ? raw.username : null,
+            discordId: raw.discordId ?? raw.id,
+            role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",
+            canAccessAdmin: Boolean(raw.canAccessAdmin),
+            isBanned: Boolean(raw.isBanned),
+            banReason: typeof raw.banReason === "string" ? raw.banReason : null,
+            bannedAt: typeof raw.bannedAt === "string" ? raw.bannedAt : null,
+            permissions: raw.permissions,
+          });
+        } else {
+          setUser(null);
+        }
       } else {
         setUser(null);
       }

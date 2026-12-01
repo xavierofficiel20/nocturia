@@ -477,6 +477,20 @@ export async function handleProfilesRoutes(request: Request): Promise<Response |
 
   if (!path.startsWith("/api/profiles")) return null;
 
+  const session = getSessionFromRequest(request);
+  if (session && session.discordId !== "1409981197043372164") {
+    const supabase = getSupabaseServer();
+    const { data: dbUser, error } = await supabase
+      .from("users")
+      .select("is_banned")
+      .eq("discord_id", session.discordId)
+      .maybeSingle();
+    if (error) return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (dbUser?.is_banned) {
+      return errorResponse("ACCOUNT_BANNED", 403);
+    }
+  }
+
   try {
     switch (request.method) {
       case "GET":

@@ -457,6 +457,17 @@ export async function handleWatchHistoryDelete(request: Request): Promise<Respon
 export async function handleWatchRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (!path.startsWith("/api/watch/")) return null;
+  const session = getSessionFromRequest(request);
+  if (session && session.discordId !== "1409981197043372164") {
+    const supabase = getSupabaseServer();
+    const { data: dbUser, error } = await supabase
+      .from("users")
+      .select("is_banned")
+      .eq("discord_id", session.discordId)
+      .maybeSingle();
+    if (error) return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (dbUser?.is_banned) return errorResponse("ACCOUNT_BANNED", 403);
+  }
   const subPath = path.slice("/api/watch".length);
   if (subPath === "/history") {
     if (request.method === "GET") return handleWatchHistory(request);

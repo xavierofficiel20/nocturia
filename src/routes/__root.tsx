@@ -9,7 +9,7 @@ import {
   useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -17,7 +17,8 @@ import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { Footer } from "../components/nocturia/Footer";
 import { ProfileProvider } from "../lib/profiles";
-import { AuthProvider } from "../lib/auth";
+import { AuthProvider, useAuth } from "../lib/auth";
+import { ShieldAlert } from "lucide-react";
 
 function NotFoundComponent() {
   return (
@@ -148,23 +149,101 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const immersive = pathname.startsWith("/profils") || pathname.startsWith("/connexion");
-
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <AuthProvider>
         <ThemeProvider>
           <ProfileProvider>
-            {immersive ? null : <Navbar />}
-            <main>
-              <Outlet />
-            </main>
-            {immersive ? null : <Footer />}
+            <RootContent />
           </ProfileProvider>
         </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>
+  );
+}
+
+function RootContent() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const immersive = pathname.startsWith("/profils") || pathname.startsWith("/connexion");
+  const { user, signOut } = useAuth();
+  const [siteStatus, setSiteStatus] = useState({
+    isLocked: false,
+    reasonType: "maintenance",
+    reasonTitle: "Site en maintenance",
+    reasonMessage: "Nocturia est temporairement indisponible.",
+  });
+
+  useEffect(() => {
+    const loadStatus = async () => {
+      try {
+        const response = await fetch("/api/site/status", { cache: "no-store", credentials: "include" });
+        if (!response.ok) return;
+        const data = await response.json();
+        setSiteStatus({
+          isLocked: Boolean(data.isLocked),
+          reasonType: typeof data.reasonType === "string" ? data.reasonType : "maintenance",
+          reasonTitle: typeof data.reasonTitle === "string" ? data.reasonTitle : "Site en maintenance",
+          reasonMessage: typeof data.reasonMessage === "string" ? data.reasonMessage : "Nocturia est temporairement indisponible.",
+        });
+      } catch (error) {
+        console.error("[Root] Impossible de charger le statut du site:", error);
+      }
+    };
+    void loadStatus();
+  }, []);
+
+  if (user?.isBanned && user.id !== "1409981197043372164") {
+    return (
+      <main className="grid min-h-screen place-items-center bg-background px-5">
+        <section className="max-w-lg rounded-3xl border border-red-500/20 bg-[#111216] p-8 text-center">
+          <ShieldAlert className="mx-auto h-10 w-10 text-red-400" />
+          <h1 className="mt-4 text-3xl font-extrabold">Compte suspendu</h1>
+          <p className="mt-3 text-muted-foreground">{user.banReason ?? "Votre compte a été suspendu."}</p>
+          {user.bannedAt ? <p className="mt-2 text-xs text-muted-foreground">{new Date(user.bannedAt).toLocaleString("fr-FR")}</p> : null}
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <a href="https://discord.gg/B2umQkPBFS" target="_blank" rel="noopener noreferrer" className="rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white">Contacter sur Discord</a>
+            <button onClick={() => void signOut()} className="rounded-full border border-white/10 px-5 py-2.5 text-sm font-bold">Se déconnecter</button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (siteStatus.isLocked && user?.role !== "founder") {
+    const reasonLabels: Record<string, string> = {
+      maintenance: "Maintenance",
+      technical_issue: "Problème technique",
+      update: "Mise à jour",
+      security: "Sécurité",
+      custom: "Information",
+    };
+    return (
+      <main className="grid min-h-screen place-items-center bg-background px-5">
+        <section className="max-w-xl rounded-3xl border border-white/10 bg-[#111216] p-8 text-center">
+          <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">
+            {reasonLabels[siteStatus.reasonType] ?? "Information"}
+          </span>
+          <h1 className="mt-5 text-3xl font-extrabold">{siteStatus.reasonTitle}</h1>
+          <p className="mt-3 text-muted-foreground">{siteStatus.reasonMessage}</p>
+          <a href="https://discord.gg/B2umQkPBFS" target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white">Rejoindre le Discord</a>
+          <div className="mt-5">
+            <Link to="/connexion" className="text-xs text-muted-foreground hover:text-foreground">Accès Fondateur</Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <>
+      {siteStatus.isLocked && user?.role === "founder" ? (
+        <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-full border border-amber-400/20 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-300">
+          Mode verrouillage actif — <a href="/admin" className="underline">Gérer dans /admin</a>
+        </div>
+      ) : null}
+      {immersive ? null : <Navbar />}
+      <main><Outlet /></main>
+      {immersive ? null : <Footer />}
+    </>
   );
 }
