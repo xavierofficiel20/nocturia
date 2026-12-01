@@ -122,7 +122,7 @@ export function Hero({ media }: { media: Media | undefined }) {
               {cleanDescription(media.description)}
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link to="/anime/$id" params={{ id: String(media.id) }} className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
+              <Link to="/anime/$id" params={{ id: String(media.id) }} search={{ season: undefined, episode: undefined }} className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </Link>
               <Link to="/ma-liste" className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring">

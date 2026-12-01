@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS public.watch_list (
   cover_image TEXT,
   status TEXT NOT NULL DEFAULT 'plan_to_watch',
   is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
+  episode INTEGER NOT NULL DEFAULT 1,
   total_episodes INTEGER DEFAULT 12,
   language TEXT NOT NULL DEFAULT 'VOSTFR',
   added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

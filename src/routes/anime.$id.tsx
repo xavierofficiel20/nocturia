@@ -18,6 +18,10 @@ export const Route = createFileRoute("/anime/$id")({
     if (!Number.isInteger(id) || id <= 0) throw notFound();
     return { id };
   },
+  validateSearch: (search: Record<string, unknown>) => ({
+    season: ["string", "number"].includes(typeof search["season"]) ? Number(search["season"]) : undefined,
+    episode: ["string", "number"].includes(typeof search["episode"]) ? Number(search["episode"]) : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Fiche animé — Nocturia" },
@@ -52,13 +56,12 @@ function AnimePage() {
   return <AnimeView key={data.id} media={data} />;
 }
 function AnimeView({ media }: { media: MediaDetail }) {
+  const search = Route.useSearch();
   const { preferences } = useThemePreferences();
-  const { activeProfileId, addToWatchList, removeFromWatchList, updateWatchEntry } = useProfile();
+  const { activeProfileId, watchList, addToWatchList, removeFromWatchList, updateWatchEntry } = useProfile();
   const [tab, setTab] = useState<Tab>("Épisodes");
   const [episode, setEpisode] = useState(1);
   const [lang, setLang] = useState<"VOSTFR" | "VF">(preferences.defaultLanguage);
-  const [inList, setInList] = useState(false);
-  const [fav, setFav] = useState(false);
   const [muted, setMuted] = useState(preferences.mutedByDefault);
   const [showTrailer, setShowTrailer] = useState(false);
   const trailerFrame = useRef<HTMLIFrameElement>(null);
@@ -67,31 +70,12 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const fallbackImage = media.bannerImage ?? media.coverImage.extraLarge ?? media.coverImage.large;
   const total = episodeCount(media);
   const title = titleOf(media);
-  // Synchroniser l'état "dans ma liste" avec l'API serveur
-  useEffect(() => {
-    if (!activeProfileId) return;
-    if (inList) {
-      const status = fav ? "Favoris" : "À voir";
-      addToWatchList({
-        animeId: media.id,
-        title,
-        coverImage: media.coverImage.extraLarge ?? media.coverImage.large ?? null,
-        status,
-        episode: 1,
-        totalEpisodes: total,
-        language: lang,
-      });
-    } else {
-      removeFromWatchList(media.id);
-    }
-  }, [inList, activeProfileId, addToWatchList, removeFromWatchList, media.id, title, fav, total, lang]);
-  // Synchroniser l'état favori avec l'API serveur
-  useEffect(() => {
-    if (!activeProfileId) return;
-    if (inList) {
-      updateWatchEntry(media.id, { status: fav ? "Favoris" : "À voir" });
-    }
-  }, [fav, inList, activeProfileId, updateWatchEntry, media.id]);
+  const listEntry = useMemo(
+    () => watchList.find((item) => Number(item.animeId) === Number(media.id)),
+    [watchList, media.id],
+  );
+  const inList = Boolean(listEntry);
+  const fav = Boolean(listEntry?.isFavorite);
   useEffect(() => {
     setLang(preferences.defaultLanguage);
   }, [preferences.defaultLanguage]);
@@ -125,6 +109,43 @@ function AnimeView({ media }: { media: MediaDetail }) {
     `${total} épisodes`,
     media.format ? FORMAT_LABELS[media.format] ?? media.format : null,
   ].filter(Boolean) as string[];
+  const handleListToggle = async () => {
+    if (!activeProfileId) return;
+    if (inList) {
+      await removeFromWatchList(media.id);
+      return;
+    }
+    await addToWatchList({
+      animeId: media.id,
+      title,
+      coverImage: media.coverImage.extraLarge ?? media.coverImage.large ?? null,
+      status: "À voir",
+      isFavorite: false,
+      episode: 1,
+      totalEpisodes: total,
+      language: lang,
+    });
+  };
+  const handleFavoriteToggle = async () => {
+    if (!activeProfileId) return;
+    if (!inList) {
+      await addToWatchList({
+        animeId: media.id,
+        title,
+        coverImage: media.coverImage.extraLarge ?? media.coverImage.large ?? null,
+        status: "Favoris",
+        isFavorite: true,
+        episode: 1,
+        totalEpisodes: total,
+        language: lang,
+      });
+      return;
+    }
+    await updateWatchEntry(media.id, {
+      isFavorite: !fav,
+      status: !fav ? "Favoris" : "À voir",
+    });
+  };
   return (
     <div>
       <section className="relative isolate min-h-[34rem] overflow-hidden pt-28">
@@ -168,10 +189,10 @@ function AnimeView({ media }: { media: MediaDetail }) {
               <a href="#lecteur" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </a>
-              <button onClick={() => setInList((v) => !v)} className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring">
+              <button onClick={() => void handleListToggle()} className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring">
                 {inList ? <Check className="h-4 w-4 text-primary" /> : <Plus className="h-4 w-4" />} {inList ? "Dans ma liste" : "Ajouter à ma liste"}
               </button>
-              <button onClick={() => setFav((v) => !v)} aria-label="Favori" aria-pressed={fav} className="glass grid h-12 w-12 place-items-center rounded-full transition hover:border-ring">
+              <button onClick={() => void handleFavoriteToggle()} aria-label="Favori" aria-pressed={fav} className="glass grid h-12 w-12 place-items-center rounded-full transition hover:border-ring">
                 <Heart className={cn("h-4 w-4", fav && "fill-primary text-primary")} />
               </button>
             </div>
@@ -204,6 +225,8 @@ function AnimeView({ media }: { media: MediaDetail }) {
               coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
               totalEpisodes={total}
               defaultLanguage={lang}
+              initialSeason={search.season}
+              initialEpisode={search.episode}
             />
           </div>
         ) : null}

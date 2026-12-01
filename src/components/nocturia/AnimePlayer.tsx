@@ -13,7 +13,7 @@ import { Play, RefreshCw, Tv, Volume2, VolumeX, ChevronDown, AlertCircle } from 
 import { cn } from "@/lib/utils";
 import { useProfile } from "@/lib/profiles";
 
-type Lang = "VOSTFR" | "VF";
+type Lang = "VOSTFR" | "VF" | "VO";
 
 interface AnimePlayerProps {
   animeId: number;
@@ -21,6 +21,8 @@ interface AnimePlayerProps {
   coverImage: string | null;
   totalEpisodes: number;
   defaultLanguage: Lang;
+  initialSeason?: number | undefined;
+  initialEpisode?: number | undefined;
 }
 
 /** Génère l'URL de l'iframe HeiwaStream selon la doc officielle */
@@ -32,27 +34,48 @@ function buildHeiwaEmbedUrl(
   lang: Lang,
   siteId: string,
 ): string {
-  const base = `https://heiwastream.fr/embed/${type}/${tmdb}`;
+  const base = type === "tv"
+    ? `https://heiwastream.fr/embed/tv/${tmdb}/${season}/${episode}`
+    : `https://heiwastream.fr/embed/movie/${tmdb}`;
   const params = new URLSearchParams({
-    season: String(season),
-    episode: String(episode),
     site: siteId,
-    lang: lang === "VF" ? "vf" : "vostfr",
+    lang: lang === "VF" ? "vf" : lang === "VO" ? "vo" : "vostfr",
   });
+  if (type === "tv") {
+    params.set("color", "ff0033");
+    params.set("progress", "ff0033");
+    params.set("bg", "101012");
+    params.set("name", "Nocturia");
+    params.set("room", "0");
+    params.set("report", "1");
+    params.set("episodes", "0");
+  } else {
+    params.set("report", "1");
+  }
   return `${base}?${params.toString()}`;
 }
 
-function AnimePlayer({ animeId, title, coverImage, totalEpisodes, defaultLanguage }: AnimePlayerProps) {
+function AnimePlayer({
+  animeId,
+  title,
+  coverImage,
+  totalEpisodes,
+  defaultLanguage,
+  initialSeason = 1,
+  initialEpisode = 1,
+}: AnimePlayerProps) {
   const displayTitle = title.english ?? title.romaji ?? title.native ?? "Sans titre";
   const [lang, setLang] = useState<Lang>(defaultLanguage);
-  const [selectedSeason, setSelectedSeason] = useState<number>(1);
-  const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
+  const [selectedSeason, setSelectedSeason] = useState<number>(initialSeason);
+  const [selectedEpisode, setSelectedEpisode] = useState<number>(initialEpisode);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [iframeLoadError, setIframeLoadError] = useState(false);
   const [episodePanelTab, setEpisodePanelTab] = useState<"episodes" | "langues">("episodes");
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const saveProgressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedStateRef = useRef<{ season: number; episode: number; lang: Lang } | null>(null);
+  const progressSecondsRef = useRef(0);
+  const lastProgressSaveRef = useRef(0);
 
   const { activeProfileId, addToHistory } = useProfile();
 
@@ -102,7 +125,7 @@ const { data: details, isLoading: finding, error: findError, isError: findIsErro
           };
         }
 
-        return fetchedDetails;
+        return fetchedDetails ? { ...fetchedDetails, matched } : null;
       } catch (err) {
         console.error("[AnimePlayer] erreur recherche HeiwaStream", { animeId, error: err });
         throw err;
@@ -215,37 +238,34 @@ const isFinding = finding;
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         
-        // HeiwaStream peut envoyer différents types d'événements
+        // Format postMessage repris de Cineflow/ZPLAYER
         if (data && typeof data === "object") {
-          // Progression de lecture (secondes)
-          if (data.type === "progress" || data.type === "timeupdate") {
-            const progressSeconds = data.currentTime ?? data.progress ?? data.time;
-            if (typeof progressSeconds === "number" && progressSeconds > 0) {
-              console.log("[AnimePlayer] Progression reçue:", { 
-                season: selectedSeason, 
-                episode: selectedEpisode, 
-                progressSeconds,
-                lang 
-              });
-              // On pourrait sauvegarder ici via une server function
-              // saveWatchProgress({ animeId, season: selectedSeason, episode: selectedEpisode, progressSeconds, lang });
+          if (data.heiwa === "time") {
+            const progressSeconds = Number(data.position);
+            if (Number.isFinite(progressSeconds) && progressSeconds >= 0) {
+              progressSecondsRef.current = Math.round(progressSeconds);
+              if (Date.now() - lastProgressSaveRef.current >= 15_000) {
+                lastProgressSaveRef.current = Date.now();
+                void addToHistory({
+                  animeId,
+                  title: displayTitle,
+                  coverImage,
+                  season: selectedSeason,
+                  episode: selectedEpisode,
+                  totalEpisodes,
+                  language: lang,
+                  progressSeconds: progressSecondsRef.current,
+                });
+              }
             }
           }
-          
-          // Changement d'épisode depuis l'iframe
-          if (data.type === "episodechange" && data.episode) {
+          if (data.heiwa === "episode" && data.episode) {
             const newEpisode = Number(data.episode);
             if (!isNaN(newEpisode) && newEpisode !== selectedEpisode) {
-              console.log("[AnimePlayer] Changement d'épisode depuis iframe:", newEpisode);
               setSelectedEpisode(newEpisode);
             }
-          }
-          
-          // Changement de saison depuis l'iframe
-          if (data.type === "seasonchange" && data.season) {
-            const newSeason = Number(data.season);
+            const newSeason = Number(data.season ?? data.saison);
             if (!isNaN(newSeason) && newSeason !== selectedSeason) {
-              console.log("[AnimePlayer] Changement de saison depuis iframe:", newSeason);
               setSelectedSeason(newSeason);
             }
           }
@@ -257,75 +277,31 @@ const isFinding = finding;
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [selectedSeason, selectedEpisode, lang]);
+  }, [selectedSeason, selectedEpisode, lang, animeId, displayTitle, coverImage, totalEpisodes, addToHistory]);
 
   /* Sauvegarde la progression quand l'épisode/saison/langue change (côté client) - DEBOUNCED */
   const saveProgress = useCallback(async () => {
     if (!matched) return;
     if (!activeProfileId) return;
-
-    // Éviter les sauvegardes en double pour le même état
     const currentState = { season: selectedSeason, episode: selectedEpisode, lang };
-    if (lastSavedStateRef.current && 
-        lastSavedStateRef.current.season === currentState.season &&
-        lastSavedStateRef.current.episode === currentState.episode &&
-        lastSavedStateRef.current.lang === currentState.lang) {
-      return; // Déjà sauvegardé pour cet état
-    }
+    if (
+      lastSavedStateRef.current &&
+      lastSavedStateRef.current.season === currentState.season &&
+      lastSavedStateRef.current.episode === currentState.episode &&
+      lastSavedStateRef.current.lang === currentState.lang
+    ) return;
     lastSavedStateRef.current = currentState;
-
-    try {
-      // Appel à l'API serveur pour sauvegarder la progression
-      const response = await fetch("/api/watch/progress", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          profileId: activeProfileId,
-          animeId,
-          tmdb: matched.tmdb,
-          type: matched.type,
-          season: selectedSeason,
-          episode: selectedEpisode,
-          lang,
-          title: displayTitle,
-          coverImage,
-          totalEpisodes,
-          progressSeconds: 0, // Sera mis à jour par les messages iframe
-        }),
-      });
-      
-      if (!response.ok) {
-        let errorDetail = `HTTP ${response.status}`;
-        try {
-          const errorData = await response.json();
-          errorDetail = errorData.error || errorData.details || errorDetail;
-        } catch {
-          // Ignore JSON parse error
-        }
-        console.warn("[AnimePlayer] Échec sauvegarde progression:", errorDetail);
-        // N'afficher qu'un indicateur non-bloquant, PAS bloquer le lecteur
-        setSyncError(`Sync échouée: ${errorDetail}`);
-      } else {
-        // Succès - clear sync error
-        setSyncError(null);
-
-        // Mettre à jour immédiatement l'historique dans ProfileProvider
-        addToHistory({
-          animeId,
-          title: displayTitle,
-          coverImage,
-          season: selectedSeason,
-          episode: selectedEpisode,
-          totalEpisodes,
-          language: lang,
-        });
-      }
-    } catch (err) {
-      console.error("[AnimePlayer] Erreur réseau sauvegarde progression:", err);
-      // N'afficher qu'un indicateur non-bloquant
-      setSyncError(`Erreur réseau: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const saved = await addToHistory({
+      animeId,
+      title: displayTitle,
+      coverImage,
+      season: selectedSeason,
+      episode: selectedEpisode,
+      totalEpisodes,
+      language: lang,
+      progressSeconds: progressSecondsRef.current,
+    });
+    setSyncError(saved ? null : "Sync échouée");
   }, [matched, animeId, selectedSeason, selectedEpisode, lang, activeProfileId, addToHistory, displayTitle, coverImage, totalEpisodes]);
 
   // Déclencher la sauvegarde DEBOUNCÉE quand l'utilisateur change d'épisode/saison/langue
@@ -407,6 +383,7 @@ const isFinding = finding;
           <div className="relative w-full aspect-video overflow-hidden rounded-xl bg-black">
             {embedUrl ? (
               <iframe
+                key={embedUrl}
                 ref={iframeRef}
                 title={`Lecture ${displayTitle} - Saison ${selectedSeason} Épisode ${selectedEpisode}`}
                 src={embedUrl}
@@ -494,7 +471,7 @@ const isFinding = finding;
 
             {/* Sélecteur de langue */}
             <div role="radiogroup" aria-label="Langue" className="inline-flex gap-1 rounded-full border border-line bg-surface p-1">
-              {(["VOSTFR", "VF"] as Lang[]).map((l) => (
+              {(["VOSTFR", "VF", "VO"] as Lang[]).map((l) => (
                 <button
                   key={l}
                   role="radio"
@@ -550,6 +527,42 @@ const isFinding = finding;
                 <span className="text-muted-foreground">Titre HeiwaStream</span>
                 <span className="truncate max-w-[150px]">{matched.title}</span>
               </div>
+              {matched.year && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Année</span>
+                  <span>{matched.year}</span>
+                </div>
+              )}
+              {matched.kind && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Format</span>
+                  <span>{matched.kind === "series" ? "Série" : "Film"}</span>
+                </div>
+              )}
+              {matched.quality && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Qualité</span>
+                  <span>{matched.quality}</span>
+                </div>
+              )}
+              {matched.ids?.imdb && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">IMDB ID</span>
+                  <span className="font-mono">{matched.ids.imdb}</span>
+                </div>
+              )}
+              {matched.ids?.tvdb && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">TVDB ID</span>
+                  <span className="font-mono">{matched.ids.tvdb}</span>
+                </div>
+              )}
+              {typeof matched.mobile === "boolean" && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Mobile</span>
+                  <span>{matched.mobile ? "Compatible" : "Non compatible"}</span>
+                </div>
+              )}
               {matched.languages && matched.languages.length > 0 && (
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Langues dispo</span>

@@ -29,9 +29,11 @@ export interface HeiwaFindResult {
   tmdb: number;
   title: string;
   year?: number;
-  kind?: string;
-  ids?: { tmdb?: number; imdb?: string };
-  languages?: string[];
+  kind: "movie" | "series";
+  ids: { tmdb: number; imdb?: string; tvdb?: number };
+  languages: string[];
+  quality?: string;
+  mobile?: boolean;
 }
 
 export interface HeiwaFindResponse {
@@ -59,6 +61,11 @@ export interface HeiwaMatchedAnime {
   type: "tv" | "movie";
   title: string;
   languages?: string[] | undefined;
+  year?: number | undefined;
+  kind?: "movie" | "series" | undefined;
+  ids?: { tmdb: number; imdb?: string; tvdb?: number } | undefined;
+  quality?: string | undefined;
+  mobile?: boolean | undefined;
 }
 
 export interface HeiwaMedia {
@@ -301,6 +308,11 @@ export async function findHeiwaAnimeForAniList(anime: {
             type: candidate.type,
             title: candidate.title,
             languages: candidate.languages,
+            year: candidate.year,
+            kind: candidate.kind,
+            ids: candidate.ids,
+            quality: candidate.quality,
+            mobile: candidate.mobile,
           };
         }
       }

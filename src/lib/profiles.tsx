@@ -40,9 +40,10 @@ export interface WatchListEntry {
   title: string;
   coverImage: string | null;
   status: WatchStatus;
+  isFavorite: boolean;
   episode: number;
   totalEpisodes: number;
-  language: "VOSTFR" | "VF";
+  language: "VOSTFR" | "VF" | "VO";
   updatedAt: number;
 }
 
@@ -53,7 +54,8 @@ export interface HistoryItem {
   season: number;
   episode: number;
   totalEpisodes: number;
-  language: "VOSTFR" | "VF";
+  language: "VOSTFR" | "VF" | "VO";
+  progressSeconds?: number;
   updatedAt: number;
 }
 
@@ -101,9 +103,10 @@ function normalizeWatchEntry(value: unknown): WatchListEntry {
     title: typeof p.title === "string" ? p.title : "",
     coverImage: typeof p.coverImage === "string" ? p.coverImage : null,
     status: isWatchStatus(p.status) ? p.status : "À voir",
+    isFavorite: typeof p.isFavorite === "boolean" ? p.isFavorite : false,
     episode: typeof p.episode === "number" ? p.episode : 1,
     totalEpisodes: typeof p.totalEpisodes === "number" ? p.totalEpisodes : 12,
-    language: p.language === "VOSTFR" || p.language === "VF" ? p.language : "VOSTFR",
+    language: p.language === "VOSTFR" || p.language === "VF" || p.language === "VO" ? p.language : "VOSTFR",
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : Date.now(),
   };
 }
@@ -118,7 +121,7 @@ function normalizeHistoryItem(value: unknown): HistoryItem {
     season: typeof p.season === "number" ? p.season : 1,
     episode: typeof p.episode === "number" ? p.episode : 1,
     totalEpisodes: typeof p.totalEpisodes === "number" ? p.totalEpisodes : 12,
-    language: p.language === "VOSTFR" || p.language === "VF" ? p.language : "VOSTFR",
+    language: p.language === "VOSTFR" || p.language === "VF" || p.language === "VO" ? p.language : "VOSTFR",
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : Date.now(),
   };
 }
@@ -126,6 +129,7 @@ function normalizeHistoryItem(value: unknown): HistoryItem {
 async function fetchJson<T>(input: string, init?: RequestInit): Promise<T> {
   const res = await fetch(input, {
     credentials: "include",
+    cache: "no-store",
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
   });
@@ -151,10 +155,10 @@ interface ProfileContextValue {
   updateProfile: (id: string, patch: Partial<NocturiaProfile>) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
   selectProfile: (id: string | null) => void;
-  addToWatchList: (entry: Omit<WatchListEntry, "updatedAt">) => void;
-  removeFromWatchList: (animeId: number) => void;
-  updateWatchEntry: (animeId: number, patch: Partial<WatchListEntry>) => void;
-  addToHistory: (entry: Omit<HistoryItem, "updatedAt">) => void;
+  addToWatchList: (entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean }) => Promise<boolean>;
+  removeFromWatchList: (animeId: number) => Promise<boolean>;
+  updateWatchEntry: (animeId: number, patch: Partial<WatchListEntry>) => Promise<boolean>;
+  addToHistory: (entry: Omit<HistoryItem, "updatedAt">) => Promise<boolean>;
   removeFromHistory: (animeId: number) => void;
   loadFromCloud: () => Promise<void>;
 }
@@ -416,53 +420,117 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const selectProfile = useCallback((id: string | null) => { setActiveProfileId(id); }, []);
 
-  const addToWatchList = useCallback((entry: Omit<WatchListEntry, "updatedAt">) => {
-    if (!activeProfileId) return;
-    setWatchList((prev) => {
-      const existing = prev.findIndex((i) => i.animeId === entry.animeId);
-      const updated: WatchListEntry = { ...entry, updatedAt: Date.now() };
-      const next = existing >= 0 ? prev.map((i, idx) => (idx === existing ? updated : i)) : [updated, ...prev];
-      fetchJson<{ ok: boolean }>("/api/watch/list", {
+  const addToWatchList = useCallback(async (
+    entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean },
+  ): Promise<boolean> => {
+    if (!activeProfileId) return false;
+    try {
+      const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/list", {
         method: "POST",
-        body: JSON.stringify({ profileId: activeProfileId, animeId: entry.animeId, title: entry.title, coverImage: entry.coverImage, status: entry.status, episode: entry.episode, totalEpisodes: entry.totalEpisodes, language: entry.language }),
-      }).catch((err) => console.error("[WatchList] Erreur sauvegarde serveur:", err));
-      return next;
-    });
+        body: JSON.stringify({
+          profileId: activeProfileId,
+          animeId: entry.animeId,
+          title: entry.title,
+          coverImage: entry.coverImage,
+          status: entry.status,
+          isFavorite: entry.isFavorite ?? false,
+          episode: entry.episode,
+          totalEpisodes: entry.totalEpisodes,
+          language: entry.language,
+        }),
+      });
+      if (!data.ok || !data.entry) return false;
+      const saved = normalizeWatchEntry(data.entry);
+      setWatchList((prev) => [
+        saved,
+        ...prev.filter((item) => Number(item.animeId) !== Number(saved.animeId)),
+      ]);
+      return true;
+    } catch (error) {
+      console.error("[WatchList] Erreur sauvegarde serveur:", error);
+      return false;
+    }
   }, [activeProfileId]);
 
-  const removeFromWatchList = useCallback((animeId: number) => {
-    if (!activeProfileId) return;
-    setWatchList((prev) => {
-      const next = prev.filter((i) => i.animeId !== animeId);
-      fetchJson<{ ok: boolean }>("/api/watch/list", {
+  const removeFromWatchList = useCallback(async (animeId: number): Promise<boolean> => {
+    if (!activeProfileId) return false;
+    try {
+      const data = await fetchJson<{ ok: boolean }>("/api/watch/list", {
         method: "DELETE",
         body: JSON.stringify({ profileId: activeProfileId, animeId }),
-      }).catch((err) => console.error("[WatchList] Erreur suppression serveur:", err));
-      return next;
-    });
+      });
+      if (!data.ok) return false;
+      setWatchList((prev) => prev.filter((item) => Number(item.animeId) !== Number(animeId)));
+      return true;
+    } catch (error) {
+      console.error("[WatchList] Erreur suppression serveur:", error);
+      return false;
+    }
   }, [activeProfileId]);
 
-  const updateWatchEntry = useCallback((animeId: number, patch: Partial<WatchListEntry>) => {
-    if (!activeProfileId) return;
-    setWatchList((prev) => prev.map((i) => i.animeId === animeId ? { ...i, ...patch, updatedAt: Date.now() } : i));
-    fetchJson<{ ok: boolean }>("/api/watch/list", {
-      method: "POST",
-      body: JSON.stringify({ profileId: activeProfileId, animeId, ...patch }),
-    }).catch((err) => console.error("[WatchList] Erreur mise à jour serveur:", err));
-  }, [activeProfileId]);
+  const updateWatchEntry = useCallback(async (
+    animeId: number,
+    patch: Partial<WatchListEntry>,
+  ): Promise<boolean> => {
+    if (!activeProfileId) return false;
+    const current = watchList.find((item) => Number(item.animeId) === Number(animeId));
+    if (!current) return false;
+    try {
+      const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/list", {
+        method: "PATCH",
+        body: JSON.stringify({
+          profileId: activeProfileId,
+          animeId,
+          title: patch.title ?? current.title,
+          coverImage: patch.coverImage ?? current.coverImage,
+          status: patch.status ?? current.status,
+          isFavorite: patch.isFavorite ?? current.isFavorite,
+          episode: patch.episode ?? current.episode,
+          totalEpisodes: patch.totalEpisodes ?? current.totalEpisodes,
+          language: patch.language ?? current.language,
+        }),
+      });
+      if (!data.ok || !data.entry) return false;
+      const saved = normalizeWatchEntry(data.entry);
+      setWatchList((prev) => [
+        saved,
+        ...prev.filter((item) => Number(item.animeId) !== Number(saved.animeId)),
+      ]);
+      return true;
+    } catch (error) {
+      console.error("[WatchList] Erreur mise à jour serveur:", error);
+      return false;
+    }
+  }, [activeProfileId, watchList]);
 
-  const addToHistory = useCallback((entry: Omit<HistoryItem, "updatedAt">) => {
-    if (!activeProfileId) return;
-    setWatchHistory((prev) => {
-      const existing = prev.findIndex((i) => i.animeId === entry.animeId && i.season === entry.season && i.episode === entry.episode);
-      const updated: HistoryItem = { ...entry, updatedAt: Date.now() };
-      const next = existing >= 0 ? prev.map((i, idx) => (idx === existing ? updated : i)) : [updated, ...prev];
-      fetchJson<{ ok: boolean }>("/api/watch/progress", {
+  const addToHistory = useCallback(async (entry: Omit<HistoryItem, "updatedAt">): Promise<boolean> => {
+    if (!activeProfileId) return false;
+    try {
+      const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/progress", {
         method: "POST",
-        body: JSON.stringify({ profileId: activeProfileId, animeId: entry.animeId, title: entry.title, coverImage: entry.coverImage, season: entry.season, episode: entry.episode, totalEpisodes: entry.totalEpisodes, language: entry.language, progressSeconds: 0 }),
-      }).catch((err) => console.error("[History] Erreur sauvegarde serveur:", err));
-      return next;
-    });
+        body: JSON.stringify({
+          profileId: activeProfileId,
+          animeId: entry.animeId,
+          title: entry.title,
+          coverImage: entry.coverImage,
+          season: entry.season,
+          episode: entry.episode,
+          totalEpisodes: entry.totalEpisodes,
+          language: entry.language,
+          progressSeconds: entry.progressSeconds,
+        }),
+      });
+      if (!data.ok || !data.entry) return false;
+      const savedEntry = normalizeHistoryItem(data.entry);
+      setWatchHistory((prev) => [
+        savedEntry,
+        ...prev.filter((item) => Number(item.animeId) !== Number(savedEntry.animeId)),
+      ]);
+      return true;
+    } catch (error) {
+      console.error("[History] Erreur sauvegarde serveur:", error);
+      return false;
+    }
   }, [activeProfileId]);
 
   const removeFromHistory = useCallback((animeId: number) => {

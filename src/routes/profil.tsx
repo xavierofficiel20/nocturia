@@ -295,6 +295,8 @@ function ProfilPage() {
                         <div key={item.animeId} className="relative group">
                           <AnimeCard
                             media={mediaFromEntry(item)}
+                            resumeSeason={item.season}
+                            resumeEpisode={item.episode}
                             progress={{
                               label: `Ép. ${item.episode}`,
                               sub: `Épisode ${item.episode} / ${total}`,

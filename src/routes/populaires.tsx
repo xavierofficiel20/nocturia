@@ -25,6 +25,7 @@ function Podium({ media, rank }: { media: Media; rank: number }) {
     <Link
       to="/anime/$id"
       params={{ id: String(media.id) }}
+      search={{ season: undefined, episode: undefined }}
       className={cn("group relative isolate flex min-h-80 flex-col justify-end overflow-hidden rounded-2xl ring-1 ring-line transition hover:ring-ring hover:glow-primary", rank === 1 && "md:row-span-2 md:min-h-[34rem]")}
     >
       <img src={media.bannerImage ?? media.coverImage.extraLarge ?? ""} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover transition duration-700 group-hover:scale-105" />

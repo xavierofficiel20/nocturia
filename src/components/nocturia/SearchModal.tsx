@@ -60,6 +60,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                 key={m.id}
                 to="/anime/$id"
                 params={{ id: String(m.id) }}
+                search={{ season: undefined, episode: undefined }}
                 onClick={onClose}
                 className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 rounded-xl p-2.5 transition hover:bg-accent focus-visible:bg-accent focus-visible:outline-hidden"
               >

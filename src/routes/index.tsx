@@ -85,6 +85,8 @@ function Index() {
                   <div key={item.animeId} className="relative group">
                     <AnimeCard
                       media={historyMedia}
+                      resumeSeason={item.season}
+                      resumeEpisode={item.episode}
                       progress={{
                         label: `S${item.season} · Ép. ${item.episode}`,
                         sub: `Épisode ${item.episode} / ${total}`,

@@ -8,15 +8,22 @@ interface Props {
   className?: string;
   rank?: number;
   progress?: { label: string; sub: string; pct: number };
+  resumeSeason?: number;
+  resumeEpisode?: number;
 }
 
-export function AnimeCard({ media, className, rank, progress }: Props) {
+export function AnimeCard({ media, className, rank, progress, resumeSeason, resumeEpisode }: Props) {
   const score = scoreOf(media);
   const title = titleOf(media);
   return (
     <Link
       to="/anime/$id"
       params={{ id: String(media.id) }}
+      search={
+        resumeSeason && resumeEpisode
+          ? { season: resumeSeason, episode: resumeEpisode }
+          : { season: undefined, episode: undefined }
+      }
       className={cn("group block min-w-0 outline-hidden", className)}
     >
       <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:-translate-y-1 group-hover:ring-ring group-hover:glow-primary group-focus-visible:ring-2 group-focus-visible:ring-ring">
