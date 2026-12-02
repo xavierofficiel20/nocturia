@@ -18,10 +18,6 @@ export const Route = createFileRoute("/anime/$id")({
     if (!Number.isInteger(id) || id <= 0) throw notFound();
     return { id };
   },
-  validateSearch: (search: Record<string, unknown>) => ({
-    season: ["string", "number"].includes(typeof search["season"]) ? Number(search["season"]) : undefined,
-    episode: ["string", "number"].includes(typeof search["episode"]) ? Number(search["episode"]) : undefined,
-  }),
   head: () => ({
     meta: [
       { title: "Fiche animé — Nocturia" },
@@ -56,15 +52,15 @@ function AnimePage() {
   return <AnimeView key={data.id} media={data} />;
 }
 function AnimeView({ media }: { media: MediaDetail }) {
-  const search = Route.useSearch();
   const { preferences } = useThemePreferences();
   const { activeProfileId, watchList, addToWatchList, removeFromWatchList, updateWatchEntry } = useProfile();
   const [tab, setTab] = useState<Tab>("Épisodes");
-  const [episode, setEpisode] = useState(1);
   const [lang, setLang] = useState<"VOSTFR" | "VF">(preferences.defaultLanguage);
   const [muted, setMuted] = useState(preferences.mutedByDefault);
   const [showTrailer, setShowTrailer] = useState(false);
   const trailerFrame = useRef<HTMLIFrameElement>(null);
+  const playerSectionRef = useRef<HTMLDivElement>(null);
+  const scrollToPlayerRef = useRef(false);
   const provider = trailerProvider(media.trailer?.site);
   const trailerUrl = trailerEmbedUrl(media.trailer, preferences.mutedByDefault);
   const fallbackImage = media.bannerImage ?? media.coverImage.extraLarge ?? media.coverImage.large;
@@ -96,11 +92,22 @@ function AnimeView({ media }: { media: MediaDetail }) {
     setMuted(next);
     setTrailerMuted(trailerFrame.current, provider, next);
   };
-  const episodes = Array.from({ length: total }, (_, i) => {
-    const se = media.streamingEpisodes[i];
-    const name = se?.title?.replace(/^Episode \d+\s*-\s*/i, "") || `Épisode ${i + 1}`;
-    return { n: i + 1, name };
-  });
+  const handleWatchClick = () => {
+    if (tab === "Épisodes" && playerSectionRef.current) {
+      playerSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    scrollToPlayerRef.current = true;
+    setTab("Épisodes");
+  };
+  useEffect(() => {
+    if (tab !== "Épisodes" || !scrollToPlayerRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      playerSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollToPlayerRef.current = false;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab]);
   const studio = media.studios?.nodes[0]?.name;
   const badges = [
     media.popularity ? `${Math.round(media.popularity / 1000)} k membres` : null,
@@ -186,9 +193,9 @@ function AnimeView({ media }: { media: MediaDetail }) {
             <p className="mt-2 text-sm text-muted-foreground">{[media.title.native, media.title.romaji].filter(Boolean).join(" · ")}</p>
             <p className="mt-4 line-clamp-4 max-w-3xl text-sm leading-relaxed text-muted-foreground sm:text-base">{cleanDescription(media.description)}</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <a href="#lecteur" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
+              <button type="button" onClick={handleWatchClick} className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
                 <Play className="h-4 w-4 fill-current" /> Regarder
-              </a>
+              </button>
               <button onClick={() => void handleListToggle()} className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring">
                 {inList ? <Check className="h-4 w-4 text-primary" /> : <Plus className="h-4 w-4" />} {inList ? "Dans ma liste" : "Ajouter à ma liste"}
               </button>
@@ -218,7 +225,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
           ))}
         </div>
         {tab === "Épisodes" ? (
-          <div id="lecteur" className="scroll-mt-24 pt-8">
+          <div id="lecteur" ref={playerSectionRef} className="scroll-mt-24 pt-8">
             <AnimePlayer
               animeId={media.id}
               title={media.title}
@@ -234,9 +241,6 @@ function AnimeView({ media }: { media: MediaDetail }) {
               targetSeason={media.seriesRoot.targetSeason}
               coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
               totalEpisodes={total}
-              defaultLanguage={lang}
-              initialSeason={search.season}
-              initialEpisode={search.episode}
             />
           </div>
         ) : null}
