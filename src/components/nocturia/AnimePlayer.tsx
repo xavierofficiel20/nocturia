@@ -356,7 +356,7 @@ function AnimePlayer({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-10">
-      <div className="relative w-full aspect-video overflow-hidden rounded-xl bg-black">
+      <div className="relative w-full aspect-video overflow-hidden rounded-xl">
         <iframe
           ref={iframeRef}
           key={embedUrl}
@@ -365,7 +365,8 @@ function AnimePlayer({
           allow="autoplay; fullscreen; picture-in-picture"
           allowFullScreen
           onLoad={resumeSavedProgress}
-          className="absolute inset-0 block w-full h-full border-0"
+          style={{ width: "calc(100% + 2px)", height: "100%", border: 0 }}
+          className="absolute inset-0 -left-[1px] block h-full border-0"
         />
       </div>
       {matched.type === "tv" ? (
