@@ -2,16 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findHeiwaAnimeFromAniList, getHeiwaAnimeDetails, getHeiwaAvailableSeasons } = vi.hoisted(() => ({
+const { findHeiwaAnimeFromAniList, getHeiwaCompleteSeriesData } = vi.hoisted(() => ({
   findHeiwaAnimeFromAniList: vi.fn(),
-  getHeiwaAnimeDetails: vi.fn(),
-  getHeiwaAvailableSeasons: vi.fn(),
+  getHeiwaCompleteSeriesData: vi.fn(),
 }));
 
 vi.mock("@/lib/heiwa.server.fn", () => ({
   findHeiwaAnimeFromAniList,
-  getHeiwaAnimeDetails,
-  getHeiwaAvailableSeasons,
+  getHeiwaCompleteSeriesData,
 }));
 
 vi.mock("@/lib/profiles", () => ({
@@ -33,15 +31,21 @@ describe("AnimePlayer mapped fallback", () => {
       initialSeason: 3,
       seasons: [{ season: 3, episodeCount: 1 }],
     });
-    getHeiwaAnimeDetails.mockImplementation(() => new Promise(() => {}));
-    getHeiwaAvailableSeasons.mockResolvedValue({
+    getHeiwaCompleteSeriesData.mockResolvedValue({
+      tmdbId: 220542,
+      mediaType: "tv",
       verified: true,
-      seasons: [{ season: 3, episodeCount: 1, languages: ["VOSTFR"] }],
+      seasons: [{
+        seasonNumber: 3,
+        episodeCount: 1,
+        episodes: [{ number: 1, available: true, languages: ["VOSTFR"] }],
+      }],
       languages: ["VOSTFR"],
     });
   });
 
-  it("opens the Fribb embed while Heiwa season details are still pending", async () => {
+  it("opens the Fribb embed while complete Heiwa data is still pending", async () => {
+    getHeiwaCompleteSeriesData.mockImplementation(() => new Promise(() => {}));
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -79,7 +83,7 @@ describe("AnimePlayer mapped fallback", () => {
       expect(screen.getByTitle(/The Apothecary Diaries Season 3 - S03E01/))
         .toHaveAttribute("src", expect.stringContaining("/embed/tv/220542/3/1?"));
     });
-    expect(getHeiwaAnimeDetails).toHaveBeenCalledWith({
+    expect(getHeiwaCompleteSeriesData).toHaveBeenCalledWith({
       data: { type: "tv", tmdb: 220542 },
     });
   });
@@ -100,11 +104,28 @@ describe("AnimePlayer mapped fallback", () => {
         { season: 3, episodeCount: 1 },
       ],
     });
-    getHeiwaAvailableSeasons.mockResolvedValue({
+    getHeiwaCompleteSeriesData.mockResolvedValue({
+      tmdbId: 220542,
+      mediaType: "tv",
       verified: true,
       seasons: [
-        { season: 1, episodeCount: 10, languages: ["VOSTFR"] },
-        { season: 2, episodeCount: 24, languages: ["VF", "VOSTFR"] },
+        {
+          seasonNumber: 1,
+          episodeCount: 2,
+          episodes: [
+            { number: 1, available: true, languages: ["VOSTFR"] },
+            { number: 3, available: true, languages: ["VF", "VOSTFR"] },
+          ],
+        },
+        {
+          seasonNumber: 2,
+          episodeCount: 24,
+          episodes: Array.from({ length: 24 }, (_, index) => ({
+            number: index + 1,
+            available: true,
+            languages: ["VF", "VOSTFR"],
+          })),
+        },
       ],
       languages: ["VOSTFR", "VF"],
     });
@@ -153,7 +174,7 @@ describe("AnimePlayer mapped fallback", () => {
     });
     const seasonSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Saison"]')!;
     expect(Array.from(seasonSelect.options).map((option) => option.textContent)).toEqual([
-      "Saison 1 (10 ép.)",
+      "Saison 1 (2 ép.)",
       "Saison 2 (24 ép.)",
     ]);
     expect(seasonSelect.value).toBe("2");
@@ -164,5 +185,6 @@ describe("AnimePlayer mapped fallback", () => {
       expect(screen.getByTitle(/The Apothecary Diaries Season 2 - S01E01/)).toBeInTheDocument();
     });
     expect(episodeSelect).toHaveValue("1");
+    expect(Array.from(episodeSelect.options).map((option) => option.value)).toEqual(["1", "3"]);
   });
 });

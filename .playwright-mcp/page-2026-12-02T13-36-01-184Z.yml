@@ -1,0 +1,394 @@
+- generic [ref=f8e2]:
+  - generic [ref=f8e3]:
+    - banner [ref=f8e5]:
+      - generic [ref=f8e7]:
+        - link "Accueil HeiwaStream" [ref=f8e8] [cursor=pointer]:
+          - /url: /
+          - generic [ref=f8e9]: Heiwa Stream
+        - navigation "Navigation des développeurs" [ref=f8e16]:
+          - link "L'API" [ref=f8e17] [cursor=pointer]:
+            - /url: /api
+          - link "Documentation" [ref=f8e18] [cursor=pointer]:
+            - /url: /docs
+          - link "Dashboard" [ref=f8e19] [cursor=pointer]:
+            - /url: /api/dashboard
+    - main [ref=f8e25]:
+      - generic [ref=f8e27]:
+        - complementary [ref=f8e28]:
+          - generic [ref=f8e29]:
+            - button "Documentation API" [ref=f8e31]:
+              - generic [ref=f8e85]:
+                - generic [ref=f8e86]: Documentation
+                - generic [ref=f8e87]: API
+            - button "Chercher… Ctrl K" [ref=f8e91]:
+              - generic [ref=f8e95]: Chercher…
+              - generic [ref=f8e96]: Ctrl K
+          - generic [ref=f8e98]:
+            - link "Vue d'ensemble" [ref=f8e101] [cursor=pointer]:
+              - /url: /docs
+            - generic [ref=f8e172]:
+              - paragraph [ref=f8e173]: Démarrer
+              - generic [ref=f8e174]:
+                - link "L'API en 3 étapes" [ref=f8e175] [cursor=pointer]:
+                  - /url: /docs/api
+                - link "Comment ça marche" [ref=f8e229] [cursor=pointer]:
+                  - /url: /docs/api-bases
+            - generic [ref=f8e280]:
+              - paragraph [ref=f8e281]: Ton projet
+              - generic [ref=f8e282]:
+                - button "Ton site" [ref=f8e284]
+                - button "Ton bot Discord" [ref=f8e366]
+                - generic [ref=f8e445]:
+                  - button "Sans code" [expanded] [ref=f8e446]
+                  - list [ref=f8e501]:
+                    - listitem [ref=f8e502]:
+                      - link "Prépare tes requêtes" [ref=f8e503] [cursor=pointer]:
+                        - /url: /docs/api-sans-code
+                    - listitem [ref=f8e505]:
+                      - 'link "BotGhost : la commande /recherche" [ref=f8e506] [cursor=pointer]':
+                        - /url: /docs/api-bot-sans-code
+                    - listitem [ref=f8e508]:
+                      - 'link "BotGhost : lancer la lecture" [ref=f8e509] [cursor=pointer]':
+                        - /url: /docs/api-botghost-lecture
+            - generic [ref=f8e511]:
+              - paragraph [ref=f8e512]: Pour tous
+              - generic [ref=f8e513]:
+                - link "Les webhooks" [ref=f8e514] [cursor=pointer]:
+                  - /url: /docs/api-webhooks
+                - link "Les signalements" [ref=f8e577] [cursor=pointer]:
+                  - /url: /docs/api-signalements
+                - link "Les demandes" [ref=f8e628] [cursor=pointer]:
+                  - /url: /docs/api-demandes
+                - link "Les avis" [ref=f8e681] [cursor=pointer]:
+                  - /url: /docs/api-avis
+            - generic [ref=f8e742]:
+              - paragraph [ref=f8e743]: Référence
+              - generic [ref=f8e744]:
+                - button "Les routes" [ref=f8e746]
+                - link "Règles, limites et erreurs" [ref=f8e799] [cursor=pointer]:
+                  - /url: /docs/api-regles
+                - link "Questions fréquentes" [ref=f8e860] [cursor=pointer]:
+                  - /url: /docs/api-faq
+        - generic [ref=f8e933]:
+          - main [ref=f8e934]:
+            - article [ref=f8e935]:
+              - generic [ref=f8e988]:
+                - paragraph [ref=f8e989]:
+                  - generic [ref=f8e990]: API
+                  - generic [ref=f8e993]: Sans code
+                - heading "Prépare tes requêtes" [level=1] [ref=f8e994]
+              - paragraph [ref=f8e995]:
+                - text: "BotGhost, ou tout outil qui sait faire une requête HTTP : c'est la même API, tu remplis des cases au lieu d'écrire du code. Il te faut"
+                - link "ta clé" [ref=f8e996] [cursor=pointer]:
+                  - /url: /api?p=cle
+                - text: ", et rien d'autre."
+              - generic [ref=f8e998]:
+                - heading [level=2] [ref=f8e999]:
+                  - generic [ref=f8e1000]:
+                    - text: Les cases à remplir
+                    - link "Copier le lien vers « Les cases à remplir »" [ref=f8e1001] [cursor=pointer]:
+                      - /url: "#les-cases-a-remplir"
+                - paragraph [ref=f8e1005]: Les quatre mêmes, quelle que soit la requête.
+                - table [ref=f8e1007]:
+                  - rowgroup [ref=f8e1008]:
+                    - row [ref=f8e1009]:
+                      - columnheader "Case" [ref=f8e1010]
+                      - columnheader "Ce que tu mets" [ref=f8e1011]
+                  - rowgroup [ref=f8e1012]:
+                    - row [ref=f8e1013]:
+                      - cell [ref=f8e1014]:
+                        - strong [ref=f8e1015]: Méthode
+                      - cell [ref=f8e1016]:
+                        - code [ref=f8e1017]: GET
+                    - row [ref=f8e1018]:
+                      - cell [ref=f8e1019]:
+                        - strong [ref=f8e1020]: Adresse (URL)
+                      - cell [ref=f8e1021]:
+                        - code [ref=f8e1022]: https://heiwastream.fr/api/v1/
+                        - text: suivi de la route
+                    - row [ref=f8e1023]:
+                      - cell [ref=f8e1024]:
+                        - strong [ref=f8e1025]:
+                          - text: En-tête
+                          - code [ref=f8e1026]: Authorization
+                      - cell [ref=f8e1027]:
+                        - code [ref=f8e1028]: Bearer hs_ta_cle
+                    - row [ref=f8e1029]:
+                      - cell [ref=f8e1030]:
+                        - strong [ref=f8e1031]:
+                          - text: En-tête
+                          - code [ref=f8e1032]: User-Agent
+                      - cell [ref=f8e1033]:
+                        - code [ref=f8e1034]: MonProjet/1.0
+                - complementary [ref=f8e1035]:
+                  - generic [ref=f8e1038]:
+                    - paragraph [ref=f8e1039]: Attention
+                    - generic [ref=f8e1040]:
+                      - text: "Ta clé est secrète : ne montre jamais la case"
+                      - code [ref=f8e1041]: Authorization
+                      - text: ", ni en capture ni en partage. Si elle a fui, refais-la sur"
+                      - link "Clé API" [ref=f8e1042] [cursor=pointer]:
+                        - /url: /api?p=cle
+                      - text: .
+                - heading [level=2] [ref=f8e1043]:
+                  - generic [ref=f8e1044]:
+                    - text: Les requêtes utiles
+                    - link "Copier le lien vers « Les requêtes utiles »" [ref=f8e1045] [cursor=pointer]:
+                      - /url: "#les-requetes-utiles"
+                - paragraph [ref=f8e1049]: Remplace ce qui est entre accolades par ta variable.
+                - table [ref=f8e1051]:
+                  - rowgroup [ref=f8e1052]:
+                    - row [ref=f8e1053]:
+                      - columnheader "Tu veux" [ref=f8e1054]
+                      - columnheader "La route" [ref=f8e1055]
+                      - columnheader "Ce qu'il faut lire" [ref=f8e1056]
+                  - rowgroup [ref=f8e1057]:
+                    - row [ref=f8e1058]:
+                      - cell [ref=f8e1059]:
+                        - strong [ref=f8e1060]: Chercher un titre
+                      - cell [ref=f8e1061]:
+                        - code [ref=f8e1062]: "find/{titre}"
+                      - cell [ref=f8e1063]:
+                        - code [ref=f8e1064]: results
+                        - text: ", la liste :"
+                        - code [ref=f8e1065]: type
+                        - text: ","
+                        - code [ref=f8e1066]: tmdb
+                        - text: ","
+                        - code [ref=f8e1067]: title
+                        - text: ","
+                        - code [ref=f8e1068]: year
+                    - row [ref=f8e1069]:
+                      - cell [ref=f8e1070]:
+                        - strong [ref=f8e1071]: La fiche
+                      - cell [ref=f8e1072]:
+                        - code [ref=f8e1073]: "title/{type}/{tmdb}"
+                      - cell [ref=f8e1074]:
+                        - code [ref=f8e1075]: title
+                        - text: ","
+                        - code [ref=f8e1076]: overview
+                        - text: ","
+                        - code [ref=f8e1077]: poster
+                        - text: ","
+                        - code [ref=f8e1078]: backdrop
+                    - row [ref=f8e1079]:
+                      - cell [ref=f8e1080]:
+                        - strong [ref=f8e1081]: Lancer un film
+                      - cell [ref=f8e1082]:
+                        - code [ref=f8e1083]: "available/movie/{tmdb}"
+                      - cell [ref=f8e1084]:
+                        - code [ref=f8e1085]: available
+                        - text: ", puis"
+                        - code [ref=f8e1086]: embed
+                        - text: ", l'adresse du lecteur"
+                    - row [ref=f8e1087]:
+                      - cell [ref=f8e1088]:
+                        - strong [ref=f8e1089]: Lancer un épisode
+                      - cell [ref=f8e1090]:
+                        - code [ref=f8e1091]: "available/tv/{tmdb}/{saison}/{episode}"
+                      - cell [ref=f8e1092]:
+                        - code [ref=f8e1093]: available
+                        - text: ", puis"
+                        - code [ref=f8e1094]: embed
+                    - row [ref=f8e1095]:
+                      - cell [ref=f8e1096]:
+                        - strong [ref=f8e1097]: Les nouveautés
+                      - cell [ref=f8e1098]:
+                        - code [ref=f8e1099]: news
+                      - cell [ref=f8e1100]:
+                        - code [ref=f8e1101]: results
+                        - text: ":"
+                        - code [ref=f8e1102]: title
+                        - text: ","
+                        - code [ref=f8e1103]: season
+                        - text: ","
+                        - code [ref=f8e1104]: episode
+                        - text: ","
+                        - code [ref=f8e1105]: at
+                - complementary [ref=f8e1106]:
+                  - generic [ref=f8e1109]:
+                    - paragraph [ref=f8e1110]: À savoir
+                    - generic [ref=f8e1111]:
+                      - code [ref=f8e1112]: embed
+                      - text: "est l'adresse qui ouvre le lecteur : mets-la telle quelle dans un bouton de lien. Pour la langue, ajoute"
+                      - code [ref=f8e1113]: "?lang=vostfr"
+                      - text: à la fin.
+                - heading [level=2] [ref=f8e1114]:
+                  - generic [ref=f8e1115]:
+                    - text: Lire la réponse
+                    - link "Copier le lien vers « Lire la réponse »" [ref=f8e1116] [cursor=pointer]:
+                      - /url: "#lire-la-reponse"
+                - paragraph [ref=f8e1120]:
+                  - text: La réponse est en JSON. Un nom mène à une valeur, un numéro à une place dans une liste, en partant de
+                  - code [ref=f8e1121]: "0"
+                  - text: .
+                - table [ref=f8e1123]:
+                  - rowgroup [ref=f8e1124]:
+                    - row [ref=f8e1125]:
+                      - columnheader "Tu veux" [ref=f8e1126]
+                      - columnheader "Le chemin" [ref=f8e1127]
+                  - rowgroup [ref=f8e1128]:
+                    - row [ref=f8e1129]:
+                      - cell [ref=f8e1130]:
+                        - strong [ref=f8e1131]:
+                          - text: Le titre du premier résultat de
+                          - code [ref=f8e1132]: find
+                      - cell [ref=f8e1133]:
+                        - code [ref=f8e1134]: results.0.title
+                    - row [ref=f8e1135]:
+                      - cell [ref=f8e1136]:
+                        - strong [ref=f8e1137]:
+                          - text: Le
+                          - code [ref=f8e1138]: tmdb
+                          - text: du deuxième
+                      - cell [ref=f8e1139]:
+                        - code [ref=f8e1140]: results.1.tmdb
+                    - row [ref=f8e1141]:
+                      - cell [ref=f8e1142]:
+                        - strong [ref=f8e1143]: L'affiche d'une fiche
+                      - cell [ref=f8e1144]:
+                        - code [ref=f8e1145]: poster
+                    - row [ref=f8e1146]:
+                      - cell [ref=f8e1147]:
+                        - strong [ref=f8e1148]: L'adresse du lecteur
+                      - cell [ref=f8e1149]:
+                        - code [ref=f8e1150]: embed
+                - complementary [ref=f8e1151]:
+                  - generic [ref=f8e1154]:
+                    - paragraph [ref=f8e1155]: À savoir
+                    - generic [ref=f8e1156]:
+                      - text: Selon l'outil, une liste s'écrit
+                      - code [ref=f8e1157]: results.0.title
+                      - text: ou
+                      - code [ref=f8e1158]: results[0].title
+                      - text: .
+                - heading [level=2] [ref=f8e1159]:
+                  - generic [ref=f8e1160]:
+                    - text: Les images en lien complet
+                    - link "Copier le lien vers « Les images en lien complet »" [ref=f8e1161] [cursor=pointer]:
+                      - /url: "#les-images-en-lien-complet"
+                - paragraph [ref=f8e1165]:
+                  - code [ref=f8e1166]: poster
+                  - text: ","
+                  - code [ref=f8e1167]: backdrop
+                  - text: et
+                  - code [ref=f8e1168]: logo
+                  - text: sont des chemins d'image TMDB, comme
+                  - code [ref=f8e1169]: /pEoqbqtLc4CcwDUDqxmEDSWpWTZ.jpg
+                  - text: ". Seuls, ils ne s'affichent pas : colle l'adresse du serveur d'images"
+                  - strong [ref=f8e1170]: devant
+                  - text: ", sans espace."
+                - table [ref=f8e1172]:
+                  - rowgroup [ref=f8e1173]:
+                    - row [ref=f8e1174]:
+                      - columnheader "Image" [ref=f8e1175]
+                      - columnheader "L'adresse complète" [ref=f8e1176]
+                  - rowgroup [ref=f8e1177]:
+                    - row [ref=f8e1178]:
+                      - cell [ref=f8e1179]:
+                        - strong [ref=f8e1180]: L'affiche
+                      - cell [ref=f8e1181]:
+                        - code [ref=f8e1182]: https://image.tmdb.org/t/p/w500
+                        - text: puis
+                        - code [ref=f8e1183]: poster
+                    - row [ref=f8e1184]:
+                      - cell [ref=f8e1185]:
+                        - strong [ref=f8e1186]: Le fond
+                      - cell [ref=f8e1187]:
+                        - code [ref=f8e1188]: https://image.tmdb.org/t/p/w1280
+                        - text: puis
+                        - code [ref=f8e1189]: backdrop
+                    - row [ref=f8e1190]:
+                      - cell [ref=f8e1191]:
+                        - strong [ref=f8e1192]: Le logo
+                      - cell [ref=f8e1193]:
+                        - code [ref=f8e1194]: https://image.tmdb.org/t/p/w500
+                        - text: puis
+                        - code [ref=f8e1195]: logo
+                - complementary [ref=f8e1196]:
+                  - generic [ref=f8e1199]:
+                    - paragraph [ref=f8e1200]: À savoir
+                    - generic [ref=f8e1201]:
+                      - text: "Les autres tailles, et les cas où le lien est déjà complet :"
+                      - link "Les images" [ref=f8e1202] [cursor=pointer]:
+                        - /url: /docs/api-bases#les-images
+                      - text: .
+                - heading [level=2] [ref=f8e1203]:
+                  - generic [ref=f8e1204]:
+                    - text: Ça ne marche pas ?
+                    - link "Copier le lien vers « Ça ne marche pas ? »" [ref=f8e1205] [cursor=pointer]:
+                      - /url: "#ca-ne-marche-pas"
+                - paragraph [ref=f8e1209]: Regarde d'abord le code de réponse.
+                - table [ref=f8e1211]:
+                  - rowgroup [ref=f8e1212]:
+                    - row [ref=f8e1213]:
+                      - columnheader "Tu reçois" [ref=f8e1214]
+                      - columnheader "C'est" [ref=f8e1215]
+                  - rowgroup [ref=f8e1216]:
+                    - row [ref=f8e1217]:
+                      - cell [ref=f8e1218]:
+                        - strong [ref=f8e1219]: "401"
+                      - cell [ref=f8e1220]:
+                        - text: "La clé :"
+                        - code [ref=f8e1221]: Bearer
+                        - text: ", une espace, puis"
+                        - code [ref=f8e1222]: hs_…
+                    - row [ref=f8e1223]:
+                      - cell [ref=f8e1224]:
+                        - strong [ref=f8e1225]: 403 avec une page web
+                      - cell [ref=f8e1226]:
+                        - text: Il manque l'en-tête
+                        - code [ref=f8e1227]: User-Agent
+                    - row [ref=f8e1228]:
+                      - cell [ref=f8e1229]:
+                        - strong [ref=f8e1230]: "429"
+                      - 'cell "Trop de requêtes : attends (60 recherches par minute)" [ref=f8e1231]'
+                    - row [ref=f8e1232]:
+                      - cell [ref=f8e1233]:
+                        - strong [ref=f8e1234]: Une liste vide
+                      - 'cell "Rien trouvé : essaie un autre titre" [ref=f8e1235]'
+                - complementary [ref=f8e1236]:
+                  - generic [ref=f8e1239]:
+                    - paragraph [ref=f8e1240]: À savoir
+                    - generic [ref=f8e1241]:
+                      - text: "Avec BotGhost, tout est détaillé case par case :"
+                      - 'link "BotGhost : la commande /recherche" [ref=f8e1242] [cursor=pointer]':
+                        - /url: /docs/api-bot-sans-code
+                      - text: .
+              - navigation "Pagination" [ref=f8e1243]:
+                - 'link "Suivant BotGhost : la commande /recherche" [ref=f8e1245] [cursor=pointer]':
+                  - /url: /docs/api-bot-sans-code
+                  - generic [ref=f8e1246]: Suivant
+                  - generic [ref=f8e1249]: "BotGhost : la commande /recherche"
+              - generic [ref=f8e1250]:
+                - link "Pas ta réponse ? Demande au chatbot du serveur d'aide" [ref=f8e1251] [cursor=pointer]:
+                  - /url: https://discord.gg/heiwastream
+                - generic [ref=f8e1255]: Mis à jour le 29 novembre 2026
+          - navigation "Sur cette page" [ref=f8e1256]:
+            - paragraph [ref=f8e1257]: Sur cette page
+            - list [ref=f8e1259]:
+              - listitem [ref=f8e1260]:
+                - link "Les cases à remplir" [ref=f8e1261] [cursor=pointer]:
+                  - /url: "#les-cases-a-remplir"
+              - listitem [ref=f8e1262]:
+                - link "Les requêtes utiles" [ref=f8e1263] [cursor=pointer]:
+                  - /url: "#les-requetes-utiles"
+              - listitem [ref=f8e1264]:
+                - link "Lire la réponse" [ref=f8e1265] [cursor=pointer]:
+                  - /url: "#lire-la-reponse"
+              - listitem [ref=f8e1266]:
+                - link "Les images en lien complet" [ref=f8e1267] [cursor=pointer]:
+                  - /url: "#les-images-en-lien-complet"
+              - listitem [ref=f8e1268]:
+                - link "Ça ne marche pas ?" [ref=f8e1269] [cursor=pointer]:
+                  - /url: "#ca-ne-marche-pas"
+  - region "Cookies" [ref=f8e1270]:
+    - generic [ref=f8e1271]:
+      - paragraph [ref=f8e1272]:
+        - text: Ce site utilise des cookies.
+        - link "En savoir plus" [ref=f8e1273] [cursor=pointer]:
+          - /url: /terms#cookies
+      - generic [ref=f8e1274]:
+        - button "Refuser" [ref=f8e1275]
+        - button "Accepter" [ref=f8e1276]
+        - button "Fermer sans accepter" [ref=f8e1277]

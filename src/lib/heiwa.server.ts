@@ -64,26 +64,40 @@ interface FribbAnimeListCache {
   promise?: Promise<Map<number, FribbAnimeMapping>> | undefined;
 }
 
-export interface HeiwaAvailableSeasons {
-  seasons: HeiwaSeason[];
+export interface HeiwaAvailableEpisode {
+  number: number;
+  available: boolean;
   languages: string[];
-  verified: boolean;
+  title?: string | undefined;
 }
 
-interface AvailableSeasonsCacheEntry {
+export interface HeiwaCompleteSeason {
+  seasonNumber: number;
+  episodeCount: number;
+  episodes: HeiwaAvailableEpisode[];
+}
+
+export interface HeiwaCompleteSeriesData {
+  tmdbId: number;
+  mediaType: "tv" | "movie";
+  seasons: HeiwaCompleteSeason[];
+  languages: string[];
+  verified: true;
+}
+
+interface CompleteSeriesCacheEntry {
   expiresAt: number;
-  value: HeiwaAvailableSeasons;
-  promise?: Promise<HeiwaAvailableSeasons> | undefined;
+  mediaType: "tv" | "movie";
+  value?: HeiwaCompleteSeriesData | undefined;
+  promise?: Promise<HeiwaCompleteSeriesData> | undefined;
 }
 
 const globalCache = globalThis as typeof globalThis & {
   __nocturiaFribbAnimeListCache?: FribbAnimeListCache | undefined;
-  __nocturiaAvailableSeasonsCache?: Map<number, AvailableSeasonsCacheEntry> | undefined;
+  __nocturiaCompleteSeriesCache?: Map<number, CompleteSeriesCacheEntry> | undefined;
 };
 
-const AVAILABLE_SEASONS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
-const MAX_AVAILABLE_SEASONS = 30;
-const MAX_EPISODE_PROBE = 4096;
+const COMPLETE_SERIES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface HeiwaSeason {
   season: number;
@@ -202,151 +216,108 @@ async function heiwaFetchRaw(path: string, timeoutMs = 12_000): Promise<unknown>
   return payload;
 }
 
-function getAvailableSeasonsCache(): Map<number, AvailableSeasonsCacheEntry> {
-  globalCache.__nocturiaAvailableSeasonsCache ??= new Map<number, AvailableSeasonsCacheEntry>();
-  return globalCache.__nocturiaAvailableSeasonsCache;
+function getCompleteSeriesCache(): Map<number, CompleteSeriesCacheEntry> {
+  globalCache.__nocturiaCompleteSeriesCache ??= new Map<number, CompleteSeriesCacheEntry>();
+  return globalCache.__nocturiaCompleteSeriesCache;
 }
 
-interface HeiwaAvailabilityResponse {
-  available: boolean;
-  languages: string[];
-}
-
-async function heiwaGetAvailability(
-  tmdbId: number,
-  season: number,
-  episode: number,
-): Promise<HeiwaAvailabilityResponse> {
-  const payload = await heiwaFetchRaw(`/available/tv/${tmdbId}/${season}/${episode}`, 5_000);
-  if (!payload || typeof payload !== "object" || typeof (payload as Record<string, unknown>)["available"] !== "boolean") {
-    throw new Error(`[HeiwaStream] réponse de disponibilité invalide pour S${season}E${episode}`);
+function readAvailableEpisode(
+  value: unknown,
+  seasonNumber: number,
+): HeiwaAvailableEpisode {
+  if (!value || typeof value !== "object") {
+    throw new Error(`[HeiwaStream] épisode invalide pour tmdb saison ${seasonNumber}`);
   }
-  const record = payload as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
+  const number = Number(record["episode"]);
+  if (!Number.isSafeInteger(number) || number < 1) {
+    throw new Error(`[HeiwaStream] numéro d'épisode invalide pour tmdb saison ${seasonNumber}`);
+  }
   return {
-    available: record["available"] as boolean,
+    number,
+    available: true,
     languages: Array.isArray(record["languages"])
       ? record["languages"].filter((language): language is string => typeof language === "string")
       : [],
+    title: typeof record["title"] === "string" ? record["title"] : undefined,
   };
-}
-
-async function countAvailableEpisodes(
-  tmdbId: number,
-  season: number,
-  firstEpisode?: HeiwaAvailabilityResponse,
-): Promise<{ episodeCount: number; languages: string[] }> {
-  let low = 1;
-  let high = 30;
-  const languages = new Set<string>();
-
-  const first = firstEpisode ?? await heiwaGetAvailability(tmdbId, season, 1);
-  if (!first.available) return { episodeCount: 0, languages: [] };
-  first.languages.forEach((language) => languages.add(language));
-
-  let highResult = await heiwaGetAvailability(tmdbId, season, high);
-  highResult.languages.forEach((language) => languages.add(language));
-  while (highResult.available && high < MAX_EPISODE_PROBE) {
-    low = high;
-    high = Math.min(high * 2, MAX_EPISODE_PROBE);
-    highResult = await heiwaGetAvailability(tmdbId, season, high);
-    highResult.languages.forEach((language) => languages.add(language));
-  }
-
-  if (highResult.available) {
-    console.warn(`[HeiwaStream] épisode disponible au-delà de la borne ${MAX_EPISODE_PROBE} pour tmdb=${tmdbId} saison=${season}`);
-    return { episodeCount: high, languages: [...languages] };
-  }
-
-  while (low + 1 < high) {
-    const middle = Math.floor((low + high) / 2);
-    const result = await heiwaGetAvailability(tmdbId, season, middle);
-    result.languages.forEach((language) => languages.add(language));
-    if (result.available) low = middle;
-    else high = middle;
-  }
-
-  return { episodeCount: low, languages: [...languages] };
 }
 
 /**
- * Detects hosted seasons and counts available episodes. Successful results are
- * cached per TMDB title because these availability probes are shared by users.
+ * Reads the documented /tv/{id} response, which contains only seasons and
+ * episodes that have a source, including each episode's own language list.
  */
-export async function resolveAvailableSeasonsAndEpisodes(
+export async function fetchCompleteHeiwaSeriesData(
   tmdbId: number,
-  fallbackSeasons: HeiwaSeason[] = [],
-): Promise<HeiwaAvailableSeasons> {
+  mediaType: "tv" | "movie",
+): Promise<HeiwaCompleteSeriesData> {
   if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
-    throw new Error("[HeiwaStream] tmdbId invalide pour la disponibilité");
+    throw new Error("[HeiwaStream] tmdbId invalide pour les données complètes");
   }
 
-  const cache = getAvailableSeasonsCache();
-  const now = Date.now();
+  const cache = getCompleteSeriesCache();
   for (const [cachedTmdbId, entry] of cache) {
-    if (!entry.promise && entry.expiresAt <= now) cache.delete(cachedTmdbId);
+    if (!entry.promise && entry.expiresAt <= Date.now()) cache.delete(cachedTmdbId);
   }
   const cached = cache.get(tmdbId);
-  if (cached?.promise) return cached.promise;
-  if (cached && cached.expiresAt > Date.now()) return cached.promise ?? cached.value;
+  if (cached?.mediaType === mediaType && cached.promise) return cached.promise;
+  if (cached?.mediaType === mediaType && cached.value && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
 
-  const entry: AvailableSeasonsCacheEntry = {
+  const entry: CompleteSeriesCacheEntry = {
     expiresAt: 0,
-    value: { seasons: fallbackSeasons, languages: [], verified: false },
+    mediaType,
   };
-  const seasonLimit = Math.min(
-    MAX_AVAILABLE_SEASONS,
-    Math.max(10, ...fallbackSeasons.map((season) => season.season)),
-  );
-  const loading = (async (): Promise<HeiwaAvailableSeasons> => {
-    const seasonProbes = await Promise.all(
-      Array.from({ length: seasonLimit }, async (_, index) => {
-        const season = index + 1;
-        try {
-          return { season, result: await heiwaGetAvailability(tmdbId, season, 1), error: null };
-        } catch (error) {
-          console.warn(`[HeiwaStream] disponibilité indisponible pour tmdb=${tmdbId} S${season}E1:`, error);
-          return { season, result: null, error };
-        }
-      }),
-    );
-    const available = seasonProbes.filter(
-      (probe): probe is typeof probe & { result: HeiwaAvailabilityResponse } =>
-        probe.result !== null && probe.result.available,
-    );
-    const hasProbeErrors = seasonProbes.some((probe) => probe.error !== null);
-    if (hasProbeErrors) {
-      return { seasons: fallbackSeasons, languages: [], verified: false };
+  const loading = (async (): Promise<HeiwaCompleteSeriesData> => {
+    if (mediaType === "movie") {
+      const payload = await heiwaFetchRaw(`/title/movie/${tmdbId}`);
+      const record = payload && typeof payload === "object"
+        ? payload as Record<string, unknown>
+        : null;
+      if (!record) throw new Error(`[HeiwaStream] fiche film invalide pour tmdb=${tmdbId}`);
+      return {
+        tmdbId,
+        mediaType,
+        seasons: [],
+        languages: Array.isArray(record["languages"])
+          ? record["languages"].filter((language): language is string => typeof language === "string")
+          : [],
+        verified: true,
+      };
     }
 
-    const fallbackBySeason = new Map(fallbackSeasons.map((season) => [season.season, season]));
-    let hasCountErrors = false;
-    const counts = await Promise.all(available.map(async ({ season, result }) => {
-      try {
-        const count = await countAvailableEpisodes(tmdbId, season, result);
-        const languages = new Set([...result.languages, ...count.languages]);
-        return {
-          season,
-          episodeCount: count.episodeCount,
-          languages: [...languages],
-          name: fallbackBySeason.get(season)?.name,
-        } satisfies HeiwaSeason;
-      } catch (error) {
-        hasCountErrors = true;
-        console.warn(`[HeiwaStream] comptage épisodes indisponible pour tmdb=${tmdbId} saison=${season}:`, error);
-        return fallbackBySeason.get(season) ?? null;
-      }
-    }));
-    if (hasCountErrors) {
-      return { seasons: fallbackSeasons, languages: [], verified: false };
+    const payload = await heiwaFetchRaw(`/tv/${tmdbId}`);
+    if (!payload || typeof payload !== "object" || !Array.isArray((payload as Record<string, unknown>)["seasons"])) {
+      throw new Error(`[HeiwaStream] liste de saisons invalide pour tmdb=${tmdbId}`);
     }
-    const seasons = counts
-      .filter((season): season is HeiwaSeason => season !== null && season.episodeCount > 0)
-      .sort((a, b) => a.season - b.season);
-    const languages = [...new Set([
-      ...available.flatMap((probe) => probe.result.languages),
-      ...seasons.flatMap((season) => season.languages ?? []),
-    ])];
-    return { seasons, languages, verified: true };
+    const record = payload as Record<string, unknown>;
+    const seasons = (record["seasons"] as unknown[])
+      .map((season) => {
+        if (!season || typeof season !== "object") {
+          throw new Error(`[HeiwaStream] saison invalide pour tmdb=${tmdbId}`);
+        }
+        const seasonRecord = season as Record<string, unknown>;
+        const seasonNumber = Number(seasonRecord["season"]);
+        if (!Number.isSafeInteger(seasonNumber) || seasonNumber < 0 || !Array.isArray(seasonRecord["episodes"])) {
+          throw new Error(`[HeiwaStream] saison invalide pour tmdb=${tmdbId}`);
+        }
+        const episodes = (seasonRecord["episodes"] as unknown[])
+          .map((episode) => readAvailableEpisode(episode, seasonNumber))
+          .sort((a, b) => a.number - b.number);
+        return { seasonNumber, episodeCount: episodes.length, episodes };
+      })
+      .filter((season) => season.episodeCount > 0)
+      .sort((a, b) => a.seasonNumber - b.seasonNumber);
+    const languages = [...new Set(seasons.flatMap((season) =>
+      season.episodes.flatMap((episode) => episode.languages),
+    ))];
+    console.info(
+      `[HeiwaSync] tmdb=${tmdbId} -> seasons=${seasons.map((season) =>
+        `S${season.seasonNumber}:${season.episodeCount}ep`,
+      ).join(", ")} | langs=${languages.join(",")}`,
+    );
+    return { tmdbId, mediaType, seasons, languages, verified: true };
   })();
   entry.promise = loading;
   cache.set(tmdbId, entry);
@@ -354,7 +325,7 @@ export async function resolveAvailableSeasonsAndEpisodes(
   try {
     const value = await loading;
     entry.value = value;
-    entry.expiresAt = Date.now() + (value.verified ? AVAILABLE_SEASONS_CACHE_TTL_MS : 30_000);
+    entry.expiresAt = Date.now() + COMPLETE_SERIES_CACHE_TTL_MS;
     entry.promise = undefined;
     return value;
   } catch (error) {

@@ -17,11 +17,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   delete (globalThis as typeof globalThis & {
     __nocturiaFribbAnimeListCache?: unknown;
-    __nocturiaAvailableSeasonsCache?: unknown;
+    __nocturiaCompleteSeriesCache?: unknown;
   }).__nocturiaFribbAnimeListCache;
   delete (globalThis as typeof globalThis & {
-    __nocturiaAvailableSeasonsCache?: unknown;
-  }).__nocturiaAvailableSeasonsCache;
+    __nocturiaCompleteSeriesCache?: unknown;
+  }).__nocturiaCompleteSeriesCache;
 });
 
 afterEach(() => {
@@ -268,77 +268,115 @@ describe("findHeiwaAnimeForAniList", () => {
   });
 });
 
-describe("resolveAvailableSeasonsAndEpisodes", () => {
-  it("detects Apothecary Diaries' two hosted seasons, exact episode counts, and caches by TMDB ID", async () => {
+describe("fetchCompleteHeiwaSeriesData", () => {
+  it("uses the documented series route to return exact seasons, episode gaps, and languages, then caches the full response", async () => {
     fetchMock.mockImplementation(withFribb(async (input) => {
       const requestUrl = new URL(String(input));
-      const match = requestUrl.pathname.match(/\/available\/tv\/(\d+)\/(\d+)\/(\d+)$/);
-      if (!match) return emptyHeiwaResults();
+      expect(requestUrl.pathname).toBe("/api/v1/tv/220542");
       const requestHeaders = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
       expect(requestHeaders.get("Authorization")).toBe("Bearer test-key");
       expect(requestHeaders.get("User-Agent")).toBe("Nocturia/1.0");
-      const tmdb = Number(match[1]);
-      const season = Number(match[2]);
-      const episode = Number(match[3]);
       return new Response(JSON.stringify({
-        available: tmdb === 220542 && (season === 1 || season === 2) && episode <= 24,
-        languages: season === 1 ? ["VOSTFR"] : ["VF", "VOSTFR"],
+        tmdb: 220542,
+        title: "Les Carnets de l'Apothicaire",
+        seasons: [
+          {
+            season: 1,
+            episodes: [
+              { episode: 1, title: "Épisode un", languages: ["VOSTFR"] },
+              { episode: 3, title: "Épisode trois", languages: ["VF", "VOSTFR"] },
+            ],
+          },
+          {
+            season: 2,
+            episodes: [{ episode: 1, title: "Retour", languages: ["VF"] }],
+          },
+          { season: 3, episodes: [] },
+        ],
       }), { status: 200 });
     }));
-    const { resolveAvailableSeasonsAndEpisodes } = await import("./heiwa.server");
+    const { fetchCompleteHeiwaSeriesData } = await import("./heiwa.server");
 
-    const first = await resolveAvailableSeasonsAndEpisodes(220542, [
-      { season: 1, episodeCount: 24 },
-      { season: 2, episodeCount: 24 },
-      { season: 3, episodeCount: 1 },
-    ]);
-    const requestCount = fetchMock.mock.calls.filter(([input]) =>
-      String(input).includes("/available/tv/220542/"),
-    ).length;
-    const second = await resolveAvailableSeasonsAndEpisodes(220542);
+    const first = await fetchCompleteHeiwaSeriesData(220542, "tv");
+    const second = await fetchCompleteHeiwaSeriesData(220542, "tv");
 
-    expect(first).toMatchObject({
-      verified: true,
+    expect(first).toEqual({
+      tmdbId: 220542,
+      mediaType: "tv",
       seasons: [
-        { season: 1, episodeCount: 24 },
-        { season: 2, episodeCount: 24 },
+        {
+          seasonNumber: 1,
+          episodeCount: 2,
+          episodes: [
+            { number: 1, available: true, languages: ["VOSTFR"], title: "Épisode un" },
+            { number: 3, available: true, languages: ["VF", "VOSTFR"], title: "Épisode trois" },
+          ],
+        },
+        {
+          seasonNumber: 2,
+          episodeCount: 1,
+          episodes: [{ number: 1, available: true, languages: ["VF"], title: "Retour" }],
+        },
       ],
       languages: ["VOSTFR", "VF"],
+      verified: true,
     });
     expect(second).toEqual(first);
     expect(fetchMock.mock.calls.filter(([input]) =>
-      String(input).includes("/available/tv/220542/"),
-    )).toHaveLength(requestCount);
-    expect(fetchMock.mock.calls.some(([input]) =>
-      String(input).includes("/available/tv/220542/3/1"),
-    )).toBe(true);
+      String(input).endsWith("/api/v1/tv/220542"),
+    )).toHaveLength(1);
+    const cacheEntry = (globalThis as typeof globalThis & {
+      __nocturiaCompleteSeriesCache?: Map<number, { expiresAt: number; value?: unknown }>;
+    }).__nocturiaCompleteSeriesCache?.get(220542);
+    expect(cacheEntry?.value).toEqual(first);
+    expect(cacheEntry?.expiresAt).toBeGreaterThan(Date.now() + 12 * 60 * 60 * 1000 - 1_000);
   });
 
-  it("counts Frieren's hosted episodes with exponential bounds and binary search", async () => {
-    fetchMock.mockImplementation(withFribb(async (input) => {
-      const requestUrl = new URL(String(input));
-      const match = requestUrl.pathname.match(/\/available\/tv\/(\d+)\/(\d+)\/(\d+)$/);
-      if (!match) return emptyHeiwaResults();
-      const [, tmdb, season, episode] = match;
-      return new Response(JSON.stringify({
-        available: Number(tmdb) === 209867 && Number(season) === 1 && Number(episode) <= 28,
-        languages: ["VOSTFR", "VF"],
-      }), { status: 200 });
-    }));
-    const { resolveAvailableSeasonsAndEpisodes } = await import("./heiwa.server");
+  it("returns Frieren's complete episode list from the documented endpoint", async () => {
+    fetchMock.mockImplementation(withFribb(async () =>
+      new Response(JSON.stringify({
+        tmdb: 209867,
+        title: "Frieren",
+        seasons: [{
+          season: 1,
+          episodes: Array.from({ length: 28 }, (_, index) => ({
+            episode: index + 1,
+            languages: index < 14 ? ["VOSTFR"] : ["VF", "VOSTFR"],
+          })),
+        }],
+      }), { status: 200 }),
+    ));
+    const { fetchCompleteHeiwaSeriesData } = await import("./heiwa.server");
 
-    const resolution = await resolveAvailableSeasonsAndEpisodes(209867, [
-      { season: 1, episodeCount: 28 },
-    ]);
+    const result = await fetchCompleteHeiwaSeriesData(209867, "tv");
 
-    expect(resolution).toMatchObject({
-      verified: true,
-      seasons: [{ season: 1, episodeCount: 28 }],
-      languages: ["VOSTFR", "VF"],
+    expect(result.seasons[0]).toMatchObject({
+      seasonNumber: 1,
+      episodeCount: 28,
     });
-    const probeCount = fetchMock.mock.calls.filter(([input]) =>
-      String(input).includes("/available/tv/209867/"),
-    ).length;
-    expect(probeCount).toBeLessThan(20);
+    expect(result.seasons[0]?.episodes).toHaveLength(28);
+    expect(result.seasons[0]?.episodes[14]?.languages).toEqual(["VF", "VOSTFR"]);
+    expect(fetchMock.mock.calls.filter(([input]) =>
+      String(input).endsWith("/api/v1/tv/209867"),
+    )).toHaveLength(1);
+  });
+
+  it("does not cache failed requests", async () => {
+    fetchMock
+      .mockImplementationOnce(withFribb(async () => new Response("unavailable", { status: 503 })))
+      .mockImplementation(withFribb(async () => new Response(JSON.stringify({
+        tmdb: 220542,
+        seasons: [{ season: 1, episodes: [{ episode: 1, languages: ["VOSTFR"] }] }],
+      }), { status: 200 })));
+    const { fetchCompleteHeiwaSeriesData } = await import("./heiwa.server");
+
+    await expect(fetchCompleteHeiwaSeriesData(220542, "tv")).rejects.toThrow("503");
+    await expect(fetchCompleteHeiwaSeriesData(220542, "tv")).resolves.toMatchObject({
+      verified: true,
+      seasons: [{ seasonNumber: 1, episodeCount: 1 }],
+    });
+    expect(fetchMock.mock.calls.filter(([input]) =>
+      String(input).endsWith("/api/v1/tv/220542"),
+    )).toHaveLength(2);
   });
 });
