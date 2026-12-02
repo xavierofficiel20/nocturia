@@ -56,6 +56,15 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      // 0. Fichier de vérification Google Search Console (servi tel quel, sans interception SPA)
+      const url = new URL(request.url);
+      if (url.pathname === "/google9320e6ab5f5bb3bc.html") {
+        return new Response("google-site-verification: google9320e6ab5f5bb3bc.html", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+
       // 1. Intercepter les routes d'authentification AVANT le handler TanStack Start
       const authResponse = await handleAuthRoutes(request);
       if (authResponse) return authResponse;
