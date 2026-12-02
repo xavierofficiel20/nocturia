@@ -53,7 +53,15 @@ function AnimePage() {
 }
 function AnimeView({ media }: { media: MediaDetail }) {
   const { preferences } = useThemePreferences();
-  const { activeProfileId, watchList, addToWatchList, removeFromWatchList, updateWatchEntry } = useProfile();
+  const {
+    activeProfileId,
+    watchList,
+    watchHistory,
+    isWatchHistoryReady,
+    addToWatchList,
+    removeFromWatchList,
+    updateWatchEntry,
+  } = useProfile();
   const [tab, setTab] = useState<Tab>("Épisodes");
   const [lang, setLang] = useState<"VOSTFR" | "VF">(preferences.defaultLanguage);
   const [muted, setMuted] = useState(preferences.mutedByDefault);
@@ -69,6 +77,10 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const listEntry = useMemo(
     () => watchList.find((item) => Number(item.animeId) === Number(media.id)),
     [watchList, media.id],
+  );
+  const historyProgress = useMemo(
+    () => watchHistory.find((item) => Number(item.animeId) === Number(media.id)) ?? null,
+    [watchHistory, media.id],
   );
   const inList = Boolean(listEntry);
   const fav = Boolean(listEntry?.isFavorite);
@@ -241,6 +253,8 @@ function AnimeView({ media }: { media: MediaDetail }) {
               targetSeason={media.seriesRoot.targetSeason}
               coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
               totalEpisodes={total}
+              historyProgress={historyProgress}
+              isWatchHistoryReady={isWatchHistoryReady}
             />
           </div>
         ) : null}

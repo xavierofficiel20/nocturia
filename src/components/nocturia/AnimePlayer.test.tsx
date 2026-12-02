@@ -37,6 +37,8 @@ const props = {
   targetSeason: 1,
   coverImage: "https://images.example/anime.jpg",
   totalEpisodes: 24,
+  historyProgress: null,
+  isWatchHistoryReady: true,
 };
 
 function renderPlayer() {
@@ -54,6 +56,7 @@ describe("AnimePlayer ZPLAYER", () => {
   beforeEach(() => {
     findHeiwaAnimeFromAniList.mockReset();
     addToHistory.mockReset().mockResolvedValue(true);
+    window.localStorage.clear();
   });
 
   it("uses the mapped TMDB id directly and renders the only ZPLAYER iframe", async () => {
@@ -79,11 +82,12 @@ describe("AnimePlayer ZPLAYER", () => {
     });
     expect(iframe).toHaveAttribute("allow", "autoplay; fullscreen; picture-in-picture");
     expect(iframe).toHaveAttribute("allowfullscreen");
-    expect(iframe).toHaveClass("aspect-video", "w-full", "border-0");
+    expect(iframe).toHaveClass("absolute", "inset-0", "w-full", "h-full", "border-0");
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
-    expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(0);
-    expect(screen.queryByText(/Saison \d/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Épisode \d/)).not.toBeInTheDocument();
+    expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(
+      0,
+    );
+    expect(screen.getByText("En cours : Saison 1 · Épisode 1")).toBeInTheDocument();
     expect(screen.queryByText("VOSTFR")).not.toBeInTheDocument();
     expect(findHeiwaAnimeFromAniList).toHaveBeenCalledOnce();
     await waitFor(() => {
@@ -113,7 +117,9 @@ describe("AnimePlayer ZPLAYER", () => {
     });
 
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <AnimePlayer {...props} format="MOVIE" />
       </QueryClientProvider>,
     );
@@ -121,6 +127,96 @@ describe("AnimePlayer ZPLAYER", () => {
     expect(await screen.findByTitle("The Apothecary Diaries")).toHaveAttribute(
       "src",
       "https://heiwastream.fr/embed/movie/12345?site=pk_ugCpAa3QbiMFjy7x",
+    );
+  });
+
+  it("opens the saved episode and keeps the iframe source stable when ZPLAYER changes episodes", async () => {
+    window.localStorage.setItem(
+      "nocturia_progress_161645",
+      JSON.stringify({ season: 1, episode: 31, updatedAt: Date.now() }),
+    );
+    findHeiwaAnimeFromAniList.mockResolvedValue({
+      matched: true,
+      anime: {
+        tmdb: 220542,
+        type: "tv",
+        title: "The Apothecary Diaries",
+        embedUrl: "https://heiwastream.fr/embed/tv/220542/01/01?site=pk_ugCpAa3QbiMFjy7x",
+      },
+      initialSeason: 1,
+    });
+
+    const { container } = renderPlayer();
+    const iframe = await screen.findByTitle("The Apothecary Diaries");
+    const originalSrc = "https://heiwastream.fr/embed/tv/220542/01/31?site=pk_ugCpAa3QbiMFjy7x";
+    await waitFor(() => expect(iframe).toHaveAttribute("src", originalSrc));
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://heiwastream.fr",
+        source: (iframe as HTMLIFrameElement).contentWindow,
+        data: { event: "episode", season: 1, episode: 32 },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem("nocturia_progress_161645")).toContain('"episode":32');
+      expect(screen.getByText("En cours : Saison 1 · Épisode 32")).toBeInTheDocument();
+    });
+    expect(iframe).toHaveAttribute("src", originalSrc);
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(addToHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        animeId: 161645,
+        season: 1,
+        episode: 32,
+      }),
+    );
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://heiwastream.fr",
+        source: (iframe as HTMLIFrameElement).contentWindow,
+        data: { type: "timeupdate", currentTime: 88, duration: 1440 },
+      }),
+    );
+    await waitFor(() => {
+      expect(window.localStorage.getItem("nocturia_progress_161645")).toContain(
+        '"progressSeconds":88',
+      );
+      expect(window.localStorage.getItem("nocturia_progress_161645")).toContain(
+        '"durationSeconds":1440',
+      );
+    });
+    expect(iframe).toHaveAttribute("src", originalSrc);
+  });
+
+  it("prefers the loaded watch history over local progress", async () => {
+    window.localStorage.setItem(
+      "nocturia_progress_161645",
+      JSON.stringify({ season: 1, episode: 31, updatedAt: Date.now() }),
+    );
+    findHeiwaAnimeFromAniList.mockResolvedValue({
+      matched: true,
+      anime: {
+        tmdb: 220542,
+        type: "tv",
+        title: "The Apothecary Diaries",
+        embedUrl: "https://heiwastream.fr/embed/tv/220542/01/01?site=pk_ugCpAa3QbiMFjy7x",
+      },
+      initialSeason: 1,
+    });
+
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <AnimePlayer {...props} historyProgress={{ season: 2, episode: 4 }} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTitle("The Apothecary Diaries")).toHaveAttribute(
+      "src",
+      "https://heiwastream.fr/embed/tv/220542/02/04?site=pk_ugCpAa3QbiMFjy7x",
     );
   });
 });

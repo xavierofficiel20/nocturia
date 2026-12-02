@@ -146,6 +146,7 @@ interface ProfileContextValue {
   activeProfileId: string | null;
   watchList: WatchListEntry[];
   watchHistory: HistoryItem[];
+  isWatchHistoryReady: boolean;
   isAuthLoading: boolean;
   isProfilesLoading: boolean;
   isCloudReady: boolean;
@@ -177,6 +178,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [watchList, setWatchList] = useState<WatchListEntry[]>([]);
   const [watchHistory, setWatchHistory] = useState<HistoryItem[]>([]);
+  const [isWatchHistoryReady, setIsWatchHistoryReady] = useState(false);
   const [isProfilesLoading, setIsProfilesLoading] = useState(false);
   const [isCloudReady, setIsCloudReady] = useState(false);
   const lastSilentResyncRef = useRef(0);
@@ -185,16 +187,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const freeSlots = MAX_PROFILES - profiles.length;
 
   useEffect(() => {
-    if (isAuthLoading) return;
+    if (isAuthLoading) {
+      setIsWatchHistoryReady(false);
+      return;
+    }
     if (!user) {
       setProfiles([]);
       setActiveProfileId(null);
       setWatchList([]);
       setWatchHistory([]);
+      setIsWatchHistoryReady(true);
       setIsProfilesLoading(false);
       setIsCloudReady(false);
       return;
     }
+    setIsWatchHistoryReady(false);
     loadProfilesFromCloud();
   }, [isAuthLoading, user]);
 
@@ -207,6 +214,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (!data.ok || !data.profiles) {
         console.warn("[Profiles] Réponse API invalide", data);
         setIsProfilesLoading(false);
+        setIsWatchHistoryReady(true);
         setIsCloudReady(false);
         return;
       }
@@ -249,9 +257,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       setIsProfilesLoading(false);
       setIsCloudReady(true);
       if (nextActiveId) await loadWatchDataForProfile(nextActiveId);
+      setIsWatchHistoryReady(true);
     } catch (err) {
       console.error("[Profiles] Erreur chargement profils depuis cloud:", err);
       setIsProfilesLoading(false);
+      setIsWatchHistoryReady(true);
       setIsCloudReady(false);
     }
   }, [user]);
@@ -418,7 +428,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     }
   }, [activeProfileId, loadWatchDataForProfile]);
 
-  const selectProfile = useCallback((id: string | null) => { setActiveProfileId(id); }, []);
+  const selectProfile = useCallback((id: string | null) => {
+    setActiveProfileId(id);
+    if (!id) {
+      setWatchList([]);
+      setWatchHistory([]);
+      setIsWatchHistoryReady(true);
+      return;
+    }
+    if (!user) {
+      setIsWatchHistoryReady(true);
+      return;
+    }
+    setIsWatchHistoryReady(false);
+    void loadWatchDataForProfile(id).finally(() => setIsWatchHistoryReady(true));
+  }, [loadWatchDataForProfile, user]);
 
   const addToWatchList = useCallback(async (
     entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean },
@@ -553,12 +577,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     profiles, activeProfile, activeProfileId, watchList, watchHistory,
+    isWatchHistoryReady,
     isAuthLoading, isProfilesLoading, isCloudReady,
     canCreate, freeSlots,
     createProfile, updateProfile, deleteProfile, selectProfile,
     addToWatchList, removeFromWatchList, updateWatchEntry,
     addToHistory, removeFromHistory, loadFromCloud,
-  }), [profiles, activeProfile, activeProfileId, watchList, watchHistory, isAuthLoading, isProfilesLoading, isCloudReady, canCreate, freeSlots, createProfile, updateProfile, deleteProfile, selectProfile, addToWatchList, removeFromWatchList, updateWatchEntry, addToHistory, removeFromHistory, loadFromCloud]);
+  }), [profiles, activeProfile, activeProfileId, watchList, watchHistory, isWatchHistoryReady, isAuthLoading, isProfilesLoading, isCloudReady, canCreate, freeSlots, createProfile, updateProfile, deleteProfile, selectProfile, addToWatchList, removeFromWatchList, updateWatchEntry, addToHistory, removeFromHistory, loadFromCloud]);
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }
