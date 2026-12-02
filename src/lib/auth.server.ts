@@ -23,7 +23,8 @@ const IS_PROD = process.env["NODE_ENV"] === "production";
 if (!DISCORD_CLIENT_ID) console.warn("[Auth Server] ⚠️ DISCORD_CLIENT_ID manquant");
 if (!DISCORD_CLIENT_SECRET) console.warn("[Auth Server] ⚠️ DISCORD_CLIENT_SECRET manquant");
 if (!DISCORD_REDIRECT_URI) console.warn("[Auth Server] ⚠️ DISCORD_REDIRECT_URI manquant");
-if (!SESSION_SECRET) console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — les cookies ne seront pas signés");
+if (!SESSION_SECRET)
+  console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — les cookies ne seront pas signés");
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -93,17 +94,21 @@ function signPayload(payload: object): string {
 /** Vérifie et décode un payload signé. Retourne null si invalide/expiré. */
 function verifyPayload<T>(signed: string): T | null {
   if (!SESSION_SECRET) {
-    console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — impossible de vérifier la signature du cookie");
+    console.warn(
+      "[Auth Server] ⚠️ SESSION_SECRET manquant — impossible de vérifier la signature du cookie",
+    );
     return null;
   }
   const [dataB64, sig] = signed.split(".");
   if (!dataB64 || !sig) {
-    console.log("[Auth Server] 🔍 Cookie malformé (pas de point séparateur)", { signedPrefix: signed.substring(0, 30) });
+    console.log("[Auth Server] 🔍 Cookie malformé (pas de point séparateur)", {
+      signedPrefix: signed.substring(0, 30),
+    });
     return null;
   }
 
   const expectedSig = createHmac("sha256", SESSION_SECRET).update(dataB64).digest("base64url");
-  
+
   // Décoder correctement la signature reçue (base64url) et comparer de manière sûre
   let sigBuf: Buffer;
   let expectedBuf: Buffer;
@@ -160,7 +165,13 @@ function verifyPayload<T>(signed: string): T | null {
 function serializeCookie(
   name: string,
   value: string,
-  options: { maxAge?: number; path?: string; httpOnly?: boolean; secure?: boolean; sameSite?: "lax" | "strict" | "none" } = {},
+  options: {
+    maxAge?: number;
+    path?: string;
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: "lax" | "strict" | "none";
+  } = {},
 ): string {
   const parts = [`${name}=${value}`];
   if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
@@ -207,7 +218,15 @@ export function generateState(): string {
 }
 
 /** Échange le code OAuth2 contre un access_token Discord */
-export async function exchangeCodeForToken(code: string): Promise<{ access_token: string; token_type: string; expires_in: number; refresh_token: string; scope: string } | null> {
+export async function exchangeCodeForToken(
+  code: string,
+): Promise<{
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  refresh_token: string;
+  scope: string;
+} | null> {
   const params = new URLSearchParams({
     client_id: DISCORD_CLIENT_ID,
     client_secret: DISCORD_CLIENT_SECRET,
@@ -310,30 +329,30 @@ export function getSessionFromRequest(request: Request): SessionPayload | null {
   const cookieHeader = request.headers.get("cookie");
   const cookies = parseCookies(cookieHeader);
   const sessionCookie = cookies[SESSION_COOKIE_NAME];
-  
+
   if (!sessionCookie) {
-    console.log("[Auth Server] 🔍 Cookie de session absent", { 
+    console.log("[Auth Server] 🔍 Cookie de session absent", {
       hasCookieHeader: !!cookieHeader,
       cookieNames: Object.keys(cookies),
-      path: new URL(request.url).pathname 
+      path: new URL(request.url).pathname,
     });
     return null;
   }
-  
+
   const payload = verifyPayload<SessionPayload>(sessionCookie);
   if (!payload) {
-    console.log("[Auth Server] 🔍 Cookie de session invalide ou expiré", { 
+    console.log("[Auth Server] 🔍 Cookie de session invalide ou expiré", {
       cookiePrefix: sessionCookie.substring(0, 20) + "...",
-      path: new URL(request.url).pathname 
+      path: new URL(request.url).pathname,
     });
     return null;
   }
-  
-  console.log("[Auth Server] ✅ Session valide", { 
-    discordId: payload.discordId, 
+
+  console.log("[Auth Server] ✅ Session valide", {
+    discordId: payload.discordId,
     username: payload.username,
     exp: new Date(payload.exp * 1000).toISOString(),
-    path: new URL(request.url).pathname 
+    path: new URL(request.url).pathname,
   });
   return payload;
 }
@@ -379,7 +398,10 @@ export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id
 
 /** Assure qu'un profil par défaut existe pour l'utilisateur Discord.
  * Crée le profil s'il n'existe pas, sinon retourne le profil existant. */
-export async function ensureDefaultProfile(discordId: string, discordUser: DiscordUser): Promise<{ id: string } | null> {
+export async function ensureDefaultProfile(
+  discordId: string,
+  discordUser: DiscordUser,
+): Promise<{ id: string } | null> {
   const supabase = getSupabaseServer();
 
   // Vérifier si un profil existe déjà pour cet utilisateur
@@ -423,14 +445,15 @@ export async function ensureDefaultProfile(discordId: string, discordUser: Disco
   }
 
   // Créer aussi les user_settings par défaut
-  const { error: settingsError } = await supabase
-    .from("user_settings")
-    .upsert({
+  const { error: settingsError } = await supabase.from("user_settings").upsert(
+    {
       user_id: discordId,
       preferred_language: "VOSTFR",
       autoplay: true,
       theme: "violet",
-    }, { onConflict: "user_id" });
+    },
+    { onConflict: "user_id" },
+  );
 
   if (settingsError) {
     console.warn("[Auth Server] Erreur création user_settings par défaut:", settingsError);
@@ -444,10 +467,7 @@ export async function ensureDefaultProfile(discordId: string, discordUser: Disco
 /* ------------------------------------------------------------------ */
 
 /** Vérifie la session et retourne l'utilisateur (pour /api/auth/me) */
-export function isSessionKicked(
-  session: { iat?: number },
-  forceLogoutAt?: string | null,
-): boolean {
+export function isSessionKicked(session: { iat?: number }, forceLogoutAt?: string | null): boolean {
   if (!forceLogoutAt) return false;
   const kickedMs = Date.parse(forceLogoutAt);
   if (!Number.isFinite(kickedMs)) return false;
@@ -470,7 +490,9 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
   const supabase = getSupabaseServer();
   const { data: dbUser } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, role, last_login_at, is_banned, ban_reason, banned_at, force_logout_at")
+    .select(
+      "discord_id, username, avatar, role, last_login_at, is_banned, ban_reason, banned_at, force_logout_at",
+    )
     .eq("discord_id", session.discordId)
     .single();
 
@@ -481,11 +503,12 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
     if (dbUser.is_banned && session.discordId !== "1409981197043372164") {
       return { user: null, error: "ACCOUNT_BANNED" };
     }
-    const role = session.discordId === "1409981197043372164"
-      ? "founder"
-      : dbUser["role"] === "founder" || dbUser["role"] === "staff"
-        ? dbUser["role"]
-        : "user";
+    const role =
+      session.discordId === "1409981197043372164"
+        ? "founder"
+        : dbUser["role"] === "founder" || dbUser["role"] === "staff"
+          ? dbUser["role"]
+          : "user";
     return {
       user: {
         ...session,

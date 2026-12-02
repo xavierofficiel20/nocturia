@@ -105,14 +105,38 @@
 
 /* Dynamic accent themes: --primary, --primary-glow and --ring are the only accent inputs */
 :root,
-[data-theme="violet"] { --primary: oklch(0.606 0.25 292.7); --primary-foreground: oklch(0.99 0 0); }
-[data-theme="sakura"] { --primary: oklch(0.823 0.111 346); --primary-foreground: oklch(0.25 0.08 350); }
-[data-theme="ocean"] { --primary: oklch(0.746 0.16 232.7); --primary-foreground: oklch(0.22 0.06 240); }
-[data-theme="braise"] { --primary: oklch(0.705 0.187 47.6); --primary-foreground: oklch(0.99 0 0); }
-[data-theme="jade"] { --primary: oklch(0.773 0.153 163.2); --primary-foreground: oklch(0.22 0.05 165); }
-[data-theme="crepuscule"] { --primary: oklch(0.712 0.194 13.4); --primary-foreground: oklch(0.99 0 0); }
-[data-theme="glace"] { --primary: oklch(0.901 0.058 230.9); --primary-foreground: oklch(0.25 0.05 240); }
-[data-theme="cyber"] { --primary: oklch(0.841 0.211 128.6); --primary-foreground: oklch(0.22 0.06 130); }
+[data-theme="violet"] {
+  --primary: oklch(0.606 0.25 292.7);
+  --primary-foreground: oklch(0.99 0 0);
+}
+[data-theme="sakura"] {
+  --primary: oklch(0.823 0.111 346);
+  --primary-foreground: oklch(0.25 0.08 350);
+}
+[data-theme="ocean"] {
+  --primary: oklch(0.746 0.16 232.7);
+  --primary-foreground: oklch(0.22 0.06 240);
+}
+[data-theme="braise"] {
+  --primary: oklch(0.705 0.187 47.6);
+  --primary-foreground: oklch(0.99 0 0);
+}
+[data-theme="jade"] {
+  --primary: oklch(0.773 0.153 163.2);
+  --primary-foreground: oklch(0.22 0.05 165);
+}
+[data-theme="crepuscule"] {
+  --primary: oklch(0.712 0.194 13.4);
+  --primary-foreground: oklch(0.99 0 0);
+}
+[data-theme="glace"] {
+  --primary: oklch(0.901 0.058 230.9);
+  --primary-foreground: oklch(0.25 0.05 240);
+}
+[data-theme="cyber"] {
+  --primary: oklch(0.841 0.211 128.6);
+  --primary-foreground: oklch(0.22 0.06 130);
+}
 
 :root,
 [data-theme] {
@@ -133,7 +157,9 @@
 
 @utility no-scrollbar {
   scrollbar-width: none;
-  &::-webkit-scrollbar { display: none; }
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Les préférences de densité pilotent toutes les grilles d'animés du site. */
@@ -144,40 +170,70 @@
 }
 
 @media (min-width: 640px) {
-  .anime-grid { grid-template-columns: repeat(var(--anime-grid-columns-sm), minmax(0, 1fr)); }
+  .anime-grid {
+    grid-template-columns: repeat(var(--anime-grid-columns-sm), minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 768px) {
-  .anime-grid { grid-template-columns: repeat(var(--anime-grid-columns-md), minmax(0, 1fr)); }
+  .anime-grid {
+    grid-template-columns: repeat(var(--anime-grid-columns-md), minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1024px) {
-  .anime-grid { grid-template-columns: repeat(var(--anime-grid-columns-lg), minmax(0, 1fr)); }
+  .anime-grid {
+    grid-template-columns: repeat(var(--anime-grid-columns-lg), minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1280px) {
-  .anime-grid { grid-template-columns: repeat(var(--anime-grid-columns-xl), minmax(0, 1fr)); }
+  .anime-grid {
+    grid-template-columns: repeat(var(--anime-grid-columns-xl), minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1536px) {
-  .anime-grid { grid-template-columns: repeat(var(--anime-grid-columns-2xl), minmax(0, 1fr)); }
+  .anime-grid {
+    grid-template-columns: repeat(var(--anime-grid-columns-2xl), minmax(0, 1fr));
+  }
 }
 
-.anime-row > * { width: var(--anime-row-card-width); }
-@media (max-width: 639px) { .anime-row > * { width: 42%; } }
-@media (min-width: 640px) and (max-width: 767px) { .anime-row > * { width: 28%; } }
-@media (min-width: 768px) and (max-width: 1023px) { .anime-row > * { width: 21%; } }
+.anime-row > * {
+  width: var(--anime-row-card-width);
+}
+@media (max-width: 639px) {
+  .anime-row > * {
+    width: 42%;
+  }
+}
+@media (min-width: 640px) and (max-width: 767px) {
+  .anime-row > * {
+    width: 28%;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .anime-row > * {
+    width: 21%;
+  }
+}
 
 /* L'arrondi choisi dans Paramètres s'applique aux cartes et boutons non circulaires. */
 html[data-radius="square"] .rounded-xl,
 html[data-radius="square"] .rounded-2xl,
-html[data-radius="square"] .rounded-3xl { border-radius: 0.375rem; }
+html[data-radius="square"] .rounded-3xl {
+  border-radius: 0.375rem;
+}
 html[data-radius="rounded"] .rounded-xl,
 html[data-radius="rounded"] .rounded-2xl,
-html[data-radius="rounded"] .rounded-3xl { border-radius: 0.75rem; }
+html[data-radius="rounded"] .rounded-3xl {
+  border-radius: 0.75rem;
+}
 html[data-radius="very-rounded"] .rounded-xl,
 html[data-radius="very-rounded"] .rounded-2xl,
-html[data-radius="very-rounded"] .rounded-3xl { border-radius: 1.25rem; }
+html[data-radius="very-rounded"] .rounded-3xl {
+  border-radius: 1.25rem;
+}
 
 html.cinema-mode {
   --background: #060608;
@@ -195,13 +251,20 @@ html.cinema-mode *::after {
 }
 
 @layer base {
-  * { border-color: var(--color-border); }
-  html { background-color: var(--color-background); }
+  * {
+    border-color: var(--color-border);
+  }
+  html {
+    background-color: var(--color-background);
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
-  select option { background-color: var(--surface); color: var(--foreground); }
+  select option {
+    background-color: var(--surface);
+    color: var(--foreground);
+  }
 }

@@ -11,8 +11,15 @@ interface Props {
 
 export function GlassSelect({ label, value, onChange, options, className }: Props) {
   return (
-    <label className={cn("glass relative flex h-11 min-w-0 items-center gap-2 rounded-xl pl-3.5 pr-9 transition focus-within:border-primary focus-within:ring-3 focus-within:ring-ring", className)}>
-      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
+    <label
+      className={cn(
+        "glass relative flex h-11 min-w-0 items-center gap-2 rounded-xl pl-3.5 pr-9 transition focus-within:border-primary focus-within:ring-3 focus-within:ring-ring",
+        className,
+      )}
+    >
+      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {label}
+      </span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}

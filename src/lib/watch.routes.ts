@@ -16,8 +16,10 @@ function errorResponse(message: string, status = 500, details?: unknown): Respon
 }
 
 function isUuid(value: unknown): value is string {
-  return typeof value === "string"
-    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
 }
 
 async function ensureUserExists(
@@ -26,12 +28,15 @@ async function ensureUserExists(
 ) {
   const { error } = await supabase
     .from("users")
-    .upsert({
-      discord_id: session.discordId,
-      username: session.username,
-      avatar: session.avatar,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: "discord_id" })
+    .upsert(
+      {
+        discord_id: session.discordId,
+        username: session.username,
+        avatar: session.avatar,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "discord_id" },
+    )
     .select("discord_id")
     .single();
   if (error) throw new Error(`ensureUserExists: ${error.message} (${error.code})`);
@@ -60,7 +65,8 @@ async function resolveAuthorizedProfileId(
     .select("active_profile_id")
     .eq("user_id", discordId)
     .maybeSingle();
-  if (settingsError) throw new Error(`active profile lookup: ${settingsError.message} (${settingsError.code})`);
+  if (settingsError)
+    throw new Error(`active profile lookup: ${settingsError.message} (${settingsError.code})`);
 
   if (settings?.active_profile_id && isUuid(settings.active_profile_id)) {
     const { data, error } = await supabase
@@ -81,7 +87,8 @@ async function resolveAuthorizedProfileId(
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
-  if (primaryError) throw new Error(`primary profile lookup: ${primaryError.message} (${primaryError.code})`);
+  if (primaryError)
+    throw new Error(`primary profile lookup: ${primaryError.message} (${primaryError.code})`);
   if (primary) return primary.id;
 
   const { data: first, error: firstError } = await supabase
@@ -107,7 +114,9 @@ async function resolveAuthorizedProfileId(
     .select("id")
     .single();
   if (createError || !created) {
-    throw new Error(`default profile creation: ${createError?.message ?? "unknown"} (${createError?.code ?? ""})`);
+    throw new Error(
+      `default profile creation: ${createError?.message ?? "unknown"} (${createError?.code ?? ""})`,
+    );
   }
   return created.id;
 }
@@ -144,10 +153,17 @@ export async function handleWatchHistory(request: Request): Promise<Response> {
       .eq("discord_id", session.discordId)
       .maybeSingle();
     if (isSessionKicked(session, sessionUser?.force_logout_at)) {
-      return new Response(JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json", "Set-Cookie": createClearSessionCookie(), "Cache-Control": "no-store" },
-      });
+      return new Response(
+        JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
+        {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "Set-Cookie": createClearSessionCookie(),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
     }
   }
   if (!session) return errorResponse("Non authentifié", 401);
@@ -155,14 +171,23 @@ export async function handleWatchHistory(request: Request): Promise<Response> {
     const supabase = getSupabaseServer();
     await ensureUserExists(supabase, session);
     const requestedProfileId = new URL(request.url).searchParams.get("profileId");
-    const profileId = await resolveAuthorizedProfileId(supabase, session.discordId, session.username, requestedProfileId);
+    const profileId = await resolveAuthorizedProfileId(
+      supabase,
+      session.discordId,
+      session.username,
+      requestedProfileId,
+    );
     const { data, error } = await supabase
       .from("watch_history")
       .select("*")
       .eq("profile_id", profileId)
       .order("updated_at", { ascending: false })
       .limit(100);
-    if (error) return errorResponse("Erreur chargement historique", 500, { code: error.code, message: error.message });
+    if (error)
+      return errorResponse("Erreur chargement historique", 500, {
+        code: error.code,
+        message: error.message,
+      });
 
     const seen = new Set<number>();
     const history = ((data ?? []) as HistoryDbRow[])
@@ -211,13 +236,22 @@ export async function handleWatchList(request: Request): Promise<Response> {
     const supabase = getSupabaseServer();
     await ensureUserExists(supabase, session);
     const requestedProfileId = new URL(request.url).searchParams.get("profileId");
-    const profileId = await resolveAuthorizedProfileId(supabase, session.discordId, session.username, requestedProfileId);
+    const profileId = await resolveAuthorizedProfileId(
+      supabase,
+      session.discordId,
+      session.username,
+      requestedProfileId,
+    );
     const { data, error } = await supabase
       .from("watch_list")
       .select("*")
       .eq("profile_id", profileId)
       .order("updated_at", { ascending: false });
-    if (error) return errorResponse("Erreur chargement liste", 500, { code: error.code, message: error.message });
+    if (error)
+      return errorResponse("Erreur chargement liste", 500, {
+        code: error.code,
+        message: error.message,
+      });
 
     const watchList = ((data ?? []) as WatchListDbRow[]).map((item) => ({
       id: item.id,
@@ -327,7 +361,10 @@ export async function handleWatchListDelete(request: Request): Promise<Response>
   if (!session) return errorResponse("Non authentifié", 401);
   const url = new URL(request.url);
   let body: { animeId?: number; anime_id?: number; profileId?: string; profile_id?: string } = {};
-  if (request.method !== "GET" && request.headers.get("content-type")?.includes("application/json")) {
+  if (
+    request.method !== "GET" &&
+    request.headers.get("content-type")?.includes("application/json")
+  ) {
     try {
       body = await request.json();
     } catch (error) {
@@ -350,7 +387,11 @@ export async function handleWatchListDelete(request: Request): Promise<Response>
       .delete()
       .eq("profile_id", profileId)
       .eq("anime_id", animeId);
-    if (error) return errorResponse("Erreur suppression liste", 500, { code: error.code, message: error.message });
+    if (error)
+      return errorResponse("Erreur suppression liste", 500, {
+        code: error.code,
+        message: error.message,
+      });
     return jsonResponse({ ok: true, deleted: true, animeId, profileId });
   } catch (error) {
     return errorResponse("Erreur serveur liste", 500, { error: String(error) });
@@ -461,7 +502,11 @@ export async function handleWatchHistoryDelete(request: Request): Promise<Respon
       .delete()
       .eq("profile_id", profileId)
       .eq("anime_id", animeId);
-    if (error) return errorResponse("Erreur suppression historique", 500, { code: error.code, message: error.message });
+    if (error)
+      return errorResponse("Erreur suppression historique", 500, {
+        code: error.code,
+        message: error.message,
+      });
     return jsonResponse({ ok: true, deleted: true, animeId, profileId });
   } catch (error) {
     return errorResponse("Erreur serveur historique", 500, { error: String(error) });
@@ -479,7 +524,8 @@ export async function handleWatchRoutes(request: Request): Promise<Response | nu
       .select("is_banned")
       .eq("discord_id", session.discordId)
       .maybeSingle();
-    if (error) return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (error)
+      return errorResponse("Erreur vérification suspension", 500, { error: error.message });
     if (dbUser?.is_banned) return errorResponse("ACCOUNT_BANNED", 403);
   }
   const subPath = path.slice("/api/watch".length);

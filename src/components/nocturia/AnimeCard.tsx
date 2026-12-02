@@ -12,7 +12,14 @@ interface Props {
   resumeEpisode?: number;
 }
 
-export function AnimeCard({ media, className, rank, progress, resumeSeason, resumeEpisode }: Props) {
+export function AnimeCard({
+  media,
+  className,
+  rank,
+  progress,
+  resumeSeason,
+  resumeEpisode,
+}: Props) {
   const score = scoreOf(media);
   const title = titleOf(media);
   return (
@@ -38,10 +45,14 @@ export function AnimeCard({ media, className, rank, progress, resumeSeason, resu
         <div className="absolute inset-0 bg-linear-to-t from-background/70 via-transparent to-transparent" />
         <div className="absolute left-2 top-2 flex gap-1.5">
           {rank ? (
-            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">#{rank}</span>
+            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">
+              #{rank}
+            </span>
           ) : null}
           {progress ? (
-            <span className="glass rounded-full px-2 py-0.5 text-[11px] font-semibold">{progress.label}</span>
+            <span className="glass rounded-full px-2 py-0.5 text-[11px] font-semibold">
+              {progress.label}
+            </span>
           ) : score ? (
             <span className="glass inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold">
               <Star className="h-3 w-3 fill-primary text-primary" />
@@ -75,13 +86,25 @@ export function CardSkeleton() {
   );
 }
 
-export function AnimeGrid({ items, loading, rankOffset }: { items: Media[] | undefined; loading?: boolean; rankOffset?: number }) {
+export function AnimeGrid({
+  items,
+  loading,
+  rankOffset,
+}: {
+  items: Media[] | undefined;
+  loading?: boolean;
+  rankOffset?: number;
+}) {
   return (
     <div className="anime-grid">
       {loading && !items
         ? Array.from({ length: 18 }, (_, i) => <CardSkeleton key={i} />)
         : items?.map((m, i) => (
-            <AnimeCard key={m.id} media={m} {...(rankOffset !== undefined ? { rank: rankOffset + i + 1 } : {})} />
+            <AnimeCard
+              key={m.id}
+              media={m}
+              {...(rankOffset !== undefined ? { rank: rankOffset + i + 1 } : {})}
+            />
           ))}
     </div>
   );

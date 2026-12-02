@@ -11,7 +11,13 @@ export function LogoMark({ className }: { className?: string }) {
 
 export function Logo({ className, size = "md" }: { className?: string; size?: "md" | "lg" }) {
   return (
-    <span className={cn("inline-flex items-center gap-2 font-extrabold tracking-tight", size === "lg" ? "text-3xl" : "text-[15px]", className)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-2 font-extrabold tracking-tight",
+        size === "lg" ? "text-3xl" : "text-[15px]",
+        className,
+      )}
+    >
       <LogoMark className={size === "lg" ? "h-8 w-8" : "h-5 w-5"} />
       Nocturia
     </span>

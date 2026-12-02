@@ -10,6 +10,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
+import { Analytics } from "@vercel/analytics/react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -142,6 +143,7 @@ function RootShell({ children }: { children: ReactNode }) {
       <body>
         {children}
         <Scripts />
+        <Analytics />
       </body>
     </html>
   );
@@ -176,14 +178,21 @@ function RootContent() {
   useEffect(() => {
     const loadStatus = async () => {
       try {
-        const response = await fetch("/api/site/status", { cache: "no-store", credentials: "include" });
+        const response = await fetch("/api/site/status", {
+          cache: "no-store",
+          credentials: "include",
+        });
         if (!response.ok) return;
         const data = await response.json();
         setSiteStatus({
           isLocked: Boolean(data.isLocked),
           reasonType: typeof data.reasonType === "string" ? data.reasonType : "maintenance",
-          reasonTitle: typeof data.reasonTitle === "string" ? data.reasonTitle : "Site en maintenance",
-          reasonMessage: typeof data.reasonMessage === "string" ? data.reasonMessage : "Nocturia est temporairement indisponible.",
+          reasonTitle:
+            typeof data.reasonTitle === "string" ? data.reasonTitle : "Site en maintenance",
+          reasonMessage:
+            typeof data.reasonMessage === "string"
+              ? data.reasonMessage
+              : "Nocturia est temporairement indisponible.",
         });
       } catch (error) {
         console.error("[Root] Impossible de charger le statut du site:", error);
@@ -198,11 +207,29 @@ function RootContent() {
         <section className="max-w-lg rounded-3xl border border-red-500/20 bg-[#111216] p-8 text-center">
           <ShieldAlert className="mx-auto h-10 w-10 text-red-400" />
           <h1 className="mt-4 text-3xl font-extrabold">Compte suspendu</h1>
-          <p className="mt-3 text-muted-foreground">{user.banReason ?? "Votre compte a été suspendu."}</p>
-          {user.bannedAt ? <p className="mt-2 text-xs text-muted-foreground">{new Date(user.bannedAt).toLocaleString("fr-FR")}</p> : null}
+          <p className="mt-3 text-muted-foreground">
+            {user.banReason ?? "Votre compte a été suspendu."}
+          </p>
+          {user.bannedAt ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {new Date(user.bannedAt).toLocaleString("fr-FR")}
+            </p>
+          ) : null}
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <a href="https://discord.gg/B2umQkPBFS" target="_blank" rel="noopener noreferrer" className="rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white">Contacter sur Discord</a>
-            <button onClick={() => void signOut()} className="rounded-full border border-white/10 px-5 py-2.5 text-sm font-bold">Se déconnecter</button>
+            <a
+              href="https://discord.gg/B2umQkPBFS"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white"
+            >
+              Contacter sur Discord
+            </a>
+            <button
+              onClick={() => void signOut()}
+              className="rounded-full border border-white/10 px-5 py-2.5 text-sm font-bold"
+            >
+              Se déconnecter
+            </button>
           </div>
         </section>
       </main>
@@ -225,9 +252,18 @@ function RootContent() {
           </span>
           <h1 className="mt-5 text-3xl font-extrabold">{siteStatus.reasonTitle}</h1>
           <p className="mt-3 text-muted-foreground">{siteStatus.reasonMessage}</p>
-          <a href="https://discord.gg/B2umQkPBFS" target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white">Rejoindre le Discord</a>
+          <a
+            href="https://discord.gg/B2umQkPBFS"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-6 inline-flex rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white"
+          >
+            Rejoindre le Discord
+          </a>
           <div className="mt-5">
-            <Link to="/connexion" className="text-xs text-muted-foreground hover:text-foreground">Accès Fondateur</Link>
+            <Link to="/connexion" className="text-xs text-muted-foreground hover:text-foreground">
+              Accès Fondateur
+            </Link>
           </div>
         </section>
       </main>
@@ -238,11 +274,16 @@ function RootContent() {
     <>
       {siteStatus.isLocked && user?.role === "founder" ? (
         <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-full border border-amber-400/20 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-300">
-          Mode verrouillage actif — <a href="/admin" className="underline">Gérer dans /admin</a>
+          Mode verrouillage actif —{" "}
+          <a href="/admin" className="underline">
+            Gérer dans /admin
+          </a>
         </div>
       ) : null}
       {immersive ? null : <Navbar />}
-      <main><Outlet /></main>
+      <main>
+        <Outlet />
+      </main>
       {immersive ? null : <Footer />}
     </>
   );

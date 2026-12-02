@@ -30,9 +30,15 @@ export const Route = createFileRoute("/parametres")({
   head: () => ({
     meta: [
       { title: "Paramètres — Nocturia" },
-      { name: "description", content: "Personnalise l'apparence, l'accueil et l'expérience de lecture de Nocturia." },
+      {
+        name: "description",
+        content: "Personnalise l'apparence, l'accueil et l'expérience de lecture de Nocturia.",
+      },
       { property: "og:title", content: "Paramètres — Nocturia" },
-      { property: "og:description", content: "Thème, glassmorphism, blocs d'accueil et préférences de lecture." },
+      {
+        property: "og:description",
+        content: "Thème, glassmorphism, blocs d'accueil et préférences de lecture.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -46,7 +52,11 @@ const BLUR_OPTIONS: { value: GlassBlur; label: string; hint: string }[] = [
   { value: "intense", label: "Intense", hint: "Plus immersif" },
 ];
 
-const RADIUS_OPTIONS: { value: "square" | "rounded" | "very-rounded"; label: string; hint: string }[] = [
+const RADIUS_OPTIONS: {
+  value: "square" | "rounded" | "very-rounded";
+  label: string;
+  hint: string;
+}[] = [
   { value: "square", label: "Carré", hint: "Angles nets" },
   { value: "rounded", label: "Arrondi", hint: "Standard Nocturia" },
   { value: "very-rounded", label: "Très arrondi", hint: "Formes douces" },
@@ -120,11 +130,18 @@ function ChoiceGroup<T extends string>({
               onClick={() => onChange(option.value)}
               className={cn(
                 "rounded-xl px-3 py-3 text-left transition",
-                active ? "bg-primary text-primary-foreground glow-primary" : "text-foreground hover:bg-accent",
+                active
+                  ? "bg-primary text-primary-foreground glow-primary"
+                  : "text-foreground hover:bg-accent",
               )}
             >
               <span className="block text-sm font-bold">{option.label}</span>
-              <span className={cn("mt-0.5 block text-[11px]", active ? "text-primary-foreground/75" : "text-muted-foreground")}>
+              <span
+                className={cn(
+                  "mt-0.5 block text-[11px]",
+                  active ? "text-primary-foreground/75" : "text-muted-foreground",
+                )}
+              >
                 {option.hint}
               </span>
             </button>
@@ -191,7 +208,8 @@ function Parametres() {
       <div className="mx-auto max-w-6xl px-5 sm:px-10">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/55 px-4 py-3">
           <p className="text-xs text-muted-foreground">
-            <span className="font-bold text-foreground">Aperçu en direct.</span> Les styles glassmorphism utilisent les variables CSS du thème actif.
+            <span className="font-bold text-foreground">Aperçu en direct.</span> Les styles
+            glassmorphism utilisent les variables CSS du thème actif.
           </p>
           <Link to="/" className="text-xs font-bold text-primary transition hover:text-foreground">
             Voir l'accueil
@@ -200,13 +218,22 @@ function Parametres() {
 
         <Tabs defaultValue="appearance">
           <TabsList className="glass mb-8 grid h-auto w-full grid-cols-3 rounded-2xl p-1.5">
-            <TabsTrigger value="appearance" className="rounded-xl px-3 py-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
+            <TabsTrigger
+              value="appearance"
+              className="rounded-xl px-3 py-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none"
+            >
               Apparence
             </TabsTrigger>
-            <TabsTrigger value="home" className="rounded-xl px-3 py-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
+            <TabsTrigger
+              value="home"
+              className="rounded-xl px-3 py-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none"
+            >
               Accueil
             </TabsTrigger>
-            <TabsTrigger value="playback" className="rounded-xl px-3 py-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
+            <TabsTrigger
+              value="playback"
+              className="rounded-xl px-3 py-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none"
+            >
               Lecture
             </TabsTrigger>
           </TabsList>
@@ -240,7 +267,9 @@ function Parametres() {
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-bold">{theme.label}</span>
-                        <span className="block font-mono text-[11px] text-muted-foreground">{theme.hex}</span>
+                        <span className="block font-mono text-[11px] text-muted-foreground">
+                          {theme.hex}
+                        </span>
                       </span>
                     </button>
                   );
@@ -258,10 +287,19 @@ function Parametres() {
                   />
                   <span>
                     <span className="block text-sm font-bold">Accent personnalisé</span>
-                    <span className="block font-mono text-xs text-muted-foreground">{preferences.customAccent}</span>
+                    <span className="block font-mono text-xs text-muted-foreground">
+                      {preferences.customAccent}
+                    </span>
                   </span>
                 </span>
-                <span className={cn("rounded-full px-3 py-1 text-[11px] font-bold", preferences.theme === "custom" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
+                <span
+                  className={cn(
+                    "rounded-full px-3 py-1 text-[11px] font-bold",
+                    preferences.theme === "custom"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
                   {preferences.theme === "custom" ? "Actif" : "Utiliser"}
                 </span>
               </label>
@@ -273,12 +311,35 @@ function Parametres() {
               description="Ajuste la profondeur du verre dépoli, les angles et la densité des grilles d'animés sur l'ensemble du site."
             >
               <div className="space-y-6">
-                <ChoiceGroup label="Intensité du flou" value={preferences.glassBlur} options={BLUR_OPTIONS} onChange={setGlassBlur} />
-                <ChoiceGroup label="Arrondi des cartes et boutons" value={preferences.cornerRadius} options={RADIUS_OPTIONS} onChange={setCornerRadius} />
-                <ChoiceGroup label="Densité des grilles" value={preferences.gridDensity} options={DENSITY_OPTIONS} onChange={setGridDensity} />
-                <div className="grid grid-cols-4 gap-2 rounded-2xl border border-line bg-surface/60 p-4" aria-label="Aperçu de la densité">
+                <ChoiceGroup
+                  label="Intensité du flou"
+                  value={preferences.glassBlur}
+                  options={BLUR_OPTIONS}
+                  onChange={setGlassBlur}
+                />
+                <ChoiceGroup
+                  label="Arrondi des cartes et boutons"
+                  value={preferences.cornerRadius}
+                  options={RADIUS_OPTIONS}
+                  onChange={setCornerRadius}
+                />
+                <ChoiceGroup
+                  label="Densité des grilles"
+                  value={preferences.gridDensity}
+                  options={DENSITY_OPTIONS}
+                  onChange={setGridDensity}
+                />
+                <div
+                  className="grid grid-cols-4 gap-2 rounded-2xl border border-line bg-surface/60 p-4"
+                  aria-label="Aperçu de la densité"
+                >
                   {[0, 1, 2, 3, 4, 5, 6, 7].map((item) => {
-                    const visibleItems = preferences.gridDensity === "compact" ? 8 : preferences.gridDensity === "normal" ? 6 : 4;
+                    const visibleItems =
+                      preferences.gridDensity === "compact"
+                        ? 8
+                        : preferences.gridDensity === "normal"
+                          ? 6
+                          : 4;
                     return (
                       <span
                         key={item}
@@ -324,7 +385,8 @@ function Parametres() {
                       onDragEnd={() => setDraggedBlock(null)}
                       onDragOver={(event) => event.preventDefault()}
                       onDrop={() => {
-                        if (draggedBlock && draggedBlock !== block.id) reorderHomeBlock(draggedBlock, block.id);
+                        if (draggedBlock && draggedBlock !== block.id)
+                          reorderHomeBlock(draggedBlock, block.id);
                         setDraggedBlock(null);
                       }}
                       className={cn(
@@ -333,12 +395,17 @@ function Parametres() {
                         draggedBlock === block.id && "scale-[0.99] border-primary",
                       )}
                     >
-                      <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" aria-hidden="true" />
+                      <GripVertical
+                        className="h-4 w-4 cursor-grab text-muted-foreground"
+                        aria-hidden="true"
+                      />
                       <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/12 text-primary">
                         <Icon className="h-4 w-4" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-bold">{HOME_BLOCK_LABELS[block.id]}</span>
+                        <span className="block truncate text-sm font-bold">
+                          {HOME_BLOCK_LABELS[block.id]}
+                        </span>
                         <span className="block text-[11px] text-muted-foreground">
                           {block.visible ? "Affiché sur l'accueil" : "Masqué sur l'accueil"}
                         </span>
@@ -373,7 +440,9 @@ function Parametres() {
                   );
                 })}
               </div>
-              <p className="mt-4 text-xs text-muted-foreground">Tu peux aussi saisir un bloc et le déplacer à la souris.</p>
+              <p className="mt-4 text-xs text-muted-foreground">
+                Tu peux aussi saisir un bloc et le déplacer à la souris.
+              </p>
             </SettingSection>
           </TabsContent>
 
@@ -388,7 +457,11 @@ function Parametres() {
                   label="Langue par défaut"
                   value={preferences.defaultLanguage}
                   options={[
-                    { value: "VOSTFR" as const, label: "VOSTFR", hint: "Version originale sous-titrée" },
+                    {
+                      value: "VOSTFR" as const,
+                      label: "VOSTFR",
+                      hint: "Version originale sous-titrée",
+                    },
                     { value: "VF" as const, label: "VF", hint: "Version française doublée" },
                   ]}
                   onChange={(value: DefaultLanguage) => setDefaultLanguage(value)}
@@ -413,14 +486,20 @@ function Parametres() {
         <div className="mt-10 flex flex-col items-center justify-between gap-4 rounded-3xl border border-line bg-surface/60 p-5 sm:flex-row sm:p-6">
           <div>
             <p className="text-sm font-bold">Réinitialiser tous les réglages</p>
-            <p className="mt-1 text-xs text-muted-foreground">Restaure le thème, l'accueil et les préférences de lecture par défaut.</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Restaure le thème, l'accueil et les préférences de lecture par défaut.
+            </p>
           </div>
           <button
             type="button"
             onClick={handleReset}
             className="glass inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition hover:border-ring"
           >
-            {resetDone ? <Check className="h-4 w-4 text-primary" /> : <RotateCcw className="h-4 w-4" />}
+            {resetDone ? (
+              <Check className="h-4 w-4 text-primary" />
+            ) : (
+              <RotateCcw className="h-4 w-4" />
+            )}
             {resetDone ? "Réglages réinitialisés" : "Réinitialiser tout par défaut"}
           </button>
         </div>

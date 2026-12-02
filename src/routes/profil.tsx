@@ -114,11 +114,12 @@ function ProfilPage() {
   }, {});
   const preferredLanguage = preferences.defaultLanguage ?? "—";
 
-  const avatarUrl = activeProfile.avatarSource === "anilist"
-    ? activeProfile.avatarUrl
-    : activeProfile.avatarSource === "discord"
-      ? buildDiscordAvatarUrl(user?.discordId, activeProfile.avatarUrl ?? user?.avatar, 256)
-      : null;
+  const avatarUrl =
+    activeProfile.avatarSource === "anilist"
+      ? activeProfile.avatarUrl
+      : activeProfile.avatarSource === "discord"
+        ? buildDiscordAvatarUrl(user?.discordId, activeProfile.avatarUrl ?? user?.avatar, 256)
+        : null;
   const bannerUrl = activeProfile.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
   const initials = activeProfile.name.trim().charAt(0).toUpperCase() || "?";
 
@@ -238,7 +239,10 @@ function ProfilPage() {
               icon: <Languages className="h-5 w-5 text-discord" />,
             },
           ].map((stat) => (
-            <div key={stat.label} className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
+            <div
+              key={stat.label}
+              className="rounded-2xl border border-white/10 bg-white/[0.02] p-5"
+            >
               <div className="flex items-center gap-3">
                 <div className="rounded-lg bg-primary/10 p-2 text-primary">{stat.icon}</div>
                 <div>

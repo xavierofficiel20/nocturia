@@ -31,14 +31,16 @@ interface UserProfile {
   isBanned?: boolean;
   banReason?: string | null;
   bannedAt?: string | null;
-  permissions?: {
-    canLockSite: boolean;
-    canManageRoles: boolean;
-    canViewSensitiveInfo: boolean;
-    canBanUsers: boolean;
-    canKickUsers: boolean;
-    canViewAccountInfo: boolean;
-  } | undefined;
+  permissions?:
+    | {
+        canLockSite: boolean;
+        canManageRoles: boolean;
+        canViewSensitiveInfo: boolean;
+        canBanUsers: boolean;
+        canKickUsers: boolean;
+        canViewAccountInfo: boolean;
+      }
+    | undefined;
 }
 
 interface AuthContextValue {
@@ -131,7 +133,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Note: on utilise un event personnalisé pour notifier le ProfileProvider
     // On utilise setTimeout pour laisser le temps au state de se mettre à jour
     setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("nocturia:auth-changed", { detail: { authenticated: true } }));
+      window.dispatchEvent(
+        new CustomEvent("nocturia:auth-changed", { detail: { authenticated: true } }),
+      );
     }, 0);
   }, [fetchUser]);
 

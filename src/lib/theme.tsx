@@ -133,7 +133,11 @@ function normalizeHomeBlocks(value: unknown): HomeBlockPreference[] {
 }
 
 function normalizePreferences(value: unknown): ThemePreferences {
-  if (!value || typeof value !== "object") return { ...DEFAULT_PREFERENCES, homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })) };
+  if (!value || typeof value !== "object")
+    return {
+      ...DEFAULT_PREFERENCES,
+      homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
+    };
 
   const candidate = value as Partial<Record<keyof ThemePreferences, unknown>>;
   const theme: ThemeSelection =
@@ -160,7 +164,9 @@ function normalizePreferences(value: unknown): ThemePreferences {
       ? candidate.gridDensity
       : DEFAULT_PREFERENCES.gridDensity,
     cinemaMode:
-      typeof candidate.cinemaMode === "boolean" ? candidate.cinemaMode : DEFAULT_PREFERENCES.cinemaMode,
+      typeof candidate.cinemaMode === "boolean"
+        ? candidate.cinemaMode
+        : DEFAULT_PREFERENCES.cinemaMode,
     defaultLanguage: isOneOf(candidate.defaultLanguage, ["VOSTFR", "VF"] as const)
       ? candidate.defaultLanguage
       : DEFAULT_PREFERENCES.defaultLanguage,
@@ -185,7 +191,8 @@ function readableForeground(hex: string): "#09090b" | "#ffffff" {
   const channels = [red, green, blue].map((channel) =>
     channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
   );
-  const luminance = 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
+  const luminance =
+    0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
   return luminance > 0.46 ? "#09090b" : "#ffffff";
 }
 
@@ -201,11 +208,12 @@ const RADIUS_VALUES: Record<CornerRadius, string> = {
   "very-rounded": "1.25rem",
 };
 
-const GRID_DENSITY_VALUES: Record<GridDensity, { columns: string; gap: string; rowWidth: string }> = {
-  compact: { columns: "3 4 5 6 8", gap: "1.25rem 0.75rem", rowWidth: "13%" },
-  normal: { columns: "3 4 5 6 6", gap: "1.75rem 1rem", rowWidth: "15.5%" },
-  large: { columns: "2 3 4 5 5", gap: "2rem 1.25rem", rowWidth: "19%" },
-};
+const GRID_DENSITY_VALUES: Record<GridDensity, { columns: string; gap: string; rowWidth: string }> =
+  {
+    compact: { columns: "3 4 5 6 8", gap: "1.25rem 0.75rem", rowWidth: "13%" },
+    normal: { columns: "3 4 5 6 6", gap: "1.75rem 1rem", rowWidth: "15.5%" },
+    large: { columns: "2 3 4 5 5", gap: "2rem 1.25rem", rowWidth: "19%" },
+  };
 
 function applyPreferences(preferences: ThemePreferences) {
   const root = document.documentElement;
@@ -300,10 +308,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           // Appliquer aussi default_language et theme depuis les settings plats
           const merged: ThemePreferences = {
             ...cloudPrefs,
-            defaultLanguage: (
-              data.settings.preferredLanguage ??
-              data.settings.default_language
-            ) as ThemePreferences["defaultLanguage"] ?? cloudPrefs.defaultLanguage,
+            defaultLanguage:
+              ((data.settings.preferredLanguage ??
+                data.settings.default_language) as ThemePreferences["defaultLanguage"]) ??
+              cloudPrefs.defaultLanguage,
             theme: (data.settings.theme as ThemePreferences["theme"]) ?? cloudPrefs.theme,
           };
           setPreferences(merged);
@@ -359,7 +367,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setCustomAccent = useCallback((accent: string) => {
     if (!/^#[0-9a-f]{6}$/i.test(accent)) return;
-    setPreferences((current) => ({ ...current, theme: "custom", customAccent: accent.toLowerCase() }));
+    setPreferences((current) => ({
+      ...current,
+      theme: "custom",
+      customAccent: accent.toLowerCase(),
+    }));
   }, []);
 
   const setGlassBlur = useCallback((glassBlur: GlassBlur) => {
@@ -468,7 +480,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <ThemePreferencesContext.Provider value={value}>{children}</ThemePreferencesContext.Provider>;
+  return (
+    <ThemePreferencesContext.Provider value={value}>{children}</ThemePreferencesContext.Provider>
+  );
 }
 
 export const useThemePreferences = () => useContext(ThemePreferencesContext);

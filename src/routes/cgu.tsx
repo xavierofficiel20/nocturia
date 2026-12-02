@@ -6,9 +6,16 @@ export const Route = createFileRoute("/cgu")({
   head: () => ({
     meta: [
       { title: "Conditions d'utilisation — Nocturia" },
-      { name: "description", content: "Conditions d'utilisation, règles communautaires et procédure de signalement de Nocturia." },
+      {
+        name: "description",
+        content:
+          "Conditions d'utilisation, règles communautaires et procédure de signalement de Nocturia.",
+      },
       { property: "og:title", content: "Conditions d'utilisation — Nocturia" },
-      { property: "og:description", content: "Règles d'utilisation et de signalement du projet communautaire Nocturia." },
+      {
+        property: "og:description",
+        content: "Règles d'utilisation et de signalement du projet communautaire Nocturia.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -58,7 +65,8 @@ function Cgu() {
   return (
     <div className="pb-10">
       <PageHeader eyebrow="Cadre d'utilisation" title="Conditions d'utilisation">
-        Les règles qui permettent à Nocturia de rester un espace communautaire fiable, respectueux et non commercial.
+        Les règles qui permettent à Nocturia de rester un espace communautaire fiable, respectueux
+        et non commercial.
       </PageHeader>
 
       <div className="mx-auto max-w-4xl space-y-5 px-5 sm:px-10">
@@ -66,12 +74,16 @@ function Cgu() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Nocturia</p>
-              <p className="mt-1 text-sm text-muted-foreground">Conditions générales d'utilisation</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Conditions générales d'utilisation
+              </p>
             </div>
             <p className="text-xs text-muted-foreground">Version du 29 novembre 2026</p>
           </div>
           <p className="mt-5 text-sm leading-7 text-muted-foreground">
-            Ces conditions s'appliquent à toutes les personnes qui consultent Nocturia. Elles peuvent être ajustées afin de tenir compte de l'évolution du projet ou des obligations applicables.
+            Ces conditions s'appliquent à toutes les personnes qui consultent Nocturia. Elles
+            peuvent être ajustées afin de tenir compte de l'évolution du projet ou des obligations
+            applicables.
           </p>
         </section>
 
@@ -84,7 +96,9 @@ function Cgu() {
               <h2 className="pt-1.5 text-xl font-bold tracking-tight">{title}</h2>
             </div>
             <div className="mt-5 space-y-4 text-sm leading-7 text-muted-foreground">
-              {paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+              {paragraphs.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
             </div>
           </section>
         ))}
@@ -98,7 +112,8 @@ function Cgu() {
               <h2 className="text-xl font-bold tracking-tight">5. Signalement et procédure DMCA</h2>
               <div className="mt-4 space-y-4 text-sm leading-7 text-muted-foreground">
                 <p>
-                  Toute demande relative à une infringement de droit d'auteur, à un contenu tiers, à une menace pour la sécurité ou à une autre violation doit être adressée à :
+                  Toute demande relative à une infringement de droit d'auteur, à un contenu tiers, à
+                  une menace pour la sécurité ou à une autre violation doit être adressée à :
                 </p>
                 <a
                   href="mailto:nocturia.contact.professionel@gmail.com?subject=Signalement%20DMCA%20Nocturia"
@@ -107,10 +122,16 @@ function Cgu() {
                   nocturia.contact.professionel@gmail.com
                 </a>
                 <p>
-                  Pour permettre l'examen de la demande, celle-ci doit dans la mesure du possible indiquer l'URL concernée, la nature précise de la demande, les éléments justifiant ton autorisation ou ton intérêt à agir, ainsi que l'adresse de contact du requérant. Un signalement complet peut être traité plus rapidement.
+                  Pour permettre l'examen de la demande, celle-ci doit dans la mesure du possible
+                  indiquer l'URL concernée, la nature précise de la demande, les éléments justifiant
+                  ton autorisation ou ton intérêt à agir, ainsi que l'adresse de contact du
+                  requérant. Un signalement complet peut être traité plus rapidement.
                 </p>
                 <p>
-                  L'équipe examine les signalements, demande des précisions lorsque cela est nécessaire et prend, dans les limites de ses moyens, les mesures appropriées. Les demandes abusives, manifestement frauduleuses ou hors sujet ne peuvent donner lieu à une intervention.
+                  L'équipe examine les signalements, demande des précisions lorsque cela est
+                  nécessaire et prend, dans les limites de ses moyens, les mesures appropriées. Les
+                  demandes abusives, manifestement frauduleuses ou hors sujet ne peuvent donner lieu
+                  à une intervention.
                 </p>
               </div>
             </div>
@@ -125,7 +146,15 @@ function Cgu() {
             <div>
               <h2 className="text-xl font-bold tracking-tight">6. Contact et droit applicable</h2>
               <p className="mt-4 text-sm leading-7 text-muted-foreground">
-                Pour toute question relative aux présentes conditions, utilise l'adresse <a href="mailto:nocturia.contact.professionel@gmail.com" className="font-semibold text-primary hover:text-foreground">nocturia.contact.professionel@gmail.com</a>. Les règles applicables sont celles du pays dans lequel l'équipe du projet est établie, sous réserve des droits impératifs prévus par la loi.
+                Pour toute question relative aux présentes conditions, utilise l'adresse{" "}
+                <a
+                  href="mailto:nocturia.contact.professionel@gmail.com"
+                  className="font-semibold text-primary hover:text-foreground"
+                >
+                  nocturia.contact.professionel@gmail.com
+                </a>
+                . Les règles applicables sont celles du pays dans lequel l'équipe du projet est
+                établie, sous réserve des droits impératifs prévus par la loi.
               </p>
             </div>
           </div>

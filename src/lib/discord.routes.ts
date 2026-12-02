@@ -1,7 +1,6 @@
 const INVITE_CODE = "B2umQkPBFS";
 const INVITE_URL = `https://discord.gg/${INVITE_CODE}`;
-const DISCORD_STATS_URL =
-  `https://discord.com/api/v10/invites/${INVITE_CODE}?with_counts=true&with_expiration=true`;
+const DISCORD_STATS_URL = `https://discord.com/api/v10/invites/${INVITE_CODE}?with_counts=true&with_expiration=true`;
 
 interface DiscordStats {
   ok: boolean;
@@ -12,9 +11,7 @@ interface DiscordStats {
   inviteUrl: string;
 }
 
-let statsCache:
-  | { expiresAt: number; stats: DiscordStats }
-  | null = null;
+let statsCache: { expiresAt: number; stats: DiscordStats } | null = null;
 
 function jsonStats(stats: DiscordStats, status = 200): Response {
   return new Response(JSON.stringify(stats), {
@@ -67,14 +64,12 @@ export async function handleDiscordStats(request: Request): Promise<Response | n
     });
 
     if (!response.ok) {
-      console.error(
-        `[Discord Stats] Discord a répondu ${response.status} ${response.statusText}`,
-      );
+      console.error(`[Discord Stats] Discord a répondu ${response.status} ${response.statusText}`);
       const fallback = fallbackStats();
       return jsonStats(fallback, 200);
     }
 
-    const payload = await response.json() as {
+    const payload = (await response.json()) as {
       approximate_member_count?: unknown;
       approximate_presence_count?: unknown;
       guild?: {
@@ -86,18 +81,20 @@ export async function handleDiscordStats(request: Request): Promise<Response | n
 
     const stats: DiscordStats = {
       ok: true,
-      memberCount: Number(payload.approximate_member_count) > 0
-        ? Number(payload.approximate_member_count)
-        : 0,
-      onlineCount: Number(payload.approximate_presence_count) > 0
-        ? Number(payload.approximate_presence_count)
-        : 0,
-      boostCount: Number(payload.guild?.premium_subscription_count) > 0
-        ? Number(payload.guild?.premium_subscription_count)
-        : 0,
-      serverName: typeof payload.guild?.name === "string" && payload.guild.name.trim()
-        ? payload.guild.name
-        : "Nocturia",
+      memberCount:
+        Number(payload.approximate_member_count) > 0 ? Number(payload.approximate_member_count) : 0,
+      onlineCount:
+        Number(payload.approximate_presence_count) > 0
+          ? Number(payload.approximate_presence_count)
+          : 0,
+      boostCount:
+        Number(payload.guild?.premium_subscription_count) > 0
+          ? Number(payload.guild?.premium_subscription_count)
+          : 0,
+      serverName:
+        typeof payload.guild?.name === "string" && payload.guild.name.trim()
+          ? payload.guild.name
+          : "Nocturia",
       inviteUrl: INVITE_URL,
     };
 

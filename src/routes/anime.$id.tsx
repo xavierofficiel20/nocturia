@@ -3,7 +3,14 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Heart, Play, Plus, Star, Volume2, VolumeX } from "lucide-react";
 import {
-  animeQuery, cleanDescription, episodeCount, FORMAT_LABELS, SEASON_LABELS, STATUS_LABELS, titleOf, type MediaDetail,
+  animeQuery,
+  cleanDescription,
+  episodeCount,
+  FORMAT_LABELS,
+  SEASON_LABELS,
+  STATUS_LABELS,
+  titleOf,
+  type MediaDetail,
 } from "@/lib/anilist";
 import AnimePlayer from "@/components/nocturia/AnimePlayer";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
@@ -21,15 +28,27 @@ export const Route = createFileRoute("/anime/$id")({
   head: () => ({
     meta: [
       { title: "Fiche animé — Nocturia" },
-      { name: "description", content: "Synopsis, épisodes, personnages et recommandations sur Nocturia." },
+      {
+        name: "description",
+        content: "Synopsis, épisodes, personnages et recommandations sur Nocturia.",
+      },
       { property: "og:title", content: "Fiche animé — Nocturia" },
-      { property: "og:description", content: "Regarde, découvre les personnages et les recommandations." },
+      {
+        property: "og:description",
+        content: "Regarde, découvre les personnages et les recommandations.",
+      },
       { property: "og:type", content: "video.tv_show" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: AnimePage,
-  errorComponent: () => <div className="pt-32"><div className="mx-auto max-w-3xl px-5"><ErrorNote /></div></div>,
+  errorComponent: () => (
+    <div className="pt-32">
+      <div className="mx-auto max-w-3xl px-5">
+        <ErrorNote />
+      </div>
+    </div>
+  ),
   notFoundComponent: NotFoundAnime,
 });
 function NotFoundAnime() {
@@ -37,7 +56,12 @@ function NotFoundAnime() {
     <div className="mx-auto max-w-xl px-5 pt-40 text-center">
       <h1 className="text-3xl font-extrabold">Animé introuvable</h1>
       <p className="mt-2 text-muted-foreground">Cet animé n'existe pas ou n'est plus disponible.</p>
-      <Link to="/catalogue" className="mt-6 inline-block rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground">Parcourir le catalogue</Link>
+      <Link
+        to="/catalogue"
+        className="mt-6 inline-block rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground"
+      >
+        Parcourir le catalogue
+      </Link>
     </div>
   );
 }
@@ -47,7 +71,12 @@ function AnimePage() {
   const { id } = Route.useLoaderData();
   const { data, isLoading, isError, error } = useQuery(animeQuery(id));
   if (isLoading) return <div className="h-[70vh] animate-pulse bg-surface" />;
-  if (isError) return <div className="mx-auto max-w-3xl px-5 pt-32"><ErrorNote message={error.message} /></div>;
+  if (isError)
+    return (
+      <div className="mx-auto max-w-3xl px-5 pt-32">
+        <ErrorNote message={error.message} />
+      </div>
+    );
   if (!data) return <NotFoundAnime />;
   return <AnimeView key={data.id} media={data} />;
 }
@@ -124,9 +153,13 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const badges = [
     media.popularity ? `${Math.round(media.popularity / 1000)} k membres` : null,
     studio ? `Studio ${studio}` : null,
-    media.season && media.seasonYear ? `${SEASON_LABELS[media.season]} ${media.seasonYear}` : media.seasonYear ? String(media.seasonYear) : null,
+    media.season && media.seasonYear
+      ? `${SEASON_LABELS[media.season]} ${media.seasonYear}`
+      : media.seasonYear
+        ? String(media.seasonYear)
+        : null,
     `${total} épisodes`,
-    media.format ? FORMAT_LABELS[media.format] ?? media.format : null,
+    media.format ? (FORMAT_LABELS[media.format] ?? media.format) : null,
   ].filter(Boolean) as string[];
   const handleListToggle = async () => {
     if (!activeProfileId) return;
@@ -170,7 +203,12 @@ function AnimeView({ media }: { media: MediaDetail }) {
       <section className="relative isolate min-h-[34rem] overflow-hidden pt-28">
         <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
           {fallbackImage ? (
-            <img src={fallbackImage} alt="" fetchPriority="high" className="absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-50 blur-xl" />
+            <img
+              src={fallbackImage}
+              alt=""
+              fetchPriority="high"
+              className="absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-50 blur-xl"
+            />
           ) : (
             <div className="absolute inset-0 z-0 bg-surface" />
           )}
@@ -190,28 +228,61 @@ function AnimeView({ media }: { media: MediaDetail }) {
           <div className="absolute inset-x-0 bottom-0 z-10 h-32 bg-linear-to-t from-[var(--background)] via-[var(--background)]/75 to-transparent" />
         </div>
         <div className="relative z-20 mx-auto grid max-w-[1400px] gap-8 px-5 pb-12 sm:px-10 md:grid-cols-[250px_minmax(0,1fr)] md:items-center">
-          <img src={media.coverImage.extraLarge ?? media.coverImage.large ?? ""} alt={title} className="w-44 rounded-2xl object-cover shadow-2xl ring-1 ring-line md:w-full" />
+          <img
+            src={media.coverImage.extraLarge ?? media.coverImage.large ?? ""}
+            alt={title}
+            className="w-44 rounded-2xl object-cover shadow-2xl ring-1 ring-line md:w-full"
+          />
           <div className="min-w-0">
             <div className="flex flex-wrap gap-2 text-xs font-semibold">
               {media.averageScore ? (
-                <span className="glass inline-flex items-center gap-1 rounded-full px-3 py-1.5"><Star className="h-3 w-3 fill-primary text-primary" />{(media.averageScore / 10).toFixed(1)}</span>
+                <span className="glass inline-flex items-center gap-1 rounded-full px-3 py-1.5">
+                  <Star className="h-3 w-3 fill-primary text-primary" />
+                  {(media.averageScore / 10).toFixed(1)}
+                </span>
               ) : null}
-              {badges.map((b) => <span key={b} className="glass rounded-full px-3 py-1.5">{b}</span>)}
+              {badges.map((b) => (
+                <span key={b} className="glass rounded-full px-3 py-1.5">
+                  {b}
+                </span>
+              ))}
               {media.status ? (
-                <span className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5"><span className="h-1.5 w-1.5 rounded-full bg-primary" />{STATUS_LABELS[media.status] ?? media.status}</span>
+                <span className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                  {STATUS_LABELS[media.status] ?? media.status}
+                </span>
               ) : null}
             </div>
-            <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-balance sm:text-6xl">{title}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{[media.title.native, media.title.romaji].filter(Boolean).join(" · ")}</p>
-            <p className="mt-4 line-clamp-4 max-w-3xl text-sm leading-relaxed text-muted-foreground sm:text-base">{cleanDescription(media.description)}</p>
+            <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-balance sm:text-6xl">
+              {title}
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {[media.title.native, media.title.romaji].filter(Boolean).join(" · ")}
+            </p>
+            <p className="mt-4 line-clamp-4 max-w-3xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+              {cleanDescription(media.description)}
+            </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={handleWatchClick} className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
+              <button
+                type="button"
+                onClick={handleWatchClick}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110"
+              >
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </button>
-              <button onClick={() => void handleListToggle()} className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring">
-                {inList ? <Check className="h-4 w-4 text-primary" /> : <Plus className="h-4 w-4" />} {inList ? "Dans ma liste" : "Ajouter à ma liste"}
+              <button
+                onClick={() => void handleListToggle()}
+                className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring"
+              >
+                {inList ? <Check className="h-4 w-4 text-primary" /> : <Plus className="h-4 w-4" />}{" "}
+                {inList ? "Dans ma liste" : "Ajouter à ma liste"}
               </button>
-              <button onClick={() => void handleFavoriteToggle()} aria-label="Favori" aria-pressed={fav} className="glass grid h-12 w-12 place-items-center rounded-full transition hover:border-ring">
+              <button
+                onClick={() => void handleFavoriteToggle()}
+                aria-label="Favori"
+                aria-pressed={fav}
+                className="glass grid h-12 w-12 place-items-center rounded-full transition hover:border-ring"
+              >
                 <Heart className={cn("h-4 w-4", fav && "fill-primary text-primary")} />
               </button>
             </div>
@@ -220,7 +291,9 @@ function AnimeView({ media }: { media: MediaDetail }) {
         {showTrailer && trailerUrl ? (
           <button
             onClick={toggleTrailerSound}
-            aria-label={muted ? "Activer le son de la bande-annonce" : "Couper le son de la bande-annonce"}
+            aria-label={
+              muted ? "Activer le son de la bande-annonce" : "Couper le son de la bande-annonce"
+            }
             className="glass absolute bottom-6 right-5 z-20 grid h-11 w-11 place-items-center rounded-full transition hover:border-ring sm:right-10"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -228,11 +301,25 @@ function AnimeView({ media }: { media: MediaDetail }) {
         ) : null}
       </section>
       <div className="mx-auto max-w-[1400px] px-5 sm:px-10">
-        <div role="tablist" className="no-scrollbar flex gap-2 overflow-x-auto border-b border-line">
+        <div
+          role="tablist"
+          className="no-scrollbar flex gap-2 overflow-x-auto border-b border-line"
+        >
           {TABS.map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn("relative whitespace-nowrap px-4 py-3.5 text-sm font-semibold transition", tab === t ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={cn(
+                "relative whitespace-nowrap px-4 py-3.5 text-sm font-semibold transition",
+                tab === t ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
               {t}
-              {tab === t ? <span className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary" /> : null}
+              {tab === t ? (
+                <span className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary" />
+              ) : null}
             </button>
           ))}
         </div>
@@ -260,18 +347,41 @@ function AnimeView({ media }: { media: MediaDetail }) {
         ) : null}
         {tab === "Personnages" ? (
           <div className="grid gap-3 pt-8 sm:grid-cols-2 lg:grid-cols-3">
-            {media.characters.edges.length === 0 ? <p className="text-muted-foreground">Aucun personnage renseigné.</p> : null}
+            {media.characters.edges.length === 0 ? (
+              <p className="text-muted-foreground">Aucun personnage renseigné.</p>
+            ) : null}
             {media.characters.edges.map((c) => {
               const va = c.voiceActors[0];
               return (
-                <div key={c.node.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-surface p-2.5">
-                  <img src={c.node.image.large ?? ""} alt={c.node.name.full} loading="lazy" className="h-16 w-12 rounded-lg object-cover" />
+                <div
+                  key={c.node.id}
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-surface p-2.5"
+                >
+                  <img
+                    src={c.node.image.large ?? ""}
+                    alt={c.node.name.full}
+                    loading="lazy"
+                    className="h-16 w-12 rounded-lg object-cover"
+                  />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{c.node.name.full}</p>
-                    <p className="text-xs text-muted-foreground">{c.role === "MAIN" ? "Principal" : "Secondaire"}</p>
-                    {va ? <p className="truncate text-xs text-muted-foreground">VO : {va.name.full}</p> : null}
+                    <p className="text-xs text-muted-foreground">
+                      {c.role === "MAIN" ? "Principal" : "Secondaire"}
+                    </p>
+                    {va ? (
+                      <p className="truncate text-xs text-muted-foreground">VO : {va.name.full}</p>
+                    ) : null}
                   </div>
-                  {va?.image.large ? <img src={va.image.large} alt={va.name.full} loading="lazy" className="h-12 w-12 rounded-full object-cover ring-1 ring-line" /> : <span />}
+                  {va?.image.large ? (
+                    <img
+                      src={va.image.large}
+                      alt={va.name.full}
+                      loading="lazy"
+                      className="h-12 w-12 rounded-full object-cover ring-1 ring-line"
+                    />
+                  ) : (
+                    <span />
+                  )}
                 </div>
               );
             })}
@@ -279,8 +389,14 @@ function AnimeView({ media }: { media: MediaDetail }) {
         ) : null}
         {tab === "Recommandations" ? (
           <div className="grid grid-cols-2 gap-x-4 gap-y-7 pt-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {media.recommendations.nodes.filter((n) => n.mediaRecommendation).length === 0 ? <p className="col-span-full text-muted-foreground">Pas encore de recommandations.</p> : null}
-            {media.recommendations.nodes.map((n) => n.mediaRecommendation ? <AnimeCard key={n.mediaRecommendation.id} media={n.mediaRecommendation} /> : null)}
+            {media.recommendations.nodes.filter((n) => n.mediaRecommendation).length === 0 ? (
+              <p className="col-span-full text-muted-foreground">Pas encore de recommandations.</p>
+            ) : null}
+            {media.recommendations.nodes.map((n) =>
+              n.mediaRecommendation ? (
+                <AnimeCard key={n.mediaRecommendation.id} media={n.mediaRecommendation} />
+              ) : null,
+            )}
           </div>
         ) : null}
       </div>

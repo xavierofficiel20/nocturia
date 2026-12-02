@@ -9,7 +9,11 @@ export const Route = createFileRoute("/communaute")({
   head: () => ({
     meta: [
       { title: "Communauté — Nocturia" },
-      { name: "description", content: "Rejoins la communauté Nocturia sur Discord : discussions, soirées visionnage et événements." },
+      {
+        name: "description",
+        content:
+          "Rejoins la communauté Nocturia sur Discord : discussions, soirées visionnage et événements.",
+      },
       { property: "og:title", content: "Communauté — Nocturia" },
       { property: "og:description", content: "Le serveur Discord Nocturia." },
       { property: "og:type", content: "website" },
@@ -79,20 +83,30 @@ function Communaute() {
 
   return (
     <div>
-      <PageHeader eyebrow="Ensemble" title="Communauté">Discute, débats et regarde à plusieurs avec les membres de Nocturia.</PageHeader>
+      <PageHeader eyebrow="Ensemble" title="Communauté">
+        Discute, débats et regarde à plusieurs avec les membres de Nocturia.
+      </PageHeader>
       <div className="mx-auto grid max-w-[1400px] gap-6 px-5 sm:px-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <section className="glass relative isolate overflow-hidden rounded-3xl p-8 sm:p-10">
           <div className="absolute -right-24 -top-24 -z-10 h-80 w-80 rounded-full bg-discord/30 blur-[100px]" />
           <div className="absolute -bottom-24 left-10 -z-10 h-64 w-64 rounded-full bg-primary/25 blur-[100px]" />
           <div className="flex items-center gap-4">
-            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-discord text-discord-foreground"><DiscordIcon className="h-8 w-8" /></span>
+            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-discord text-discord-foreground">
+              <DiscordIcon className="h-8 w-8" />
+            </span>
             <div>
               <Logo />
-              <p className="text-sm text-muted-foreground">{stats.serverName} — Serveur Discord officiel</p>
+              <p className="text-sm text-muted-foreground">
+                {stats.serverName} — Serveur Discord officiel
+              </p>
             </div>
           </div>
-          <h2 className="mt-8 text-3xl font-extrabold tracking-tight sm:text-4xl">Le QG des fans d'animés.</h2>
-          <p className="mt-3 max-w-lg text-muted-foreground">Alertes de sorties, discussions animés, jeux gacha et soirées visionnage en vocal.</p>
+          <h2 className="mt-8 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Le QG des fans d'animés.
+          </h2>
+          <p className="mt-3 max-w-lg text-muted-foreground">
+            Alertes de sorties, discussions animés, jeux gacha et soirées visionnage en vocal.
+          </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <a
               href={INVITE_URL}
@@ -102,7 +116,10 @@ function Communaute() {
             >
               <DiscordIcon className="h-5 w-5" /> Rejoindre le serveur
             </a>
-            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground"><span className="h-2 w-2 animate-pulse rounded-full bg-chart-2" />{formatCount(stats.onlineCount)} membres en ligne</span>
+            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-chart-2" />
+              {formatCount(stats.onlineCount)} membres en ligne
+            </span>
           </div>
         </section>
         <section className="grid grid-cols-2 gap-4">
@@ -122,11 +139,15 @@ function Communaute() {
               </span>
               <div>
                 <h3 className="text-lg font-bold">Objectif communautaire</h3>
-                <p className="text-sm text-muted-foreground">Cap sur les 1 000 membres sur le serveur Discord Nocturia</p>
+                <p className="text-sm text-muted-foreground">
+                  Cap sur les 1 000 membres sur le serveur Discord Nocturia
+                </p>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold">{formatCount(safeMembers)} / 1 000 membres</span>
+              <span className="text-sm font-semibold">
+                {formatCount(safeMembers)} / 1 000 membres
+              </span>
               <span className="rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-xs font-bold text-cyan-300">
                 {progressPercent.toFixed(1).replace(".", ",")} %
               </span>
@@ -153,8 +174,12 @@ function Communaute() {
             </span>
             <div className="flex items-center gap-2">
               {[250, 500, 750, 1000].map((milestone, index) => (
-                <span key={milestone} className={safeMembers >= milestone ? "font-bold text-cyan-300" : ""}>
-                  {index > 0 ? "· " : ""}{formatCount(milestone)}
+                <span
+                  key={milestone}
+                  className={safeMembers >= milestone ? "font-bold text-cyan-300" : ""}
+                >
+                  {index > 0 ? "· " : ""}
+                  {formatCount(milestone)}
                 </span>
               ))}
             </div>

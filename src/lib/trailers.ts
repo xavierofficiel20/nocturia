@@ -12,7 +12,10 @@ export function trailerProvider(site: string | undefined): TrailerProvider | nul
   return null;
 }
 
-export function trailerEmbedUrl(trailer: MediaTrailer | null | undefined, muted: boolean): string | null {
+export function trailerEmbedUrl(
+  trailer: MediaTrailer | null | undefined,
+  muted: boolean,
+): string | null {
   if (!trailer) return null;
   const provider = trailerProvider(trailer.site);
   if (!provider) return null;

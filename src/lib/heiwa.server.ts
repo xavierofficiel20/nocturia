@@ -46,9 +46,7 @@ async function loadFribbAnimeMapping(): Promise<Map<number, FribbAnimeMapping>> 
       const tmdbValues = record["themoviedb_id"];
       if (!tmdbValues || typeof tmdbValues !== "object") continue;
       const ids = tmdbValues as Record<string, unknown>;
-      const type = record["type"] === "MOVIE" || (ids["movie"] && !ids["tv"])
-        ? "movie"
-        : "tv";
+      const type = record["type"] === "MOVIE" || (ids["movie"] && !ids["tv"]) ? "movie" : "tv";
       const tmdbId = Number(ids[type]);
       if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) continue;
       cache.map.set(anilistId, { tmdbId, type });
@@ -75,9 +73,9 @@ async function findFribbMapping(
 ): Promise<FribbAnimeMapping | null> {
   try {
     const mappings = await loadFribbAnimeMapping();
-    return (rootAniListId ? mappings.get(rootAniListId) : undefined)
-      ?? mappings.get(anilistId)
-      ?? null;
+    return (
+      (rootAniListId ? mappings.get(rootAniListId) : undefined) ?? mappings.get(anilistId) ?? null
+    );
   } catch (error) {
     console.warn("[HeiwaFind] Fribb anime mapping unavailable:", error);
     return null;
@@ -106,11 +104,15 @@ export interface HeiwaMatchedAnime {
 export const HeiwaAniListMatchSchema = z.object({
   anilistId: z.number().int().positive(),
   rootAniListId: z.number().int().positive().optional(),
-  aniListSeasons: z.array(z.object({
-    season: z.number().int().positive(),
-    episodeCount: z.number().int().nonnegative(),
-    name: z.string().optional(),
-  })).optional(),
+  aniListSeasons: z
+    .array(
+      z.object({
+        season: z.number().int().positive(),
+        episodeCount: z.number().int().nonnegative(),
+        name: z.string().optional(),
+      }),
+    )
+    .optional(),
   format: z.string().nullable().optional(),
   seasonYear: z.number().int().nullable().optional(),
   startYear: z.number().int().nullable().optional(),
@@ -123,21 +125,32 @@ export const HeiwaAniListMatchSchema = z.object({
     userPreferred: z.string().nullable().optional(),
   }),
   synonyms: z.array(z.string()).nullable().optional(),
-  rootTitle: z.object({
-    romaji: z.string().nullable(),
-    english: z.string().nullable(),
-    native: z.string().nullable(),
-  }).nullable().optional(),
+  rootTitle: z
+    .object({
+      romaji: z.string().nullable(),
+      english: z.string().nullable(),
+      native: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
   rootSynonyms: z.array(z.string()).nullable().optional(),
-  prequelTitle: z.object({
-    romaji: z.string().nullable(),
-    english: z.string().nullable(),
-    native: z.string().nullable(),
-  }).nullable().optional(),
+  prequelTitle: z
+    .object({
+      romaji: z.string().nullable(),
+      english: z.string().nullable(),
+      native: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export type HeiwaAniListResolution =
-  | { matched: true; anime: HeiwaMatchedAnime & { embedUrl: string }; initialSeason: number; seasons?: HeiwaSeason[] | undefined }
+  | {
+      matched: true;
+      anime: HeiwaMatchedAnime & { embedUrl: string };
+      initialSeason: number;
+      seasons?: HeiwaSeason[] | undefined;
+    }
   | { matched: false; reason: "NO_TMDB_MATCH"; initialSeason: number };
 
 export function createHeiwaEmbedUrl(tmdbId: number, mediaType: "tv" | "movie"): string {
@@ -158,13 +171,14 @@ export async function findHeiwaAnimeForAniList(
     return { matched: false, reason: "NO_TMDB_MATCH", initialSeason };
   }
 
-  const mediaType = anime.format === "MOVIE" ? "movie" : mapping.type ?? "tv";
-  const animeTitle = anime.rootTitle?.english
-    ?? anime.title.english
-    ?? anime.rootTitle?.romaji
-    ?? anime.title.romaji
-    ?? anime.title.native
-    ?? `AniList ${anime.anilistId}`;
+  const mediaType = anime.format === "MOVIE" ? "movie" : (mapping.type ?? "tv");
+  const animeTitle =
+    anime.rootTitle?.english ??
+    anime.title.english ??
+    anime.rootTitle?.romaji ??
+    anime.title.romaji ??
+    anime.title.native ??
+    `AniList ${anime.anilistId}`;
   return {
     matched: true,
     anime: {
