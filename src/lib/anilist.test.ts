@@ -15,6 +15,8 @@ function relationMedia(
     seasonYear: year,
     startDate: { year },
     episodes: 24,
+    status: year >= 2027 ? "NOT_YET_RELEASED" : "FINISHED",
+    nextAiringEpisode: year >= 2027 ? { episode: 1 } : null,
     relations: { edges: prequel ? [{ relationType: "PREQUEL", node: prequel }] : [] },
   };
 }
@@ -49,8 +51,8 @@ describe("getAniListSeriesRoot", () => {
       targetSeason: 3,
       seasons: [
         { season: 1, episodeCount: 24, name: "The Apothecary Diaries" },
-        { season: 2, episodeCount: 24, name: "The Apothecary Diaries Season 2" },
-        { season: 3, episodeCount: 24, name: "The Apothecary Diaries Season 3" },
+        { season: 2, episodeCount: 24, name: "The Apothecary Diaries Season 2", year: 2025, status: "FINISHED", expectedEpisodes: 24 },
+        { season: 3, episodeCount: 24, name: "The Apothecary Diaries Season 3", year: 2027, status: "NOT_YET_RELEASED", expectedEpisodes: 24 },
       ],
     });
   });

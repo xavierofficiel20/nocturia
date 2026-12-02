@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fetchAniListSeasonChain, type AniListSeasonNode } from "./anilist";
 
 function parseApiUrls(raw: string | undefined): string[] {
   return (raw ?? "")
@@ -15,7 +16,6 @@ export const HEIWA_BASE_URL = (
 ).replace(/\/+$/, "");
 export const HEIWA_API_KEY = (
   process.env["HEIWA_API_KEY"] ??
-  process.env["VITE_HEIWA_API_KEY"] ??
   ""
 ).trim();
 export const HEIWA_SITE_ID = (process.env["VITE_HEIWA_SITE_ID"] ?? "").trim();
@@ -55,6 +55,7 @@ const FRIBB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface FribbAnimeMapping {
   tmdbId: number;
+  malId?: number | undefined;
   type?: "tv" | "movie";
 }
 
@@ -85,6 +86,34 @@ export interface HeiwaCompleteSeriesData {
   verified: true;
 }
 
+export interface HeiwaSeriesEpisode {
+  number: number;
+  title?: string | undefined;
+  aired?: string | null | undefined;
+  languages: string[];
+}
+
+export interface HeiwaSeriesSeason {
+  seasonNumber: number;
+  anilistId: number;
+  malId?: number | undefined;
+  title: string;
+  year: number | null;
+  status: string | null;
+  expectedEpisodes: number | null;
+  availableEpisodeCount: number;
+  isAvailable: boolean;
+  statusLabel?: string | undefined;
+  episodes: HeiwaSeriesEpisode[];
+}
+
+export interface HeiwaSeriesSeasonsTree {
+  anilistId: number;
+  tmdbId: number;
+  seasons: HeiwaSeriesSeason[];
+  languages: string[];
+}
+
 interface CompleteSeriesCacheEntry {
   expiresAt: number;
   mediaType: "tv" | "movie";
@@ -95,6 +124,12 @@ interface CompleteSeriesCacheEntry {
 const globalCache = globalThis as typeof globalThis & {
   __nocturiaFribbAnimeListCache?: FribbAnimeListCache | undefined;
   __nocturiaCompleteSeriesCache?: Map<number, CompleteSeriesCacheEntry> | undefined;
+  __nocturiaSeriesSeasonsTreeCache?: Map<number, {
+    expiresAt: number;
+    value?: HeiwaSeriesSeasonsTree | undefined;
+    promise?: Promise<HeiwaSeriesSeasonsTree> | undefined;
+  }> | undefined;
+  __nocturiaJikanRequestQueue?: Promise<void> | undefined;
 };
 
 const COMPLETE_SERIES_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -104,6 +139,9 @@ export interface HeiwaSeason {
   episodeCount: number;
   name?: string | undefined;
   languages?: string[] | undefined;
+  year?: number | undefined;
+  status?: string | null | undefined;
+  expectedEpisodes?: number | null | undefined;
 }
 
 export interface HeiwaEpisode {
@@ -334,6 +372,269 @@ export async function fetchCompleteHeiwaSeriesData(
   }
 }
 
+interface JikanEpisodeList {
+  totalEpisodes: number | null;
+  episodes: HeiwaSeriesEpisode[];
+}
+
+interface HeiwaAvailabilityResponse {
+  available: boolean;
+  languages: string[];
+}
+
+async function fetchJikanEpisodes(malId: number): Promise<JikanEpisodeList> {
+  const previous = globalCache.__nocturiaJikanRequestQueue ?? Promise.resolve();
+  const request = previous.then(async () => {
+    const episodes: HeiwaSeriesEpisode[] = [];
+    let totalEpisodes: number | null = null;
+    for (let page = 1; page <= 20; page += 1) {
+      try {
+        const response = await fetch(
+          `https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}&limit=100`,
+          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4_000) },
+        );
+        if (!response.ok) return { totalEpisodes, episodes };
+        const payload = await response.json() as {
+          data?: unknown[];
+          pagination?: { has_next_page?: boolean; items?: { total?: number } };
+        };
+        const reportedTotal = Number(payload.pagination?.items?.total);
+        if (Number.isSafeInteger(reportedTotal) && reportedTotal >= 0) totalEpisodes = reportedTotal;
+        for (const rawEpisode of payload.data ?? []) {
+          if (!rawEpisode || typeof rawEpisode !== "object") continue;
+          const episode = rawEpisode as Record<string, unknown>;
+          const number = Number(episode["mal_id"]);
+          if (!Number.isSafeInteger(number) || number < 1) continue;
+          const aired = episode["aired"] && typeof episode["aired"] === "object"
+            ? (episode["aired"] as Record<string, unknown>)["from"]
+            : null;
+          episodes.push({
+            number,
+            title: typeof episode["title"] === "string" ? episode["title"] : undefined,
+            aired: typeof aired === "string" ? aired : null,
+            languages: [],
+          });
+        }
+        if (!payload.pagination?.has_next_page) break;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      } catch {
+        return { totalEpisodes, episodes };
+      }
+    }
+    return { totalEpisodes, episodes };
+  });
+  globalCache.__nocturiaJikanRequestQueue = request.then(() => undefined, () => undefined);
+  return request;
+}
+
+async function heiwaSeasonEpisodeList(
+  tmdbId: number,
+  seasonNumber: number,
+): Promise<HeiwaSeriesEpisode[]> {
+  const payload = await heiwaFetchRaw(`/tv/${tmdbId}/${seasonNumber}`);
+  const record = payload && typeof payload === "object"
+    ? payload as Record<string, unknown>
+    : null;
+  const directEpisodes = Array.isArray(payload)
+    ? payload
+    : Array.isArray(record?.["episodes"])
+      ? record["episodes"] as unknown[]
+      : Array.isArray(record?.["seasons"])
+        ? (record["seasons"] as Array<Record<string, unknown>>)
+          .find((season) => Number(season["season"]) === seasonNumber)?.["episodes"] as unknown[] | undefined
+        : [];
+  if (!Array.isArray(directEpisodes)) {
+    throw new Error(`[HeiwaStream] épisodes invalides pour tmdb=${tmdbId} saison=${seasonNumber}`);
+  }
+  const episodes = directEpisodes.map((value) => {
+    if (!value || typeof value !== "object") {
+      throw new Error(`[HeiwaStream] épisode invalide pour tmdb=${tmdbId} saison=${seasonNumber}`);
+    }
+    const episode = value as Record<string, unknown>;
+    const number = Number(episode["episode"] ?? episode["episode_number"] ?? episode["number"]);
+    if (!Number.isSafeInteger(number) || number < 1) {
+      throw new Error(`[HeiwaStream] numéro d'épisode invalide pour tmdb=${tmdbId} saison=${seasonNumber}`);
+    }
+    return {
+      number,
+      title: typeof episode["title"] === "string"
+        ? episode["title"]
+        : typeof episode["name"] === "string" ? episode["name"] : undefined,
+      aired: typeof episode["aired"] === "string" ? episode["aired"] : null,
+      languages: Array.isArray(episode["languages"])
+        ? episode["languages"].filter((language): language is string => typeof language === "string")
+        : [],
+    };
+  });
+  return [...new Map(episodes.map((episode) => [episode.number, episode])).values()]
+    .sort((a, b) => a.number - b.number);
+}
+
+async function checkHeiwaSeasonAvailability(
+  tmdbId: number,
+  seasonNumber: number,
+): Promise<HeiwaAvailabilityResponse> {
+  try {
+    const payload = await heiwaFetchRaw(`/available/tv/${tmdbId}/${seasonNumber}/1`, 5_000);
+    if (!payload || typeof payload !== "object" || typeof (payload as Record<string, unknown>)["available"] !== "boolean") {
+      throw new Error(`[HeiwaStream] réponse de disponibilité invalide pour tmdb=${tmdbId} saison=${seasonNumber}`);
+    }
+    const record = payload as Record<string, unknown>;
+    return {
+      available: record["available"] as boolean,
+      languages: Array.isArray(record["languages"])
+        ? record["languages"].filter((language): language is string => typeof language === "string")
+        : [],
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("[HeiwaStream] 404")) {
+      return { available: false, languages: [] };
+    }
+    throw error;
+  }
+}
+
+const SERIES_TREE_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+/** Builds AniList/MAL season metadata and overlays exact HeiwaStream availability. */
+export async function buildSeriesSeasonsTree(anilistId: number): Promise<HeiwaSeriesSeasonsTree> {
+  if (!Number.isSafeInteger(anilistId) || anilistId <= 0) {
+    throw new Error("[HeiwaSync] AniList ID invalide");
+  }
+  const cache = globalCache.__nocturiaSeriesSeasonsTreeCache ??= new Map();
+  for (const [cachedId, entry] of cache) {
+    if (!entry.promise && entry.expiresAt <= Date.now()) cache.delete(cachedId);
+  }
+  const cached = cache.get(anilistId);
+  if (cached?.promise) return cached.promise;
+  if (cached?.value && cached.expiresAt > Date.now()) return cached.value;
+
+  const entry: {
+    expiresAt: number;
+    value?: HeiwaSeriesSeasonsTree | undefined;
+    promise?: Promise<HeiwaSeriesSeasonsTree> | undefined;
+  } = { expiresAt: 0 };
+  const loading = (async (): Promise<HeiwaSeriesSeasonsTree> => {
+    const aniListSeasons = await fetchAniListSeasonChain(anilistId);
+    if (aniListSeasons.length === 0) throw new Error(`[HeiwaSync] aucune saison AniList pour ${anilistId}`);
+    const root = aniListSeasons[0]!;
+    const openedSeason = aniListSeasons.findIndex((season) => season.id === anilistId);
+    const mappings = await loadFribbAnimeMapping();
+    const rootMapping = mappings.get(root.id);
+    const openedMapping = mappings.get(anilistId);
+    let tmdbId = rootMapping?.tmdbId ?? openedMapping?.tmdbId;
+    if (!tmdbId) {
+      const current = aniListSeasons[Math.max(0, openedSeason)]!;
+      const resolution = await findHeiwaAnimeForAniList({
+        anilistId,
+        rootAniListId: root.id,
+        aniListSeasons: aniListSeasons.map((season, index) => ({
+          season: index + 1,
+          episodeCount: season.episodes ?? Math.max(0, (season.nextAiringEpisode?.episode ?? 1) - 1),
+          name: season.title.english ?? season.title.romaji ?? undefined,
+        })),
+        format: current.format,
+        seasonYear: current.seasonYear,
+        startYear: current.startDate?.year ?? null,
+        rootYear: root.seasonYear ?? root.startDate?.year ?? null,
+        targetSeason: openedSeason + 1,
+        title: {
+          english: current.title.english,
+          romaji: current.title.romaji,
+          native: current.title.native,
+          userPreferred: current.title.english ?? current.title.romaji,
+        },
+        rootTitle: {
+          english: root.title.english,
+          romaji: root.title.romaji,
+          native: root.title.native,
+        },
+        rootSynonyms: [],
+      });
+      if (!resolution.matched || resolution.anime.type !== "tv") {
+        throw new Error(`[HeiwaSync] impossible de résoudre le TMDB racine de l'AniList ${anilistId}`);
+      }
+      tmdbId = resolution.anime.tmdb;
+    }
+
+    const rows = await Promise.all(aniListSeasons.map(async (season, index): Promise<HeiwaSeriesSeason> => {
+      const seasonNumber = index + 1;
+      const mapping = mappings.get(season.id);
+      const year = season.seasonYear ?? season.startDate?.year ?? null;
+      const expectedEpisodes = season.episodes
+        ?? (season.nextAiringEpisode
+          ? Math.max(0, season.nextAiringEpisode.episode - 1)
+          : null);
+      const [availability, jikan] = await Promise.all([
+        checkHeiwaSeasonAvailability(tmdbId!, seasonNumber),
+        season.status !== "NOT_YET_RELEASED" && mapping?.malId
+          ? fetchJikanEpisodes(mapping.malId)
+          : Promise.resolve({ totalEpisodes: null, episodes: [] }),
+      ]);
+      const title = season.title.english ?? season.title.romaji ?? season.title.native ?? `Saison ${seasonNumber}`;
+      if (!availability.available) {
+        return {
+          seasonNumber,
+          anilistId: season.id,
+          ...(mapping?.malId ? { malId: mapping.malId } : {}),
+          title,
+          year,
+          status: season.status,
+          expectedEpisodes: jikan.totalEpisodes ?? expectedEpisodes,
+          availableEpisodeCount: 0,
+          isAvailable: false,
+          statusLabel: season.status === "NOT_YET_RELEASED" ? "Bientôt" : "Indisponible",
+          episodes: [],
+        };
+      }
+
+      const heiwaEpisodes = await heiwaSeasonEpisodeList(tmdbId!, seasonNumber);
+      if (heiwaEpisodes.length === 0) {
+        throw new Error(`[HeiwaSync] saison S${seasonNumber} annoncée disponible mais sans épisodes`);
+      }
+      const jikanByNumber = new Map(jikan.episodes.map((episode) => [episode.number, episode]));
+      const episodes = heiwaEpisodes.map((episode) => ({
+        ...episode,
+        languages: episode.languages.length > 0 ? episode.languages : availability.languages,
+        title: jikanByNumber.get(episode.number)?.title ?? episode.title,
+        aired: jikanByNumber.get(episode.number)?.aired ?? episode.aired,
+      }));
+      return {
+        seasonNumber,
+        anilistId: season.id,
+        ...(mapping?.malId ? { malId: mapping.malId } : {}),
+        title,
+        year,
+        status: season.status,
+        expectedEpisodes: jikan.totalEpisodes ?? expectedEpisodes,
+        availableEpisodeCount: episodes.length,
+        isAvailable: true,
+        episodes,
+      };
+    }));
+    return {
+      anilistId,
+      tmdbId,
+      seasons: rows,
+      languages: [...new Set(rows.flatMap((season) =>
+        season.episodes.flatMap((episode) => episode.languages),
+      ))],
+    };
+  })();
+  entry.promise = loading;
+  cache.set(anilistId, entry);
+  try {
+    const value = await loading;
+    entry.value = value;
+    entry.expiresAt = Date.now() + SERIES_TREE_CACHE_TTL_MS;
+    entry.promise = undefined;
+    return value;
+  } catch (error) {
+    if (cache.get(anilistId) === entry) cache.delete(anilistId);
+    throw error;
+  }
+}
+
 export async function heiwaFetch<T>(path: string): Promise<T> {
   return (await heiwaFetchRaw(path)) as T;
 }
@@ -393,7 +694,12 @@ async function loadFribbAnimeMapping(): Promise<Map<number, FribbAnimeMapping>> 
         : "tv";
       const tmdbId = Number(ids[mappedType]);
       if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) continue;
-      mappings.set(anilistId, { tmdbId, type: mappedType });
+      const malId = Number(record["mal_id"]);
+      mappings.set(anilistId, {
+        tmdbId,
+        type: mappedType,
+        ...(Number.isSafeInteger(malId) && malId > 0 ? { malId } : {}),
+      });
     }
 
     cache.map = mappings;

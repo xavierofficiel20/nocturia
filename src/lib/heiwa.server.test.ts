@@ -22,6 +22,13 @@ beforeEach(() => {
   delete (globalThis as typeof globalThis & {
     __nocturiaCompleteSeriesCache?: unknown;
   }).__nocturiaCompleteSeriesCache;
+  delete (globalThis as typeof globalThis & {
+    __nocturiaSeriesSeasonsTreeCache?: unknown;
+    __nocturiaJikanRequestQueue?: unknown;
+  }).__nocturiaSeriesSeasonsTreeCache;
+  delete (globalThis as typeof globalThis & {
+    __nocturiaJikanRequestQueue?: unknown;
+  }).__nocturiaJikanRequestQueue;
 });
 
 afterEach(() => {
@@ -321,6 +328,7 @@ describe("fetchCompleteHeiwaSeriesData", () => {
       languages: ["VOSTFR", "VF"],
       verified: true,
     });
+
     expect(second).toEqual(first);
     expect(fetchMock.mock.calls.filter(([input]) =>
       String(input).endsWith("/api/v1/tv/220542"),

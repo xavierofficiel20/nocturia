@@ -48,7 +48,14 @@ export interface MediaDetail extends Media {
     synonyms: string[];
     year: number | null;
     targetSeason: number;
-    seasons: { season: number; episodeCount: number; name?: string | undefined }[];
+    seasons: {
+      season: number;
+      episodeCount: number;
+      name?: string | undefined;
+      year?: number | undefined;
+      status?: string | null | undefined;
+      expectedEpisodes?: number | null | undefined;
+    }[];
   };
 }
 
@@ -60,7 +67,21 @@ export interface AniListRelationMedia {
   seasonYear: number | null;
   startDate: { year: number | null } | null;
   episodes: number | null;
+  status?: string | null;
+  nextAiringEpisode?: { episode: number } | null;
   relations?: { edges: { relationType: string; node: AniListRelationMedia }[] };
+}
+
+export interface AniListSeasonNode {
+  id: number;
+  format: string | null;
+  title: { romaji: string | null; english: string | null; native: string | null };
+  seasonYear: number | null;
+  startDate: { year: number | null } | null;
+  episodes: number | null;
+  status: string | null;
+  nextAiringEpisode: { episode: number } | null;
+  relations: { edges: { relationType: string; node: { id: number; format: string | null } }[] };
 }
 
 export interface PageInfo {
@@ -102,6 +123,8 @@ function relationMediaFields(depth: number): string {
     seasonYear
     startDate { year }
     episodes
+    status
+    nextAiringEpisode { episode }
     ${nestedRelations}
   `;
 }
@@ -161,6 +184,12 @@ export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "
       season,
       episodeCount: Math.max(0, Number(seasonMedia.episodes) || 0),
       name: seasonMedia.title.english ?? seasonMedia.title.romaji ?? undefined,
+      year: seasonMedia.seasonYear ?? seasonMedia.startDate?.year ?? undefined,
+      status: seasonMedia.status,
+      expectedEpisodes: seasonMedia.episodes
+        ?? (seasonMedia.nextAiringEpisode
+          ? Math.max(0, seasonMedia.nextAiringEpisode.episode - 1)
+          : null),
     }))
     .sort((a, b) => a.season - b.season);
   return {
@@ -175,6 +204,74 @@ export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "
     targetSeason: prequelCount + 1,
     seasons,
   };
+}
+
+const SEASON_NODE_FIELDS = `
+  id
+  format
+  title { romaji english native }
+  seasonYear
+  startDate { year }
+  episodes
+  status
+  nextAiringEpisode { episode }
+  relations { edges { relationType node { id format } } }
+`;
+
+async function fetchAniListSeasonNode(id: number): Promise<AniListSeasonNode> {
+  const response = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      query: `query ($id: Int) { Media(id: $id, type: ANIME) { ${SEASON_NODE_FIELDS} } }`,
+      variables: { id },
+    }),
+    signal: AbortSignal.timeout(6_000),
+  });
+  const json = await response.json() as {
+    data?: { Media?: AniListSeasonNode | null };
+    errors?: { message: string }[];
+  };
+  if (!response.ok || json.errors?.length || !json.data?.Media) {
+    throw new Error(json.errors?.[0]?.message ?? `AniList ${response.status}`);
+  }
+  return json.data.Media;
+}
+
+/** Resolves the TV/TV_SHORT prequel-sequel chain, capped at eight seasons. */
+export async function fetchAniListSeasonChain(anilistId: number): Promise<AniListSeasonNode[]> {
+  if (!Number.isSafeInteger(anilistId) || anilistId <= 0) {
+    throw new Error("AniList ID invalide pour la résolution des saisons");
+  }
+  const eligible = (format: string | null) => format === "TV" || format === "TV_SHORT";
+  const visited = new Map<number, AniListSeasonNode>();
+  const initial = await fetchAniListSeasonNode(anilistId);
+  visited.set(initial.id, initial);
+
+  const prequels: AniListSeasonNode[] = [];
+  let current = initial;
+  while (prequels.length < 7) {
+    const relation = current.relations.edges.find(
+      (edge) => edge.relationType === "PREQUEL" && eligible(edge.node.format),
+    );
+    if (!relation || visited.has(relation.node.id)) break;
+    current = await fetchAniListSeasonNode(relation.node.id);
+    visited.set(current.id, current);
+    prequels.unshift(current);
+  }
+
+  const seasons = [...prequels, initial];
+  current = initial;
+  while (seasons.length < 8) {
+    const relation = current.relations.edges.find(
+      (edge) => edge.relationType === "SEQUEL" && eligible(edge.node.format),
+    );
+    if (!relation || visited.has(relation.node.id)) break;
+    current = await fetchAniListSeasonNode(relation.node.id);
+    visited.set(current.id, current);
+    seasons.push(current);
+  }
+  return seasons;
 }
 
 export async function anilist<T>(

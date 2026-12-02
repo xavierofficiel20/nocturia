@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   findHeiwaAnimeForAniList,
+  buildSeriesSeasonsTree,
   fetchCompleteHeiwaSeriesData,
   heiwaGetAnimeDetails,
   heiwaGetEpisodes,
@@ -9,6 +10,7 @@ import {
   HeiwaAniListMatchSchema,
   type HeiwaAnimeDetails,
   type HeiwaCompleteSeriesData,
+  type HeiwaSeriesSeasonsTree,
   type HeiwaEpisode,
   type HeiwaMatchedAnime,
   type HeiwaMedia,
@@ -32,6 +34,9 @@ const HeiwaEpisodesIdSchema = z.object({
   type: z.literal("tv"),
   tmdb: z.number().int().positive(),
 });
+const HeiwaAniListIdSchema = z.object({
+  anilistId: z.number().int().positive(),
+});
 type HeiwaEpisodesIdInput = z.infer<typeof HeiwaEpisodesIdSchema>;
 /** Trouve un animé HeiwaStream à partir des données AniList (matching par titre). */
 export const findHeiwaAnimeFromAniList = createServerFn()
@@ -46,6 +51,11 @@ export const getHeiwaCompleteSeriesData = createServerFn()
   .handler(async ({ data }) => {
     return fetchCompleteHeiwaSeriesData(data.tmdb, data.type);
   });
+
+/** Reconstitue les saisons AniList/MAL et leur disponibilité Heiwa réelle. */
+export const getHeiwaSeriesSeasonsTree = createServerFn()
+  .validator(HeiwaAniListIdSchema)
+  .handler(async ({ data }) => buildSeriesSeasonsTree(data.anilistId));
 
 /** Récupère les détails d'une série TV ou film (saisons incluses). */
 export const getHeiwaMedia = createServerFn()
@@ -82,4 +92,5 @@ export type {
   HeiwaAnimeDetails,
   HeiwaSeason,
   HeiwaCompleteSeriesData,
+  HeiwaSeriesSeasonsTree,
 };
