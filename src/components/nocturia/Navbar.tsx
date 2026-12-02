@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Bookmark, ChevronDown, LogIn, LogOut, Menu, Search, Settings, Shield, User, Users, X } from "lucide-react";
+import {
+  Bookmark,
+  ChevronDown,
+  LogIn,
+  LogOut,
+  Menu,
+  Search,
+  Settings,
+  Shield,
+  User,
+  Users,
+  X,
+} from "lucide-react";
 import { DiscordIcon } from "./DiscordIcon";
 import { Logo } from "./Logo";
 import { SearchModal } from "./SearchModal";
@@ -103,7 +115,10 @@ export function Navbar() {
                     />
                   ) : activeProfile.avatarSource === "discord" && user?.discordAvatarUrl ? (
                     <img
-                      src={buildDiscordAvatarUrl(user.discordId, user.discordAvatarUrl, 128) ?? user.discordAvatarUrl}
+                      src={
+                        buildDiscordAvatarUrl(user.discordId, user.discordAvatarUrl, 128) ??
+                        user.discordAvatarUrl
+                      }
                       alt={user.discordUsername ?? activeProfile.name}
                       referrerPolicy="no-referrer"
                       onError={(event) => {

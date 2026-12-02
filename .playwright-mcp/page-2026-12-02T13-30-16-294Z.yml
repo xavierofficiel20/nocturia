@@ -1,309 +1,309 @@
 - generic [ref=e2]:
-  - generic [ref=e3]:
-    - banner [ref=e5]:
-      - generic [ref=e6]:
-        - generic [ref=e7]:
-          - link "Accueil HeiwaStream" [ref=e8] [cursor=pointer]:
-            - /url: /
-            - generic [ref=e9]: Heiwa Stream
-          - navigation "Navigation des développeurs" [ref=e16]:
-            - link "L'API" [ref=e17] [cursor=pointer]:
-              - /url: /api
-            - link "Documentation" [ref=e18] [cursor=pointer]:
-              - /url: /docs
-            - link "Dashboard" [ref=e19] [cursor=pointer]:
-              - /url: /api/dashboard
-        - link "Connexion" [ref=e22] [cursor=pointer]:
-          - /url: /connexion?return=%2Fdocs%2Fapi
-    - main [ref=e23]:
-      - generic [ref=e25]:
-        - complementary [ref=e26]:
-          - generic [ref=e27]:
-            - button "Documentation API" [ref=e29]:
-              - generic [ref=e83]:
-                - generic [ref=e84]: Documentation
-                - generic [ref=e85]: API
-            - button "Chercher… Ctrl K" [ref=e89]:
-              - generic [ref=e93]: Chercher…
-              - generic [ref=e94]: Ctrl K
-          - generic [ref=e96]:
-            - link "Vue d'ensemble" [ref=e99] [cursor=pointer]:
-              - /url: /docs
-            - generic [ref=e170]:
-              - paragraph [ref=e171]: Démarrer
-              - generic [ref=e172]:
-                - link "L'API en 3 étapes" [ref=e173] [cursor=pointer]:
-                  - /url: /docs/api
-                - link "Comment ça marche" [ref=e227] [cursor=pointer]:
-                  - /url: /docs/api-bases
-            - generic [ref=e278]:
-              - paragraph [ref=e279]: Ton projet
-              - generic [ref=e280]:
-                - button "Ton site" [ref=e282]
-                - button "Ton bot Discord" [ref=e364]
-                - button "Sans code" [ref=e444]
-            - generic [ref=e499]:
-              - paragraph [ref=e500]: Pour tous
-              - generic [ref=e501]:
-                - link "Les webhooks" [ref=e502] [cursor=pointer]:
-                  - /url: /docs/api-webhooks
-                - link "Les signalements" [ref=e565] [cursor=pointer]:
-                  - /url: /docs/api-signalements
-                - link "Les demandes" [ref=e616] [cursor=pointer]:
-                  - /url: /docs/api-demandes
-                - link "Les avis" [ref=e669] [cursor=pointer]:
-                  - /url: /docs/api-avis
-            - generic [ref=e730]:
-              - paragraph [ref=e731]: Référence
-              - generic [ref=e732]:
-                - button "Les routes" [ref=e734]
-                - link "Règles, limites et erreurs" [ref=e787] [cursor=pointer]:
-                  - /url: /docs/api-regles
-                - link "Questions fréquentes" [ref=e848] [cursor=pointer]:
-                  - /url: /docs/api-faq
-          - generic [ref=e919]:
-            - paragraph [ref=e920]: Ta clé d'API
-            - link "Me connecter" [ref=e959] [cursor=pointer]:
-              - /url: /api/dashboard?p=cle
-        - main [ref=e962]:
-          - article [ref=e963]:
-            - generic [ref=e1017]:
-              - paragraph [ref=e1018]:
-                - generic [ref=e1019]: API
-                - generic [ref=e1022]: Démarrer
-              - heading "L'API en 3 étapes" [level=1] [ref=e1023]
-            - paragraph [ref=e1024]:
-              - text: Notre catalogue et notre lecteur dans ton projet. C'est gratuit, et ça prend cinq minutes. Le dashboard, pour tes réglages, est sur
-              - link "/api/dashboard" [ref=e1025] [cursor=pointer]:
-                - /url: /api/dashboard
-              - text: .
-            - generic [ref=e1027]:
-              - complementary [ref=e1028]:
-                - generic [ref=e1031]:
-                  - paragraph [ref=e1032]: À savoir
-                  - generic [ref=e1033]:
-                    - text: Première fois avec une API ? Lis d'abord
-                    - link "Comment ça marche" [ref=e1034] [cursor=pointer]:
-                      - /url: /docs/api-bases
-                    - text: ": qui parle à qui, tes identifiants, et les mots à connaître, en une page."
-              - heading [level=2] [ref=e1035]:
-                - generic [ref=e1036]:
-                  - text: Crée ta clé
-                  - link "Copier le lien vers « Crée ta clé »" [ref=e1037] [cursor=pointer]:
-                    - /url: "#cree-ta-cle"
-              - paragraph [ref=e1041]:
-                - text: Connecte-toi sur
-                - link "Clé API" [ref=e1042] [cursor=pointer]:
-                  - /url: /api/dashboard?p=cle
-                - text: ", avec ton compte HeiwaStream ou avec Discord, puis clique"
-                - strong [ref=e1043]: Créer ma clé
-                - text: .
-              - figure "Clique sur « Créer ma clé »." [ref=e1044]:
-                - 'button "Agrandir la capture : Clique sur « Créer ma clé »." [ref=e1045]':
-                  - img "Clique sur « Créer ma clé »." [ref=e1047]
-              - complementary [ref=e1055]:
-                - generic [ref=e1058]:
-                  - paragraph [ref=e1059]: Attention
-                  - generic [ref=e1060]:
-                    - text: "Elle ne s'affiche qu'une fois : copie-la tout de suite. Elle commence par"
-                    - code [ref=e1061]: hs_
-                    - text: "et elle est secrète : elle reste sur ton serveur, jamais dans une page web."
-              - heading [level=2] [ref=e1062]:
-                - generic [ref=e1063]:
-                  - text: Demande un film
-                  - link "Copier le lien vers « Demande un film »" [ref=e1064] [cursor=pointer]:
-                    - /url: "#demande-un-film"
-              - paragraph [ref=e1068]:
-                - text: "Cherchons Matrix par son nom. Depuis ton terminal ou ton serveur : l'API ne répond pas aux pages web. Ta clé va dans l'en-tête"
-                - code [ref=e1069]: Authorization
-                - text: ", le nom de ton projet dans"
-                - code [ref=e1070]: User-Agent
-                - text: .
-              - generic [ref=e1071]:
-                - generic [ref=e1072]: GET
-                - code [ref=e1073]: "/find/{title}"
-                - button "Copier le chemin" [ref=e1074]
-              - figure "Terminal Copier" [ref=e1078]:
-                - generic [ref=e1079]:
-                  - generic [ref=e1080]: Terminal
-                  - button "Copier" [ref=e1081]
-                - generic [ref=e1085]: "curl https://heiwastream.fr/api/v1/find/matrix \\ -H \"Authorization: Bearer hs_ta_cle\" \\ -H \"User-Agent: MonProjet/1.0\""
-              - complementary [ref=e1086]:
-                - generic [ref=e1089]:
-                  - paragraph [ref=e1090]: À savoir
-                  - generic [ref=e1091]:
-                    - text: Sous Windows, mets tout sur une ligne et tape
-                    - code [ref=e1092]: curl.exe
-                    - text: au lieu de
-                    - code [ref=e1093]: curl
-                    - text: . Pas de terminal sous la main ? Ouvre
-                    - link "Recherche" [ref=e1094] [cursor=pointer]:
-                      - /url: /api?p=find
-                    - text: dans le panel et clique
-                    - strong [ref=e1095]: Envoyer
-                    - text: ": la même requête part avec ta clé."
-              - 'figure "La réponse : Matrix est chez nous, avec son identifiant TMDB (603), ses langues et sa qualité." [ref=e1096]':
-                - 'button "Agrandir la capture : La réponse : Matrix est chez nous, avec son identifiant TMDB (603), ses langues et sa qualité." [ref=e1097]':
-                  - 'img "La réponse : Matrix est chez nous, avec son identifiant TMDB (603), ses langues et sa qualité." [ref=e1099]'
-              - paragraph [ref=e1107]:
-                - code [ref=e1108]: "603"
-                - text: ", c'est l'identifiant TMDB de Matrix (le nombre dans l'adresse de sa page sur themoviedb.org). C'est lui qui désigne le film partout : dans les autres routes comme dans le lecteur."
-              - heading [level=2] [ref=e1109]:
-                - generic [ref=e1110]:
-                  - text: Choisis ton projet
-                  - link "Copier le lien vers « Choisis ton projet »" [ref=e1111] [cursor=pointer]:
-                    - /url: "#choisis-ton-projet"
-              - paragraph [ref=e1115]: Trois espaces, chacun avec sa documentation.
-              - generic [ref=e1116]:
-                - generic [ref=e1117]:
-                  - link "Ton site Le lecteur dans ta page, et tout notre catalogue." [ref=e1118] [cursor=pointer]:
-                    - /url: /docs/api-site
-                    - generic [ref=e1122]: Ton site
-                    - generic [ref=e1125]: Le lecteur dans ta page, et tout notre catalogue.
-                  - list [ref=e1126]:
-                    - listitem [ref=e1127]:
-                      - link "Pose le lecteur" [ref=e1128] [cursor=pointer]:
-                        - /url: /docs/api-site
-                    - listitem [ref=e1129]:
-                      - 'link "Tutoriel : un site complet" [ref=e1130] [cursor=pointer]':
-                        - /url: /docs/api-tutoriel
-                    - listitem [ref=e1131]:
-                      - link "Le lecteur sur ton site" [ref=e1132] [cursor=pointer]:
-                        - /url: /docs/api-lecteur
-                    - listitem [ref=e1133]:
-                      - link "Jouer tes propres liens" [ref=e1134] [cursor=pointer]:
-                        - /url: /docs/api-sources
-                    - listitem [ref=e1135]:
-                      - link "Piloter le lecteur" [ref=e1136] [cursor=pointer]:
-                        - /url: /docs/api-evenements
-                    - listitem [ref=e1137]:
-                      - link "Créer ton offre premium" [ref=e1138] [cursor=pointer]:
-                        - /url: /docs/api-sans-pub
-                    - listitem [ref=e1139]:
-                      - link "Importer tout le catalogue" [ref=e1140] [cursor=pointer]:
-                        - /url: /docs/api-importer
-                - generic [ref=e1141]:
-                  - link "Ton bot Discord Des commandes prêtes, en Node.js et en Python." [ref=e1142] [cursor=pointer]:
-                    - /url: /docs/api-bot
-                    - generic [ref=e1146]: Ton bot Discord
-                    - generic [ref=e1149]: Des commandes prêtes, en Node.js et en Python.
-                  - list [ref=e1150]:
-                    - listitem [ref=e1151]:
-                      - link "Prépare ton bot" [ref=e1152] [cursor=pointer]:
-                        - /url: /docs/api-bot
-                    - listitem [ref=e1153]:
-                      - link "La commande /recherche" [ref=e1154] [cursor=pointer]:
-                        - /url: /docs/api-bot-discord
-                    - listitem [ref=e1155]:
-                      - link "Lancer la lecture" [ref=e1156] [cursor=pointer]:
-                        - /url: /docs/api-bot-lecture
-                    - listitem [ref=e1157]:
-                      - link "Saisons et épisodes" [ref=e1158] [cursor=pointer]:
-                        - /url: /docs/api-bot-series
-                    - listitem [ref=e1159]:
-                      - link "Annoncer les nouveautés" [ref=e1160] [cursor=pointer]:
-                        - /url: /docs/api-bot-nouveautes
-                    - listitem [ref=e1161]:
-                      - link "Les demandes de tes membres" [ref=e1162] [cursor=pointer]:
-                        - /url: /docs/api-bot-demandes
-                - generic [ref=e1163]:
-                  - link "Sans code BotGhost et les autres outils, case par case." [ref=e1164] [cursor=pointer]:
-                    - /url: /docs/api-sans-code
-                    - generic [ref=e1168]: Sans code
-                    - generic [ref=e1171]: BotGhost et les autres outils, case par case.
-                  - list [ref=e1172]:
-                    - listitem [ref=e1173]:
-                      - link "Prépare tes requêtes" [ref=e1174] [cursor=pointer]:
-                        - /url: /docs/api-sans-code
-                    - listitem [ref=e1175]:
-                      - 'link "BotGhost : la commande /recherche" [ref=e1176] [cursor=pointer]':
-                        - /url: /docs/api-bot-sans-code
-                    - listitem [ref=e1177]:
-                      - 'link "BotGhost : lancer la lecture" [ref=e1178] [cursor=pointer]':
-                        - /url: /docs/api-botghost-lecture
-              - heading [level=2] [ref=e1179]:
-                - generic [ref=e1180]:
-                  - text: Pour tous
-                  - link "Copier le lien vers « Pour tous »" [ref=e1181] [cursor=pointer]:
-                    - /url: "#pour-tous"
-              - paragraph [ref=e1185]: Ces pages servent à chaque projet.
-              - table [ref=e1187]:
-                - rowgroup [ref=e1188]:
-                  - row [ref=e1189]:
-                    - columnheader "Pour" [ref=e1190]
-                    - columnheader "La page" [ref=e1191]
-                - rowgroup [ref=e1192]:
-                  - row [ref=e1193]:
-                    - cell [ref=e1194]:
-                      - strong [ref=e1195]: Comprendre qui parle à qui, et tes identifiants
-                    - cell [ref=e1196]:
-                      - link "Comment ça marche" [ref=e1197] [cursor=pointer]:
-                        - /url: /docs/api-bases
-                  - row [ref=e1198]:
-                    - cell [ref=e1199]:
-                      - strong [ref=e1200]: Être prévenu des nouveautés
-                    - cell [ref=e1201]:
-                      - link "Les webhooks" [ref=e1202] [cursor=pointer]:
-                        - /url: /docs/api-webhooks
-                  - row [ref=e1203]:
-                    - cell [ref=e1204]:
-                      - strong [ref=e1205]: Laisser tes visiteurs signaler une vidéo
-                    - cell [ref=e1206]:
-                      - link "Les signalements" [ref=e1207] [cursor=pointer]:
-                        - /url: /docs/api-signalements
-                  - row [ref=e1208]:
-                    - cell [ref=e1209]:
-                      - strong [ref=e1210]: Laisser tes visiteurs demander un film qui manque
-                    - cell [ref=e1211]:
-                      - link "Les demandes" [ref=e1212] [cursor=pointer]:
-                        - /url: /docs/api-demandes
-                  - row [ref=e1213]:
-                    - cell [ref=e1214]:
-                      - strong [ref=e1215]: Afficher et envoyer des avis
-                    - cell [ref=e1216]:
-                      - link "Les avis" [ref=e1217] [cursor=pointer]:
-                        - /url: /docs/api-avis
-                  - row [ref=e1218]:
-                    - cell [ref=e1219]:
-                      - strong [ref=e1220]: Toutes les routes et chaque champ des réponses
-                    - cell [ref=e1221]:
-                      - link "Les routes" [ref=e1222] [cursor=pointer]:
-                        - /url: /docs/api-routes
-                  - row [ref=e1223]:
-                    - cell [ref=e1224]:
-                      - strong [ref=e1225]: Les limites et les codes d'erreur
-                    - cell [ref=e1226]:
-                      - link "Règles, limites et erreurs" [ref=e1227] [cursor=pointer]:
-                        - /url: /docs/api-regles
-                  - row [ref=e1228]:
-                    - cell [ref=e1229]:
-                      - strong [ref=e1230]: Une réponse rapide à ta question
-                    - cell [ref=e1231]:
-                      - link "Questions fréquentes" [ref=e1232] [cursor=pointer]:
-                        - /url: /docs/api-faq
-              - complementary [ref=e1233]:
-                - generic [ref=e1236]:
-                  - paragraph [ref=e1237]: À savoir
-                  - generic [ref=e1238]:
-                    - text: "Tu codes avec une IA (Claude, ChatGPT, Cursor…) ? Donne-lui ce lien :"
-                    - code [ref=e1239]: https://heiwastream.fr/LLM
-                    - text: ". Toute la doc de l'API d'un seul bloc, écrite pour elle : il ne s'ouvre pas dans un navigateur."
-            - navigation "Pagination" [ref=e1240]:
-              - link "Suivant Comment ça marche" [ref=e1242] [cursor=pointer]:
-                - /url: /docs/api-bases
-                - generic [ref=e1243]: Suivant
-                - generic [ref=e1246]: Comment ça marche
-            - generic [ref=e1247]:
-              - link "Pas ta réponse ? Demande au chatbot du serveur d'aide" [ref=e1248] [cursor=pointer]:
-                - /url: https://discord.gg/heiwastream
-              - generic [ref=e1252]: Mis à jour le 30 novembre 2026
-  - region "Cookies" [ref=e1253]:
-    - generic [ref=e1254]:
-      - paragraph [ref=e1255]:
-        - text: Ce site utilise des cookies.
-        - link "En savoir plus" [ref=e1256] [cursor=pointer]:
-          - /url: /terms#cookies
-      - generic [ref=e1257]:
-        - button "Refuser" [ref=e1258]
-        - button "Accepter" [ref=e1259]
-        - button "Fermer sans accepter" [ref=e1260]
+    - generic [ref=e3]:
+        - banner [ref=e5]:
+            - generic [ref=e6]:
+                - generic [ref=e7]:
+                    - link "Accueil HeiwaStream" [ref=e8] [cursor=pointer]:
+                        - /url: /
+                        - generic [ref=e9]: Heiwa Stream
+                    - navigation "Navigation des développeurs" [ref=e16]:
+                        - link "L'API" [ref=e17] [cursor=pointer]:
+                            - /url: /api
+                        - link "Documentation" [ref=e18] [cursor=pointer]:
+                            - /url: /docs
+                        - link "Dashboard" [ref=e19] [cursor=pointer]:
+                            - /url: /api/dashboard
+                - link "Connexion" [ref=e22] [cursor=pointer]:
+                    - /url: /connexion?return=%2Fdocs%2Fapi
+        - main [ref=e23]:
+            - generic [ref=e25]:
+                - complementary [ref=e26]:
+                    - generic [ref=e27]:
+                        - button "Documentation API" [ref=e29]:
+                            - generic [ref=e83]:
+                                - generic [ref=e84]: Documentation
+                                - generic [ref=e85]: API
+                        - button "Chercher… Ctrl K" [ref=e89]:
+                            - generic [ref=e93]: Chercher…
+                            - generic [ref=e94]: Ctrl K
+                    - generic [ref=e96]:
+                        - link "Vue d'ensemble" [ref=e99] [cursor=pointer]:
+                            - /url: /docs
+                        - generic [ref=e170]:
+                            - paragraph [ref=e171]: Démarrer
+                            - generic [ref=e172]:
+                                - link "L'API en 3 étapes" [ref=e173] [cursor=pointer]:
+                                    - /url: /docs/api
+                                - link "Comment ça marche" [ref=e227] [cursor=pointer]:
+                                    - /url: /docs/api-bases
+                        - generic [ref=e278]:
+                            - paragraph [ref=e279]: Ton projet
+                            - generic [ref=e280]:
+                                - button "Ton site" [ref=e282]
+                                - button "Ton bot Discord" [ref=e364]
+                                - button "Sans code" [ref=e444]
+                        - generic [ref=e499]:
+                            - paragraph [ref=e500]: Pour tous
+                            - generic [ref=e501]:
+                                - link "Les webhooks" [ref=e502] [cursor=pointer]:
+                                    - /url: /docs/api-webhooks
+                                - link "Les signalements" [ref=e565] [cursor=pointer]:
+                                    - /url: /docs/api-signalements
+                                - link "Les demandes" [ref=e616] [cursor=pointer]:
+                                    - /url: /docs/api-demandes
+                                - link "Les avis" [ref=e669] [cursor=pointer]:
+                                    - /url: /docs/api-avis
+                        - generic [ref=e730]:
+                            - paragraph [ref=e731]: Référence
+                            - generic [ref=e732]:
+                                - button "Les routes" [ref=e734]
+                                - link "Règles, limites et erreurs" [ref=e787] [cursor=pointer]:
+                                    - /url: /docs/api-regles
+                                - link "Questions fréquentes" [ref=e848] [cursor=pointer]:
+                                    - /url: /docs/api-faq
+                    - generic [ref=e919]:
+                        - paragraph [ref=e920]: Ta clé d'API
+                        - link "Me connecter" [ref=e959] [cursor=pointer]:
+                            - /url: /api/dashboard?p=cle
+                - main [ref=e962]:
+                    - article [ref=e963]:
+                        - generic [ref=e1017]:
+                            - paragraph [ref=e1018]:
+                                - generic [ref=e1019]: API
+                                - generic [ref=e1022]: Démarrer
+                            - heading "L'API en 3 étapes" [level=1] [ref=e1023]
+                        - paragraph [ref=e1024]:
+                            - text: Notre catalogue et notre lecteur dans ton projet. C'est gratuit, et ça prend cinq minutes. Le dashboard, pour tes réglages, est sur
+                            - link "/api/dashboard" [ref=e1025] [cursor=pointer]:
+                                - /url: /api/dashboard
+                            - text: .
+                        - generic [ref=e1027]:
+                            - complementary [ref=e1028]:
+                                - generic [ref=e1031]:
+                                    - paragraph [ref=e1032]: À savoir
+                                    - generic [ref=e1033]:
+                                        - text: Première fois avec une API ? Lis d'abord
+                                        - link "Comment ça marche" [ref=e1034] [cursor=pointer]:
+                                            - /url: /docs/api-bases
+                                        - text: ": qui parle à qui, tes identifiants, et les mots à connaître, en une page."
+                            - heading [level=2] [ref=e1035]:
+                                - generic [ref=e1036]:
+                                    - text: Crée ta clé
+                                    - link "Copier le lien vers « Crée ta clé »" [ref=e1037] [cursor=pointer]:
+                                        - /url: "#cree-ta-cle"
+                            - paragraph [ref=e1041]:
+                                - text: Connecte-toi sur
+                                - link "Clé API" [ref=e1042] [cursor=pointer]:
+                                    - /url: /api/dashboard?p=cle
+                                - text: ", avec ton compte HeiwaStream ou avec Discord, puis clique"
+                                - strong [ref=e1043]: Créer ma clé
+                                - text: .
+                            - figure "Clique sur « Créer ma clé »." [ref=e1044]:
+                                - 'button "Agrandir la capture : Clique sur « Créer ma clé »." [ref=e1045]':
+                                    - img "Clique sur « Créer ma clé »." [ref=e1047]
+                            - complementary [ref=e1055]:
+                                - generic [ref=e1058]:
+                                    - paragraph [ref=e1059]: Attention
+                                    - generic [ref=e1060]:
+                                        - text: "Elle ne s'affiche qu'une fois : copie-la tout de suite. Elle commence par"
+                                        - code [ref=e1061]: hs_
+                                        - text: "et elle est secrète : elle reste sur ton serveur, jamais dans une page web."
+                            - heading [level=2] [ref=e1062]:
+                                - generic [ref=e1063]:
+                                    - text: Demande un film
+                                    - link "Copier le lien vers « Demande un film »" [ref=e1064] [cursor=pointer]:
+                                        - /url: "#demande-un-film"
+                            - paragraph [ref=e1068]:
+                                - text: "Cherchons Matrix par son nom. Depuis ton terminal ou ton serveur : l'API ne répond pas aux pages web. Ta clé va dans l'en-tête"
+                                - code [ref=e1069]: Authorization
+                                - text: ", le nom de ton projet dans"
+                                - code [ref=e1070]: User-Agent
+                                - text: .
+                            - generic [ref=e1071]:
+                                - generic [ref=e1072]: GET
+                                - code [ref=e1073]: "/find/{title}"
+                                - button "Copier le chemin" [ref=e1074]
+                            - figure "Terminal Copier" [ref=e1078]:
+                                - generic [ref=e1079]:
+                                    - generic [ref=e1080]: Terminal
+                                    - button "Copier" [ref=e1081]
+                                - generic [ref=e1085]: "curl https://heiwastream.fr/api/v1/find/matrix \\ -H \"Authorization: Bearer hs_ta_cle\" \\ -H \"User-Agent: MonProjet/1.0\""
+                            - complementary [ref=e1086]:
+                                - generic [ref=e1089]:
+                                    - paragraph [ref=e1090]: À savoir
+                                    - generic [ref=e1091]:
+                                        - text: Sous Windows, mets tout sur une ligne et tape
+                                        - code [ref=e1092]: curl.exe
+                                        - text: au lieu de
+                                        - code [ref=e1093]: curl
+                                        - text: . Pas de terminal sous la main ? Ouvre
+                                        - link "Recherche" [ref=e1094] [cursor=pointer]:
+                                            - /url: /api?p=find
+                                        - text: dans le panel et clique
+                                        - strong [ref=e1095]: Envoyer
+                                        - text: ": la même requête part avec ta clé."
+                            - 'figure "La réponse : Matrix est chez nous, avec son identifiant TMDB (603), ses langues et sa qualité." [ref=e1096]':
+                                - 'button "Agrandir la capture : La réponse : Matrix est chez nous, avec son identifiant TMDB (603), ses langues et sa qualité." [ref=e1097]':
+                                    - 'img "La réponse : Matrix est chez nous, avec son identifiant TMDB (603), ses langues et sa qualité." [ref=e1099]'
+                            - paragraph [ref=e1107]:
+                                - code [ref=e1108]: "603"
+                                - text: ", c'est l'identifiant TMDB de Matrix (le nombre dans l'adresse de sa page sur themoviedb.org). C'est lui qui désigne le film partout : dans les autres routes comme dans le lecteur."
+                            - heading [level=2] [ref=e1109]:
+                                - generic [ref=e1110]:
+                                    - text: Choisis ton projet
+                                    - link "Copier le lien vers « Choisis ton projet »" [ref=e1111] [cursor=pointer]:
+                                        - /url: "#choisis-ton-projet"
+                            - paragraph [ref=e1115]: Trois espaces, chacun avec sa documentation.
+                            - generic [ref=e1116]:
+                                - generic [ref=e1117]:
+                                    - link "Ton site Le lecteur dans ta page, et tout notre catalogue." [ref=e1118] [cursor=pointer]:
+                                        - /url: /docs/api-site
+                                        - generic [ref=e1122]: Ton site
+                                        - generic [ref=e1125]: Le lecteur dans ta page, et tout notre catalogue.
+                                    - list [ref=e1126]:
+                                        - listitem [ref=e1127]:
+                                            - link "Pose le lecteur" [ref=e1128] [cursor=pointer]:
+                                                - /url: /docs/api-site
+                                        - listitem [ref=e1129]:
+                                            - 'link "Tutoriel : un site complet" [ref=e1130] [cursor=pointer]':
+                                                - /url: /docs/api-tutoriel
+                                        - listitem [ref=e1131]:
+                                            - link "Le lecteur sur ton site" [ref=e1132] [cursor=pointer]:
+                                                - /url: /docs/api-lecteur
+                                        - listitem [ref=e1133]:
+                                            - link "Jouer tes propres liens" [ref=e1134] [cursor=pointer]:
+                                                - /url: /docs/api-sources
+                                        - listitem [ref=e1135]:
+                                            - link "Piloter le lecteur" [ref=e1136] [cursor=pointer]:
+                                                - /url: /docs/api-evenements
+                                        - listitem [ref=e1137]:
+                                            - link "Créer ton offre premium" [ref=e1138] [cursor=pointer]:
+                                                - /url: /docs/api-sans-pub
+                                        - listitem [ref=e1139]:
+                                            - link "Importer tout le catalogue" [ref=e1140] [cursor=pointer]:
+                                                - /url: /docs/api-importer
+                                - generic [ref=e1141]:
+                                    - link "Ton bot Discord Des commandes prêtes, en Node.js et en Python." [ref=e1142] [cursor=pointer]:
+                                        - /url: /docs/api-bot
+                                        - generic [ref=e1146]: Ton bot Discord
+                                        - generic [ref=e1149]: Des commandes prêtes, en Node.js et en Python.
+                                    - list [ref=e1150]:
+                                        - listitem [ref=e1151]:
+                                            - link "Prépare ton bot" [ref=e1152] [cursor=pointer]:
+                                                - /url: /docs/api-bot
+                                        - listitem [ref=e1153]:
+                                            - link "La commande /recherche" [ref=e1154] [cursor=pointer]:
+                                                - /url: /docs/api-bot-discord
+                                        - listitem [ref=e1155]:
+                                            - link "Lancer la lecture" [ref=e1156] [cursor=pointer]:
+                                                - /url: /docs/api-bot-lecture
+                                        - listitem [ref=e1157]:
+                                            - link "Saisons et épisodes" [ref=e1158] [cursor=pointer]:
+                                                - /url: /docs/api-bot-series
+                                        - listitem [ref=e1159]:
+                                            - link "Annoncer les nouveautés" [ref=e1160] [cursor=pointer]:
+                                                - /url: /docs/api-bot-nouveautes
+                                        - listitem [ref=e1161]:
+                                            - link "Les demandes de tes membres" [ref=e1162] [cursor=pointer]:
+                                                - /url: /docs/api-bot-demandes
+                                - generic [ref=e1163]:
+                                    - link "Sans code BotGhost et les autres outils, case par case." [ref=e1164] [cursor=pointer]:
+                                        - /url: /docs/api-sans-code
+                                        - generic [ref=e1168]: Sans code
+                                        - generic [ref=e1171]: BotGhost et les autres outils, case par case.
+                                    - list [ref=e1172]:
+                                        - listitem [ref=e1173]:
+                                            - link "Prépare tes requêtes" [ref=e1174] [cursor=pointer]:
+                                                - /url: /docs/api-sans-code
+                                        - listitem [ref=e1175]:
+                                            - 'link "BotGhost : la commande /recherche" [ref=e1176] [cursor=pointer]':
+                                                - /url: /docs/api-bot-sans-code
+                                        - listitem [ref=e1177]:
+                                            - 'link "BotGhost : lancer la lecture" [ref=e1178] [cursor=pointer]':
+                                                - /url: /docs/api-botghost-lecture
+                            - heading [level=2] [ref=e1179]:
+                                - generic [ref=e1180]:
+                                    - text: Pour tous
+                                    - link "Copier le lien vers « Pour tous »" [ref=e1181] [cursor=pointer]:
+                                        - /url: "#pour-tous"
+                            - paragraph [ref=e1185]: Ces pages servent à chaque projet.
+                            - table [ref=e1187]:
+                                - rowgroup [ref=e1188]:
+                                    - row [ref=e1189]:
+                                        - columnheader "Pour" [ref=e1190]
+                                        - columnheader "La page" [ref=e1191]
+                                - rowgroup [ref=e1192]:
+                                    - row [ref=e1193]:
+                                        - cell [ref=e1194]:
+                                            - strong [ref=e1195]: Comprendre qui parle à qui, et tes identifiants
+                                        - cell [ref=e1196]:
+                                            - link "Comment ça marche" [ref=e1197] [cursor=pointer]:
+                                                - /url: /docs/api-bases
+                                    - row [ref=e1198]:
+                                        - cell [ref=e1199]:
+                                            - strong [ref=e1200]: Être prévenu des nouveautés
+                                        - cell [ref=e1201]:
+                                            - link "Les webhooks" [ref=e1202] [cursor=pointer]:
+                                                - /url: /docs/api-webhooks
+                                    - row [ref=e1203]:
+                                        - cell [ref=e1204]:
+                                            - strong [ref=e1205]: Laisser tes visiteurs signaler une vidéo
+                                        - cell [ref=e1206]:
+                                            - link "Les signalements" [ref=e1207] [cursor=pointer]:
+                                                - /url: /docs/api-signalements
+                                    - row [ref=e1208]:
+                                        - cell [ref=e1209]:
+                                            - strong [ref=e1210]: Laisser tes visiteurs demander un film qui manque
+                                        - cell [ref=e1211]:
+                                            - link "Les demandes" [ref=e1212] [cursor=pointer]:
+                                                - /url: /docs/api-demandes
+                                    - row [ref=e1213]:
+                                        - cell [ref=e1214]:
+                                            - strong [ref=e1215]: Afficher et envoyer des avis
+                                        - cell [ref=e1216]:
+                                            - link "Les avis" [ref=e1217] [cursor=pointer]:
+                                                - /url: /docs/api-avis
+                                    - row [ref=e1218]:
+                                        - cell [ref=e1219]:
+                                            - strong [ref=e1220]: Toutes les routes et chaque champ des réponses
+                                        - cell [ref=e1221]:
+                                            - link "Les routes" [ref=e1222] [cursor=pointer]:
+                                                - /url: /docs/api-routes
+                                    - row [ref=e1223]:
+                                        - cell [ref=e1224]:
+                                            - strong [ref=e1225]: Les limites et les codes d'erreur
+                                        - cell [ref=e1226]:
+                                            - link "Règles, limites et erreurs" [ref=e1227] [cursor=pointer]:
+                                                - /url: /docs/api-regles
+                                    - row [ref=e1228]:
+                                        - cell [ref=e1229]:
+                                            - strong [ref=e1230]: Une réponse rapide à ta question
+                                        - cell [ref=e1231]:
+                                            - link "Questions fréquentes" [ref=e1232] [cursor=pointer]:
+                                                - /url: /docs/api-faq
+                            - complementary [ref=e1233]:
+                                - generic [ref=e1236]:
+                                    - paragraph [ref=e1237]: À savoir
+                                    - generic [ref=e1238]:
+                                        - text: "Tu codes avec une IA (Claude, ChatGPT, Cursor…) ? Donne-lui ce lien :"
+                                        - code [ref=e1239]: https://heiwastream.fr/LLM
+                                        - text: ". Toute la doc de l'API d'un seul bloc, écrite pour elle : il ne s'ouvre pas dans un navigateur."
+                        - navigation "Pagination" [ref=e1240]:
+                            - link "Suivant Comment ça marche" [ref=e1242] [cursor=pointer]:
+                                - /url: /docs/api-bases
+                                - generic [ref=e1243]: Suivant
+                                - generic [ref=e1246]: Comment ça marche
+                        - generic [ref=e1247]:
+                            - link "Pas ta réponse ? Demande au chatbot du serveur d'aide" [ref=e1248] [cursor=pointer]:
+                                - /url: https://discord.gg/heiwastream
+                            - generic [ref=e1252]: Mis à jour le 30 novembre 2026
+    - region "Cookies" [ref=e1253]:
+        - generic [ref=e1254]:
+            - paragraph [ref=e1255]:
+                - text: Ce site utilise des cookies.
+                - link "En savoir plus" [ref=e1256] [cursor=pointer]:
+                    - /url: /terms#cookies
+            - generic [ref=e1257]:
+                - button "Refuser" [ref=e1258]
+                - button "Accepter" [ref=e1259]
+                - button "Fermer sans accepter" [ref=e1260]

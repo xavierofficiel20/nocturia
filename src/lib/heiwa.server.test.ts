@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.fn<typeof fetch>();
-const FRIBB_URL =
-  "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json";
+const FRIBB_URL = "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json";
 const rootMapping = {
   type: "TV",
   anilist_id: 161645,
@@ -71,10 +70,9 @@ describe("findHeiwaAnimeForAniList", () => {
       anilist_id: 195516,
       themoviedb_id: { tv: 999111 },
     };
-    fetchMock.mockResolvedValue(new Response(JSON.stringify([
-      rootMapping,
-      sequelMapping,
-    ]), { status: 200 }));
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify([rootMapping, sequelMapping]), { status: 200 }),
+    );
     const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
 
     const result = await findHeiwaAnimeForAniList({
@@ -114,11 +112,18 @@ describe("findHeiwaAnimeForAniList", () => {
   });
 
   it("uses the movie embed URL for a mapped movie", async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify([{
-      type: "MOVIE",
-      anilist_id: 100,
-      themoviedb_id: { movie: 200 },
-    }]), { status: 200 }));
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            type: "MOVIE",
+            anilist_id: 100,
+            themoviedb_id: { movie: 200 },
+          },
+        ]),
+        { status: 200 },
+      ),
+    );
     const { findHeiwaAnimeForAniList } = await import("./heiwa.server");
 
     const result = await findHeiwaAnimeForAniList({

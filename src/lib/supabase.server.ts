@@ -20,7 +20,9 @@ const SUPABASE_SERVICE_ROLE_KEY = (
 export const isSupabaseServerConfigured = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 
 if (!isSupabaseServerConfigured) {
-  console.warn("[Supabase Server] ⚠️ SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquant — les opérations BDD échoueront.");
+  console.warn(
+    "[Supabase Server] ⚠️ SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquant — les opérations BDD échoueront.",
+  );
 }
 
 /**
@@ -45,7 +47,9 @@ export const supabaseServer: SupabaseClient | null = isSupabaseServerConfigured
  */
 export function getSupabaseServer(): SupabaseClient {
   if (!supabaseServer) {
-    throw new Error("[Supabase Server] Client non initialisé — vérifiez SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY");
+    throw new Error(
+      "[Supabase Server] Client non initialisé — vérifiez SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY",
+    );
   }
   return supabaseServer;
 }

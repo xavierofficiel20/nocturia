@@ -6,9 +6,16 @@ export const Route = createFileRoute("/mentions-legales")({
   head: () => ({
     meta: [
       { title: "Mentions légales — Nocturia" },
-      { name: "description", content: "Mentions légales, hébergement, propriété intellectuelle et contact du projet communautaire Nocturia." },
+      {
+        name: "description",
+        content:
+          "Mentions légales, hébergement, propriété intellectuelle et contact du projet communautaire Nocturia.",
+      },
       { property: "og:title", content: "Mentions légales — Nocturia" },
-      { property: "og:description", content: "Informations légales relatives au projet indépendant Nocturia." },
+      {
+        property: "og:description",
+        content: "Informations légales relatives au projet indépendant Nocturia.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -58,7 +65,8 @@ function MentionsLegales() {
   return (
     <div className="pb-10">
       <PageHeader eyebrow="Informations légales" title="Mentions légales">
-        Les informations relatives au projet, à son hébergement et à l'utilisation des contenus externes.
+        Les informations relatives au projet, à son hébergement et à l'utilisation des contenus
+        externes.
       </PageHeader>
 
       <div className="mx-auto max-w-4xl space-y-5 px-5 sm:px-10">
@@ -71,7 +79,9 @@ function MentionsLegales() {
             <p className="text-xs text-muted-foreground">Mise à jour : 29 novembre 2026</p>
           </div>
           <p className="mt-5 text-sm leading-7 text-muted-foreground">
-            La présente page décrit l'identité éditoriale, l'hébergement, les sources de données et la politique de propriété intellectuelle du service. L'utilisation du site est également régie par les conditions générales d'utilisation.
+            La présente page décrit l'identité éditoriale, l'hébergement, les sources de données et
+            la politique de propriété intellectuelle du service. L'utilisation du site est également
+            régie par les conditions générales d'utilisation.
           </p>
         </section>
 
@@ -84,7 +94,9 @@ function MentionsLegales() {
               <h2 className="pt-1.5 text-xl font-bold tracking-tight">{title}</h2>
             </div>
             <div className="mt-5 space-y-4 text-sm leading-7 text-muted-foreground">
-              {content.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+              {content.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
             </div>
           </section>
         ))}
@@ -97,7 +109,8 @@ function MentionsLegales() {
             <div>
               <h2 className="text-xl font-bold tracking-tight">Contact officiel</h2>
               <p className="mt-3 text-sm leading-7 text-muted-foreground">
-                Pour toute question relative au projet, à l'hébergement, aux métadonnées, à la propriété intellectuelle ou à un signalement, utilise l'adresse suivante :
+                Pour toute question relative au projet, à l'hébergement, aux métadonnées, à la
+                propriété intellectuelle ou à un signalement, utilise l'adresse suivante :
               </p>
               <a
                 href="mailto:nocturia.contact.professionel@gmail.com"

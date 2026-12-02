@@ -90,67 +90,80 @@ async function handleUsers(request: Request) {
   const supabase = getSupabaseServer();
   const { data: users, error } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
+    .select(
+      "discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason, banned_at",
+    )
     .order("last_login_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
 
-  const list = await Promise.all((users ?? []).map(async (user) => {
-    const { data: profileRows, count: profilesCount } = await supabase
-      .from("profiles")
-      .select("id", { count: "exact" })
-      .eq("user_id", user.discord_id);
-    const accountProfileIds = (profileRows ?? []).map((profile) => profile.id);
-    let historyCount = 0;
-    let watchListCount = 0;
-    if (accountProfileIds.length) {
-      const [{ count: historyTotal }, { count: listTotal }] = await Promise.all([
-        supabase.from("watch_history").select("id", { count: "exact", head: true }).in("profile_id", accountProfileIds),
-        supabase.from("watch_list").select("id", { count: "exact", head: true }).in("profile_id", accountProfileIds),
-      ]);
-      historyCount = historyTotal ?? 0;
-      watchListCount = listTotal ?? 0;
-    }
-    let lastWatched: unknown = null;
-    const { data: profileIds } = await supabase
-      .from("profiles")
-      .select("id, name")
-      .eq("user_id", user.discord_id);
-    if (profileIds?.length) {
-      const { data: history } = await supabase
-        .from("watch_history")
-        .select("*")
-        .in("profile_id", profileIds.map((profile) => profile.id))
-        .order("updated_at", { ascending: false })
-        .limit(1);
-      if (history?.[0]) {
-        const profile = profileIds.find((item) => item.id === history[0].profile_id);
-        lastWatched = {
-          ...history[0],
-          profileName: profile?.name ?? null,
-        };
+  const list = await Promise.all(
+    (users ?? []).map(async (user) => {
+      const { data: profileRows, count: profilesCount } = await supabase
+        .from("profiles")
+        .select("id", { count: "exact" })
+        .eq("user_id", user.discord_id);
+      const accountProfileIds = (profileRows ?? []).map((profile) => profile.id);
+      let historyCount = 0;
+      let watchListCount = 0;
+      if (accountProfileIds.length) {
+        const [{ count: historyTotal }, { count: listTotal }] = await Promise.all([
+          supabase
+            .from("watch_history")
+            .select("id", { count: "exact", head: true })
+            .in("profile_id", accountProfileIds),
+          supabase
+            .from("watch_list")
+            .select("id", { count: "exact", head: true })
+            .in("profile_id", accountProfileIds),
+        ]);
+        historyCount = historyTotal ?? 0;
+        watchListCount = listTotal ?? 0;
       }
-    }
-    const role = resolveEffectiveRole(user.discord_id, user.role);
-    const result: Record<string, unknown> = {
-      discordId: user.discord_id,
-      username: user.username,
-      avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
-      role,
-      isOwner: user.discord_id === OWNER_DISCORD_ID,
-      discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
-      createdAt: user.created_at,
-      lastLoginAt: user.last_login_at,
-      isBanned: Boolean(user.is_banned),
-      banReason: user.ban_reason,
-      bannedAt: user.banned_at,
-      profilesCount: profilesCount ?? 0,
-      historyCount: historyCount ?? 0,
-      watchListCount: watchListCount ?? 0,
-      lastWatched,
-    };
-    return result;
-  }));
+      let lastWatched: unknown = null;
+      const { data: profileIds } = await supabase
+        .from("profiles")
+        .select("id, name")
+        .eq("user_id", user.discord_id);
+      if (profileIds?.length) {
+        const { data: history } = await supabase
+          .from("watch_history")
+          .select("*")
+          .in(
+            "profile_id",
+            profileIds.map((profile) => profile.id),
+          )
+          .order("updated_at", { ascending: false })
+          .limit(1);
+        if (history?.[0]) {
+          const profile = profileIds.find((item) => item.id === history[0].profile_id);
+          lastWatched = {
+            ...history[0],
+            profileName: profile?.name ?? null,
+          };
+        }
+      }
+      const role = resolveEffectiveRole(user.discord_id, user.role);
+      const result: Record<string, unknown> = {
+        discordId: user.discord_id,
+        username: user.username,
+        avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
+        role,
+        isOwner: user.discord_id === OWNER_DISCORD_ID,
+        discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
+        createdAt: user.created_at,
+        lastLoginAt: user.last_login_at,
+        isBanned: Boolean(user.is_banned),
+        banReason: user.ban_reason,
+        bannedAt: user.banned_at,
+        profilesCount: profilesCount ?? 0,
+        historyCount: historyCount ?? 0,
+        watchListCount: watchListCount ?? 0,
+        lastWatched,
+      };
+      return result;
+    }),
+  );
   return json({ ok: true, users: list });
 }
 
@@ -162,18 +175,47 @@ async function handleUserDetails(request: Request) {
   const supabase = getSupabaseServer();
   const { data: user, error } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason, banned_at")
+    .select(
+      "discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason, banned_at",
+    )
     .eq("discord_id", discordId)
     .maybeSingle();
   if (error) return json({ ok: false, error: error.message }, 500);
   if (!user) return json({ ok: false, error: "Compte introuvable" }, 404);
 
-  const [{ data: profiles }, { data: settings }, { data: watchHistory }, { data: watchList }] = await Promise.all([
-    supabase.from("profiles").select("*").eq("user_id", discordId).order("created_at", { ascending: true }),
-    supabase.from("user_settings").select("theme, preferred_language, autoplay").eq("user_id", discordId).maybeSingle(),
-    supabase.from("watch_history").select("*").in("profile_id", (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map((p) => p.id) ?? []).order("updated_at", { ascending: false }),
-    supabase.from("watch_list").select("*").in("profile_id", (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map((p) => p.id) ?? []).order("updated_at", { ascending: false }),
-  ]);
+  const [{ data: profiles }, { data: settings }, { data: watchHistory }, { data: watchList }] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("*")
+        .eq("user_id", discordId)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("user_settings")
+        .select("theme, preferred_language, autoplay")
+        .eq("user_id", discordId)
+        .maybeSingle(),
+      supabase
+        .from("watch_history")
+        .select("*")
+        .in(
+          "profile_id",
+          (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map(
+            (p) => p.id,
+          ) ?? [],
+        )
+        .order("updated_at", { ascending: false }),
+      supabase
+        .from("watch_list")
+        .select("*")
+        .in(
+          "profile_id",
+          (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map(
+            (p) => p.id,
+          ) ?? [],
+        )
+        .order("updated_at", { ascending: false }),
+    ]);
   const profileMap = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
   const normalizeHistory = (watchHistory ?? []).map((item) => ({
     ...item,
@@ -227,7 +269,10 @@ async function handleSetRole(request: Request) {
     return json({ ok: false, error: "Impossible de modifier votre propre rôle" }, 400);
   }
   if (body.role === "founder" && caller.session?.discordId !== OWNER_DISCORD_ID) {
-    return json({ ok: false, error: "Seul le Fondateur principal peut nommer un autre Fondateur" }, 403);
+    return json(
+      { ok: false, error: "Seul le Fondateur principal peut nommer un autre Fondateur" },
+      403,
+    );
   }
   const supabase = getSupabaseServer();
   const { data: target, error: targetError } = await supabase
@@ -255,8 +300,10 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
     return json({ ok: false, error: "Body JSON invalide" }, 400);
   }
   if (!body.discordId) return json({ ok: false, error: "discordId requis" }, 400);
-  if (body.discordId === OWNER_DISCORD_ID) return json({ ok: false, error: "Impossible de modérer le Fondateur principal" }, 403);
-  if (body.discordId === caller.session?.discordId) return json({ ok: false, error: "Impossible de vous modérer vous-même" }, 400);
+  if (body.discordId === OWNER_DISCORD_ID)
+    return json({ ok: false, error: "Impossible de modérer le Fondateur principal" }, 403);
+  if (body.discordId === caller.session?.discordId)
+    return json({ ok: false, error: "Impossible de vous modérer vous-même" }, 400);
 
   const supabase = getSupabaseServer();
   const { data: target, error: targetError } = await supabase
@@ -296,7 +343,12 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   const { error } = await supabase.from("users").update(payload).eq("discord_id", body.discordId);
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
   if (action === "kick") {
-    return json({ ok: true, discordId: body.discordId, kickedAt: now, reason: body.reason?.trim() || null });
+    return json({
+      ok: true,
+      discordId: body.discordId,
+      kickedAt: now,
+      reason: body.reason?.trim() || null,
+    });
   }
   return json({ ok: true, discordId: body.discordId, action });
 }
@@ -317,11 +369,11 @@ async function handleSiteStatusUpdate(request: Request) {
     return json({ ok: false, error: "Body JSON invalide" }, 400);
   }
   const allowed = ["maintenance", "technical_issue", "update", "security", "custom"];
-  const reasonType = body.reasonType && allowed.includes(body.reasonType) ? body.reasonType : "maintenance";
+  const reasonType =
+    body.reasonType && allowed.includes(body.reasonType) ? body.reasonType : "maintenance";
   const supabase = getSupabaseServer();
-  const { error } = await supabase
-    .from("site_status")
-    .upsert({
+  const { error } = await supabase.from("site_status").upsert(
+    {
       id: 1,
       is_locked: body.isLocked === true,
       reason_type: reasonType,
@@ -329,7 +381,9 @@ async function handleSiteStatusUpdate(request: Request) {
       reason_message: body.reasonMessage?.trim() || "Nocturia est temporairement indisponible.",
       updated_at: new Date().toISOString(),
       updated_by: caller.session?.discordId,
-    }, { onConflict: "id" });
+    },
+    { onConflict: "id" },
+  );
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
   return json({ ok: true, isLocked: body.isLocked === true });
 }
@@ -342,10 +396,14 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
     if (request.method === "PUT") return handleSiteStatusUpdate(request);
   }
   if (path === "/api/admin/users" && request.method === "GET") return handleUsers(request);
-  if (path === "/api/admin/user-details" && request.method === "GET") return handleUserDetails(request);
+  if (path === "/api/admin/user-details" && request.method === "GET")
+    return handleUserDetails(request);
   if (path === "/api/admin/users/role" && request.method === "PUT") return handleSetRole(request);
-  if (path === "/api/admin/users/ban" && request.method === "POST") return handleModeration(request, "ban");
-  if (path === "/api/admin/users/unban" && request.method === "POST") return handleModeration(request, "unban");
-  if (path === "/api/admin/users/kick" && request.method === "POST") return handleModeration(request, "kick");
+  if (path === "/api/admin/users/ban" && request.method === "POST")
+    return handleModeration(request, "ban");
+  if (path === "/api/admin/users/unban" && request.method === "POST")
+    return handleModeration(request, "unban");
+  if (path === "/api/admin/users/kick" && request.method === "POST")
+    return handleModeration(request, "kick");
   return json({ ok: false, error: "Méthode non autorisée" }, 405);
 }

@@ -110,9 +110,10 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
       bio: p.bio,
       isPrimary: p.is_primary,
       avatarSource: p.avatar_source,
-      avatarUrl: p.avatar_source === "discord"
-        ? buildDiscordAvatarUrl(session.discordId, p.avatar_url ?? "discord", 256)
-        : p.avatar_url,
+      avatarUrl:
+        p.avatar_source === "discord"
+          ? buildDiscordAvatarUrl(session.discordId, p.avatar_url ?? "discord", 256)
+          : p.avatar_url,
       avatarCharacterName: p.avatar_character_name,
       bannerSource: p.banner_source,
       bannerUrl: p.banner_url,
@@ -160,9 +161,10 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
             bio: newProfile.bio,
             isPrimary: newProfile.is_primary,
             avatarSource: newProfile.avatar_source,
-            avatarUrl: newProfile.avatar_source === "discord"
-              ? buildDiscordAvatarUrl(session.discordId, newProfile.avatar_url ?? "discord", 256)
-              : newProfile.avatar_url,
+            avatarUrl:
+              newProfile.avatar_source === "discord"
+                ? buildDiscordAvatarUrl(session.discordId, newProfile.avatar_url ?? "discord", 256)
+                : newProfile.avatar_url,
             avatarCharacterName: newProfile.avatar_character_name,
             bannerSource: newProfile.banner_source,
             bannerUrl: newProfile.banner_url,
@@ -218,8 +220,7 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
     }
 
     const avatarUrl =
-      body.avatarUrl ??
-      buildDiscordAvatarUrl(session.discordId, session.avatar, 256);
+      body.avatarUrl ?? buildDiscordAvatarUrl(session.discordId, session.avatar, 256);
 
     const isPrimary = body.isPrimary === true;
 
@@ -244,7 +245,8 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
         banner_source: body.bannerSource ?? "gradient",
         banner_url: body.bannerUrl ?? null,
         banner_anime_title: body.bannerAnimeTitle ?? null,
-        accent_gradient: body.accentGradient ?? "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
+        accent_gradient:
+          body.accentGradient ?? "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
       })
       .select("*")
       .single();
@@ -371,9 +373,10 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
         bio: updated.bio,
         isPrimary: updated.is_primary,
         avatarSource: updated.avatar_source,
-        avatarUrl: updated.avatar_source === "discord"
-          ? buildDiscordAvatarUrl(session.discordId, updated.avatar_url ?? "discord", 256)
-          : updated.avatar_url,
+        avatarUrl:
+          updated.avatar_source === "discord"
+            ? buildDiscordAvatarUrl(session.discordId, updated.avatar_url ?? "discord", 256)
+            : updated.avatar_url,
         avatarCharacterName: updated.avatar_character_name,
         bannerSource: updated.banner_source,
         bannerUrl: updated.banner_url,
@@ -494,10 +497,17 @@ export async function handleProfilesRoutes(request: Request): Promise<Response |
       .eq("discord_id", session.discordId)
       .maybeSingle();
     if (isSessionKicked(session, sessionUser?.force_logout_at)) {
-      return new Response(JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json", "Set-Cookie": createClearSessionCookie(), "Cache-Control": "no-store" },
-      });
+      return new Response(
+        JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
+        {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "Set-Cookie": createClearSessionCookie(),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
     }
   }
   if (session && session.discordId !== "1409981197043372164") {
@@ -507,7 +517,8 @@ export async function handleProfilesRoutes(request: Request): Promise<Response |
       .select("is_banned")
       .eq("discord_id", session.discordId)
       .maybeSingle();
-    if (error) return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (error)
+      return errorResponse("Erreur vérification suspension", 500, { error: error.message });
     if (dbUser?.is_banned) {
       return errorResponse("ACCOUNT_BANNED", 403);
     }

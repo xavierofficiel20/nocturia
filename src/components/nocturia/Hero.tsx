@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Play, Plus, Star, Volume2, VolumeX } from "lucide-react";
-import { cleanDescription, episodeCount, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
+import {
+  cleanDescription,
+  episodeCount,
+  genreLabel,
+  scoreOf,
+  titleOf,
+  type Media,
+} from "@/lib/anilist";
 import { setTrailerMuted, trailerProvider } from "@/lib/trailers";
 import { useThemePreferences } from "@/lib/theme";
 
@@ -104,28 +111,44 @@ export function Hero({ media }: { media: Media | undefined }) {
       <div className="relative z-20 mx-auto w-full max-w-[1400px] px-5 pb-24 sm:px-10 sm:pb-28">
         {media ? (
           <div className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
-            <span className="glass inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em]">En vedette</span>
-            <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] tracking-tight text-balance sm:text-7xl">{title}</h1>
+            <span className="glass inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em]">
+              En vedette
+            </span>
+            <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] tracking-tight text-balance sm:text-7xl">
+              {title}
+            </h1>
             <div className="mt-5 flex flex-wrap gap-2 text-xs font-medium">
               {scoreOf(media) ? (
                 <span className="glass inline-flex items-center gap-1 rounded-full px-2.5 py-1">
                   <Star className="h-3 w-3 fill-primary text-primary" /> {scoreOf(media)}
                 </span>
               ) : null}
-              {media.seasonYear ? <span className="glass rounded-full px-2.5 py-1">{media.seasonYear}</span> : null}
+              {media.seasonYear ? (
+                <span className="glass rounded-full px-2.5 py-1">{media.seasonYear}</span>
+              ) : null}
               <span className="glass rounded-full px-2.5 py-1">{episodeCount(media)} épisodes</span>
               {media.genres.slice(0, 3).map((g) => (
-                <span key={g} className="glass rounded-full px-2.5 py-1">{genreLabel(g)}</span>
+                <span key={g} className="glass rounded-full px-2.5 py-1">
+                  {genreLabel(g)}
+                </span>
               ))}
             </div>
             <p className="mt-5 line-clamp-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
               {cleanDescription(media.description)}
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link to="/anime/$id" params={{ id: String(media.id) }} search={{ season: undefined, episode: undefined }} className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110">
+              <Link
+                to="/anime/$id"
+                params={{ id: String(media.id) }}
+                search={{ season: undefined, episode: undefined }}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110"
+              >
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </Link>
-              <Link to="/ma-liste" className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring">
+              <Link
+                to="/ma-liste"
+                className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring"
+              >
                 <Plus className="h-4 w-4" /> Ma Liste
               </Link>
             </div>

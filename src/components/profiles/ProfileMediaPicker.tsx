@@ -72,38 +72,38 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
   const [selected, setSelected] = useState<PickerResult>({ ...current });
   const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { user } = useAuth();
-  const discordAvatarUrl = mode === "avatar"
-    ? buildDiscordAvatarUrl(
-        user?.discordId,
-        user?.avatar,
-        256,
-      ) ?? user?.discordAvatarUrl
-    : null;
+  const discordAvatarUrl =
+    mode === "avatar"
+      ? (buildDiscordAvatarUrl(user?.discordId, user?.avatar, 256) ?? user?.discordAvatarUrl)
+      : null;
 
   if (!open) return null;
 
   const tabs = mode === "avatar" ? AVATAR_TABS : BANNER_TABS;
 
-  const runSearch = useCallback((value: string) => {
-    if (searchRef.current) clearTimeout(searchRef.current);
-    if (!value.trim()) {
-      setResults([]);
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    searchRef.current = setTimeout(async () => {
-      try {
-        const data =
-          mode === "avatar" ? await searchCharacters(value) : await searchAnimeBanners(value);
-        setResults(data);
-      } catch {
+  const runSearch = useCallback(
+    (value: string) => {
+      if (searchRef.current) clearTimeout(searchRef.current);
+      if (!value.trim()) {
         setResults([]);
-      } finally {
         setIsLoading(false);
+        return;
       }
-    }, 250);
-  }, [mode]);
+      setIsLoading(true);
+      searchRef.current = setTimeout(async () => {
+        try {
+          const data =
+            mode === "avatar" ? await searchCharacters(value) : await searchAnimeBanners(value);
+          setResults(data);
+        } catch {
+          setResults([]);
+        } finally {
+          setIsLoading(false);
+        }
+      }, 250);
+    },
+    [mode],
+  );
 
   const handleSearchChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -174,8 +174,7 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
           className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:text-foreground transition"
           aria-label="Fermer"
         >
-          <span className="sr-only">Fermer</span>
-          ×
+          <span className="sr-only">Fermer</span>×
         </button>
 
         <div className="border-b border-white/10 bg-[#16171d]/50 px-6 py-3 mb-4">
@@ -281,7 +280,11 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                 />
               ) : (
                 <div className="inline-flex items-center justify-center h-14 w-14 rounded-full bg-discord/10 mb-3 text-discord">
-                  {mode === "avatar" ? <User className="h-6 w-6" /> : <ImageIcon className="h-6 w-6" />}
+                  {mode === "avatar" ? (
+                    <User className="h-6 w-6" />
+                  ) : (
+                    <ImageIcon className="h-6 w-6" />
+                  )}
                 </div>
               )}
               <h3 className="font-semibold">

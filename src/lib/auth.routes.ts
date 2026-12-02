@@ -175,13 +175,22 @@ export async function handleAuthMe(request: Request): Promise<Response> {
         banReason = data?.ban_reason ?? null;
         bannedAt = data?.banned_at ?? null;
       }
-      return jsonResponse({
-        authenticated: false,
-        banned: true,
-        user: session
-          ? { ...sanitizeSessionPayload(session), role: session.discordId === "1409981197043372164" ? "founder" : "user", isBanned: true, banReason, bannedAt }
-          : null,
-      }, 200);
+      return jsonResponse(
+        {
+          authenticated: false,
+          banned: true,
+          user: session
+            ? {
+                ...sanitizeSessionPayload(session),
+                role: session.discordId === "1409981197043372164" ? "founder" : "user",
+                isBanned: true,
+                banReason,
+                bannedAt,
+              }
+            : null,
+        },
+        200,
+      );
     }
     return jsonResponse({ authenticated: Boolean(result.user), user: result.user }, 200);
   } catch (err) {

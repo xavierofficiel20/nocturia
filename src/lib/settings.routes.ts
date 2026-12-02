@@ -20,12 +20,18 @@ function validateUuid(value: unknown): string | null {
     : null;
 }
 
-async function ensureUser(supabase: ReturnType<typeof getSupabaseServer>, session: NonNullable<ReturnType<typeof getSessionFromRequest>>) {
-  const { error } = await supabase.from("users").upsert({
-    discord_id: session.discordId,
-    username: session.globalName ?? session.username,
-    avatar: session.avatar,
-  }, { onConflict: "discord_id" });
+async function ensureUser(
+  supabase: ReturnType<typeof getSupabaseServer>,
+  session: NonNullable<ReturnType<typeof getSessionFromRequest>>,
+) {
+  const { error } = await supabase.from("users").upsert(
+    {
+      discord_id: session.discordId,
+      username: session.globalName ?? session.username,
+      avatar: session.avatar,
+    },
+    { onConflict: "discord_id" },
+  );
   if (error) throw new Error(`[Settings] Impossible de garantir public.users: ${error.message}`);
 }
 
@@ -52,10 +58,17 @@ export async function handleGetSettings(request: Request): Promise<Response> {
       .eq("discord_id", session.discordId)
       .maybeSingle();
     if (isSessionKicked(session, sessionUser?.force_logout_at)) {
-      return new Response(JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json", "Set-Cookie": createClearSessionCookie(), "Cache-Control": "no-store" },
-      });
+      return new Response(
+        JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
+        {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "Set-Cookie": createClearSessionCookie(),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
     }
   }
   if (!session) return errorResponse("Non authentifié", 401);
@@ -99,13 +112,18 @@ async function handleUpsertSettings(request: Request): Promise<Response> {
       .select("*")
       .eq("user_id", session.discordId)
       .maybeSingle();
-    if (readError) return errorResponse("Erreur lecture paramètres", 500, { error: readError.message });
+    if (readError)
+      return errorResponse("Erreur lecture paramètres", 500, { error: readError.message });
 
     const preferredLanguage =
-      body.preferredLanguage ?? body.preferred_language ?? body.default_language ??
-      existing?.preferred_language ?? "VOSTFR";
-    const activeProfileId =
-      validateUuid(body.activeProfileId ?? body.active_profile_id ?? existing?.active_profile_id);
+      body.preferredLanguage ??
+      body.preferred_language ??
+      body.default_language ??
+      existing?.preferred_language ??
+      "VOSTFR";
+    const activeProfileId = validateUuid(
+      body.activeProfileId ?? body.active_profile_id ?? existing?.active_profile_id,
+    );
     const preferences = {
       ...(existing?.preferences ?? {}),
       ...(body.preferences ?? {}),
@@ -157,7 +175,8 @@ export async function handleSettingsRoutes(request: Request): Promise<Response |
       .select("is_banned")
       .eq("discord_id", session.discordId)
       .maybeSingle();
-    if (error) return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (error)
+      return errorResponse("Erreur vérification suspension", 500, { error: error.message });
     if (dbUser?.is_banned) return errorResponse("ACCOUNT_BANNED", 403);
   }
   if (request.method === "GET") return handleGetSettings(request);

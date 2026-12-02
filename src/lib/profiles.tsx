@@ -86,12 +86,22 @@ function normalizeProfile(value: unknown): NocturiaProfile {
     isPrimary: Boolean(p.isPrimary),
     avatarSource: isAvatarSource(p.avatarSource) ? p.avatarSource : "initial",
     avatarUrl: typeof p.avatarUrl === "string" && p.avatarUrl ? p.avatarUrl : null,
-    avatarCharacterName: typeof p.avatarCharacterName === "string" && p.avatarCharacterName ? p.avatarCharacterName : null,
+    avatarCharacterName:
+      typeof p.avatarCharacterName === "string" && p.avatarCharacterName
+        ? p.avatarCharacterName
+        : null,
     bannerSource: isBannerSource(p.bannerSource) ? p.bannerSource : "gradient",
     bannerUrl: typeof p.bannerUrl === "string" && p.bannerUrl ? p.bannerUrl : null,
-    bannerAnimeTitle: typeof p.bannerAnimeTitle === "string" && p.bannerAnimeTitle ? p.bannerAnimeTitle : null,
-    accentGradient: typeof p.accentGradient === "string" && p.accentGradient ? String(p.accentGradient) : FALLBACK_AVATAR_GRADIENT,
-    createdAt: typeof p.createdAt === "string" && p.createdAt ? String(p.createdAt) : new Date().toISOString(),
+    bannerAnimeTitle:
+      typeof p.bannerAnimeTitle === "string" && p.bannerAnimeTitle ? p.bannerAnimeTitle : null,
+    accentGradient:
+      typeof p.accentGradient === "string" && p.accentGradient
+        ? String(p.accentGradient)
+        : FALLBACK_AVATAR_GRADIENT,
+    createdAt:
+      typeof p.createdAt === "string" && p.createdAt
+        ? String(p.createdAt)
+        : new Date().toISOString(),
   };
 }
 
@@ -106,7 +116,8 @@ function normalizeWatchEntry(value: unknown): WatchListEntry {
     isFavorite: typeof p.isFavorite === "boolean" ? p.isFavorite : false,
     episode: typeof p.episode === "number" ? p.episode : 1,
     totalEpisodes: typeof p.totalEpisodes === "number" ? p.totalEpisodes : 12,
-    language: p.language === "VOSTFR" || p.language === "VF" || p.language === "VO" ? p.language : "VOSTFR",
+    language:
+      p.language === "VOSTFR" || p.language === "VF" || p.language === "VO" ? p.language : "VOSTFR",
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : Date.now(),
   };
 }
@@ -121,7 +132,8 @@ function normalizeHistoryItem(value: unknown): HistoryItem {
     season: typeof p.season === "number" ? p.season : 1,
     episode: typeof p.episode === "number" ? p.episode : 1,
     totalEpisodes: typeof p.totalEpisodes === "number" ? p.totalEpisodes : 12,
-    language: p.language === "VOSTFR" || p.language === "VF" || p.language === "VO" ? p.language : "VOSTFR",
+    language:
+      p.language === "VOSTFR" || p.language === "VF" || p.language === "VO" ? p.language : "VOSTFR",
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : Date.now(),
   };
 }
@@ -152,11 +164,15 @@ interface ProfileContextValue {
   isCloudReady: boolean;
   canCreate: boolean;
   freeSlots: number;
-  createProfile: (input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string }) => Promise<string | undefined>;
+  createProfile: (
+    input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string },
+  ) => Promise<string | undefined>;
   updateProfile: (id: string, patch: Partial<NocturiaProfile>) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
   selectProfile: (id: string | null) => void;
-  addToWatchList: (entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean }) => Promise<boolean>;
+  addToWatchList: (
+    entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean },
+  ) => Promise<boolean>;
   removeFromWatchList: (animeId: number) => Promise<boolean>;
   updateWatchEntry: (animeId: number, patch: Partial<WatchListEntry>) => Promise<boolean>;
   addToHistory: (entry: Omit<HistoryItem, "updatedAt">) => Promise<boolean>;
@@ -182,7 +198,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [isProfilesLoading, setIsProfilesLoading] = useState(false);
   const [isCloudReady, setIsCloudReady] = useState(false);
   const lastSilentResyncRef = useRef(0);
-  const activeProfile = useMemo(() => profiles.find((p) => p.id === activeProfileId) ?? null, [profiles, activeProfileId]);
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) ?? null,
+    [profiles, activeProfileId],
+  );
   const canCreate = profiles.length < MAX_PROFILES;
   const freeSlots = MAX_PROFILES - profiles.length;
 
@@ -210,7 +229,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     setIsProfilesLoading(true);
     try {
       // Charger les profils depuis l'API
-      const data = await fetchJson<{ ok: boolean; profiles: any[]; created?: boolean }>("/api/profiles");
+      const data = await fetchJson<{ ok: boolean; profiles: any[]; created?: boolean }>(
+        "/api/profiles",
+      );
       if (!data.ok || !data.profiles) {
         console.warn("[Profiles] Réponse API invalide", data);
         setIsProfilesLoading(false);
@@ -224,12 +245,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       // Charger les paramètres utilisateur pour récupérer active_profile_id
       let cloudActiveProfileId: string | null = null;
       try {
-        const settingsRes = await fetchJson<{ ok: boolean; settings: { activeProfileId?: string | null; active_profile_id?: string | null } }>("/api/settings");
+        const settingsRes = await fetchJson<{
+          ok: boolean;
+          settings: { activeProfileId?: string | null; active_profile_id?: string | null };
+        }>("/api/settings");
         if (settingsRes.ok && settingsRes.settings) {
           cloudActiveProfileId =
-            settingsRes.settings.activeProfileId ??
-            settingsRes.settings.active_profile_id ??
-            null;
+            settingsRes.settings.activeProfileId ?? settingsRes.settings.active_profile_id ?? null;
         }
       } catch (err) {
         console.warn("[Profiles] Impossible de charger les paramètres utilisateur:", err);
@@ -244,10 +266,14 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       // 3. profiles[0]
       if (cloudActiveProfileId && normalized.some((p) => p.id === cloudActiveProfileId)) {
         nextActiveId = cloudActiveProfileId;
-        console.log("[Profiles] ✅ Profil actif restauré depuis /api/settings", { activeId: nextActiveId });
+        console.log("[Profiles] ✅ Profil actif restauré depuis /api/settings", {
+          activeId: nextActiveId,
+        });
       } else if (primary) {
         nextActiveId = primary.id;
-        console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", { activeId: primary.id });
+        console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", {
+          activeId: primary.id,
+        });
       } else if (normalized.length > 0) {
         nextActiveId = normalized[0]!.id;
         console.log("[Profiles] ✅ Premier profil sélectionné", { activeId: nextActiveId });
@@ -269,8 +295,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const loadWatchDataForProfile = useCallback(async (profileId: string) => {
     try {
       const [listData, historyData] = await Promise.all([
-        fetchJson<{ ok: boolean; watchList: any[] }>(`/api/watch/list?profileId=${encodeURIComponent(profileId)}`),
-        fetchJson<{ ok: boolean; history: any[] }>(`/api/watch/history?profileId=${encodeURIComponent(profileId)}`),
+        fetchJson<{ ok: boolean; watchList: any[] }>(
+          `/api/watch/list?profileId=${encodeURIComponent(profileId)}`,
+        ),
+        fetchJson<{ ok: boolean; history: any[] }>(
+          `/api/watch/history?profileId=${encodeURIComponent(profileId)}`,
+        ),
       ]);
       if (listData.ok) {
         const entries = (listData.watchList ?? []).map(normalizeWatchEntry);
@@ -313,7 +343,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (user && isCloudReady && activeProfileId) loadWatchDataForProfile(activeProfileId);
     };
     window.addEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
-    return () => window.removeEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
+    return () =>
+      window.removeEventListener("nocturia:auth-changed", handleAuthChange as EventListener);
   }, [user, isCloudReady, activeProfileId, loadWatchDataForProfile]);
 
   useEffect(() => {
@@ -336,254 +367,333 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     };
   }, [user, activeProfileId, loadWatchDataForProfile]);
 
-  const createProfile = useCallback(async (input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string }): Promise<string | undefined> => {
-    try {
-      const data = await fetchJson<{ ok: boolean; profile: NocturiaProfile }>("/api/profiles", {
-        method: "POST",
-        body: JSON.stringify({
-          name: input.name ?? "Nouveau profil",
-          avatarSource: input.avatarSource ?? "initial",
-          avatarUrl: input.avatarUrl ?? null,
-          avatarCharacterName: input.avatarCharacterName ?? null,
-          bannerSource: input.bannerSource ?? "gradient",
-          bannerUrl: input.bannerUrl ?? null,
-          bannerAnimeTitle: input.bannerAnimeTitle ?? null,
-          accentGradient: input.accentGradient ?? FALLBACK_AVATAR_GRADIENT,
-          isPrimary: input.isPrimary,
-        }),
-      });
-      if (!data.ok || !data.profile) {
-        console.error("[Profiles] Échec création profil:", data);
+  const createProfile = useCallback(
+    async (
+      input: Omit<Partial<NocturiaProfile>, "id" | "createdAt"> & { id?: string },
+    ): Promise<string | undefined> => {
+      try {
+        const data = await fetchJson<{ ok: boolean; profile: NocturiaProfile }>("/api/profiles", {
+          method: "POST",
+          body: JSON.stringify({
+            name: input.name ?? "Nouveau profil",
+            avatarSource: input.avatarSource ?? "initial",
+            avatarUrl: input.avatarUrl ?? null,
+            avatarCharacterName: input.avatarCharacterName ?? null,
+            bannerSource: input.bannerSource ?? "gradient",
+            bannerUrl: input.bannerUrl ?? null,
+            bannerAnimeTitle: input.bannerAnimeTitle ?? null,
+            accentGradient: input.accentGradient ?? FALLBACK_AVATAR_GRADIENT,
+            isPrimary: input.isPrimary,
+          }),
+        });
+        if (!data.ok || !data.profile) {
+          console.error("[Profiles] Échec création profil:", data);
+          return undefined;
+        }
+        const newProfile = normalizeProfile(data.profile);
+        setProfiles((current) => {
+          const next = [newProfile, ...current].slice(0, MAX_PROFILES);
+          if (newProfile.isPrimary || current.length === 0) {
+            return next.map((p) => ({
+              ...p,
+              isPrimary:
+                p.id === newProfile.id
+                  ? true
+                  : p.isPrimary && current.length === 0
+                    ? false
+                    : p.isPrimary,
+            }));
+          }
+          return next;
+        });
+        if (!activeProfileId) {
+          setActiveProfileId(newProfile.id);
+        }
+        return newProfile.id;
+      } catch (err) {
+        console.error("[Profiles] Erreur création profil:", err);
         return undefined;
       }
-      const newProfile = normalizeProfile(data.profile);
-      setProfiles((current) => {
-        const next = [newProfile, ...current].slice(0, MAX_PROFILES);
-        if (newProfile.isPrimary || current.length === 0) {
-          return next.map((p) => ({ ...p, isPrimary: p.id === newProfile.id ? true : p.isPrimary && current.length === 0 ? false : p.isPrimary }));
-        }
-        return next;
-      });
-      if (!activeProfileId) {
-        setActiveProfileId(newProfile.id);
-      }
-      return newProfile.id;
-    } catch (err) {
-      console.error("[Profiles] Erreur création profil:", err);
-      return undefined;
-    }
-  }, [activeProfileId]);
+    },
+    [activeProfileId],
+  );
 
-  const updateProfile = useCallback(async (id: string, patch: Partial<NocturiaProfile>): Promise<void> => {
-    try {
-      const updateBody: Record<string, unknown> = { profileId: id };
-      if (patch.name !== undefined) updateBody["name"] = patch.name;
-      if (patch.bio !== undefined) updateBody["bio"] = patch.bio;
-      if (patch.avatarSource !== undefined) updateBody["avatarSource"] = patch.avatarSource;
-      if (patch.avatarUrl !== undefined) updateBody["avatarUrl"] = patch.avatarUrl;
-      if (patch.avatarCharacterName !== undefined) updateBody["avatarCharacterName"] = patch.avatarCharacterName;
-      if (patch.bannerSource !== undefined) updateBody["bannerSource"] = patch.bannerSource;
-      if (patch.bannerUrl !== undefined) updateBody["bannerUrl"] = patch.bannerUrl;
-      if (patch.bannerAnimeTitle !== undefined) updateBody["bannerAnimeTitle"] = patch.bannerAnimeTitle;
-      if (patch.accentGradient !== undefined) updateBody["accentGradient"] = patch.accentGradient;
-      if (patch.isPrimary !== undefined) updateBody["isPrimary"] = patch.isPrimary;
-      const data = await fetchJson<{ ok: boolean; profile: NocturiaProfile }>("/api/profiles", {
-        method: "PATCH",
-        body: JSON.stringify(updateBody),
-      });
-      if (!data.ok || !data.profile) {
-        console.error("[Profiles] Échec mise à jour profil:", data);
+  const updateProfile = useCallback(
+    async (id: string, patch: Partial<NocturiaProfile>): Promise<void> => {
+      try {
+        const updateBody: Record<string, unknown> = { profileId: id };
+        if (patch.name !== undefined) updateBody["name"] = patch.name;
+        if (patch.bio !== undefined) updateBody["bio"] = patch.bio;
+        if (patch.avatarSource !== undefined) updateBody["avatarSource"] = patch.avatarSource;
+        if (patch.avatarUrl !== undefined) updateBody["avatarUrl"] = patch.avatarUrl;
+        if (patch.avatarCharacterName !== undefined)
+          updateBody["avatarCharacterName"] = patch.avatarCharacterName;
+        if (patch.bannerSource !== undefined) updateBody["bannerSource"] = patch.bannerSource;
+        if (patch.bannerUrl !== undefined) updateBody["bannerUrl"] = patch.bannerUrl;
+        if (patch.bannerAnimeTitle !== undefined)
+          updateBody["bannerAnimeTitle"] = patch.bannerAnimeTitle;
+        if (patch.accentGradient !== undefined) updateBody["accentGradient"] = patch.accentGradient;
+        if (patch.isPrimary !== undefined) updateBody["isPrimary"] = patch.isPrimary;
+        const data = await fetchJson<{ ok: boolean; profile: NocturiaProfile }>("/api/profiles", {
+          method: "PATCH",
+          body: JSON.stringify(updateBody),
+        });
+        if (!data.ok || !data.profile) {
+          console.error("[Profiles] Échec mise à jour profil:", data);
+          return;
+        }
+        const updated = normalizeProfile(data.profile);
+        setProfiles((current) => current.map((p) => (p.id === id ? updated : p)));
+      } catch (err) {
+        console.error("[Profiles] Erreur mise à jour profil:", err);
+      }
+    },
+    [],
+  );
+
+  const deleteProfile = useCallback(
+    async (id: string): Promise<void> => {
+      try {
+        await fetchJson<{ ok: boolean }>("/api/profiles", {
+          method: "DELETE",
+          body: JSON.stringify({ profileId: id }),
+        });
+        setProfiles((current) => {
+          const next = current.filter((p) => p.id !== id);
+          if (next.length === 0) {
+            setActiveProfileId(null);
+            return next;
+          }
+          if (activeProfileId === id) {
+            const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
+            if (primary) {
+              setActiveProfileId(primary.id);
+              loadWatchDataForProfile(primary.id);
+            }
+          }
+          return next;
+        });
+      } catch (err) {
+        console.error("[Profiles] Erreur suppression profil:", err);
+      }
+    },
+    [activeProfileId, loadWatchDataForProfile],
+  );
+
+  const selectProfile = useCallback(
+    (id: string | null) => {
+      setActiveProfileId(id);
+      if (!id) {
+        setWatchList([]);
+        setWatchHistory([]);
+        setIsWatchHistoryReady(true);
         return;
       }
-      const updated = normalizeProfile(data.profile);
-      setProfiles((current) => current.map((p) => (p.id === id ? updated : p)));
-    } catch (err) {
-      console.error("[Profiles] Erreur mise à jour profil:", err);
-    }
-  }, []);
+      if (!user) {
+        setIsWatchHistoryReady(true);
+        return;
+      }
+      setIsWatchHistoryReady(false);
+      void loadWatchDataForProfile(id).finally(() => setIsWatchHistoryReady(true));
+    },
+    [loadWatchDataForProfile, user],
+  );
 
-  const deleteProfile = useCallback(async (id: string): Promise<void> => {
-    try {
-      await fetchJson<{ ok: boolean }>("/api/profiles", {
-        method: "DELETE",
-        body: JSON.stringify({ profileId: id }),
-      });
-      setProfiles((current) => {
-        const next = current.filter((p) => p.id !== id);
-        if (next.length === 0) {
-          setActiveProfileId(null);
-          return next;
-        }
-        if (activeProfileId === id) {
-          const primary = next.find((p) => p.isPrimary) ?? next[0] ?? null;
-          if (primary) {
-            setActiveProfileId(primary.id);
-            loadWatchDataForProfile(primary.id);
-          }
-        }
+  const addToWatchList = useCallback(
+    async (
+      entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean },
+    ): Promise<boolean> => {
+      if (!activeProfileId) return false;
+      try {
+        const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/list", {
+          method: "POST",
+          body: JSON.stringify({
+            profileId: activeProfileId,
+            animeId: entry.animeId,
+            title: entry.title,
+            coverImage: entry.coverImage,
+            status: entry.status,
+            isFavorite: entry.isFavorite ?? false,
+            episode: entry.episode,
+            totalEpisodes: entry.totalEpisodes,
+            language: entry.language,
+          }),
+        });
+        if (!data.ok || !data.entry) return false;
+        const saved = normalizeWatchEntry(data.entry);
+        setWatchList((prev) => [
+          saved,
+          ...prev.filter((item) => Number(item.animeId) !== Number(saved.animeId)),
+        ]);
+        return true;
+      } catch (error) {
+        console.error("[WatchList] Erreur sauvegarde serveur:", error);
+        return false;
+      }
+    },
+    [activeProfileId],
+  );
+
+  const removeFromWatchList = useCallback(
+    async (animeId: number): Promise<boolean> => {
+      if (!activeProfileId) return false;
+      try {
+        const data = await fetchJson<{ ok: boolean }>("/api/watch/list", {
+          method: "DELETE",
+          body: JSON.stringify({ profileId: activeProfileId, animeId }),
+        });
+        if (!data.ok) return false;
+        setWatchList((prev) => prev.filter((item) => Number(item.animeId) !== Number(animeId)));
+        return true;
+      } catch (error) {
+        console.error("[WatchList] Erreur suppression serveur:", error);
+        return false;
+      }
+    },
+    [activeProfileId],
+  );
+
+  const updateWatchEntry = useCallback(
+    async (animeId: number, patch: Partial<WatchListEntry>): Promise<boolean> => {
+      if (!activeProfileId) return false;
+      const current = watchList.find((item) => Number(item.animeId) === Number(animeId));
+      if (!current) return false;
+      try {
+        const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/list", {
+          method: "PATCH",
+          body: JSON.stringify({
+            profileId: activeProfileId,
+            animeId,
+            title: patch.title ?? current.title,
+            coverImage: patch.coverImage ?? current.coverImage,
+            status: patch.status ?? current.status,
+            isFavorite: patch.isFavorite ?? current.isFavorite,
+            episode: patch.episode ?? current.episode,
+            totalEpisodes: patch.totalEpisodes ?? current.totalEpisodes,
+            language: patch.language ?? current.language,
+          }),
+        });
+        if (!data.ok || !data.entry) return false;
+        const saved = normalizeWatchEntry(data.entry);
+        setWatchList((prev) => [
+          saved,
+          ...prev.filter((item) => Number(item.animeId) !== Number(saved.animeId)),
+        ]);
+        return true;
+      } catch (error) {
+        console.error("[WatchList] Erreur mise à jour serveur:", error);
+        return false;
+      }
+    },
+    [activeProfileId, watchList],
+  );
+
+  const addToHistory = useCallback(
+    async (entry: Omit<HistoryItem, "updatedAt">): Promise<boolean> => {
+      if (!activeProfileId) return false;
+      try {
+        const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/progress", {
+          method: "POST",
+          body: JSON.stringify({
+            profileId: activeProfileId,
+            animeId: entry.animeId,
+            title: entry.title,
+            coverImage: entry.coverImage,
+            season: entry.season,
+            episode: entry.episode,
+            totalEpisodes: entry.totalEpisodes,
+            language: entry.language,
+            progressSeconds: entry.progressSeconds,
+          }),
+        });
+        if (!data.ok || !data.entry) return false;
+        const savedEntry = normalizeHistoryItem(data.entry);
+        setWatchHistory((prev) => [
+          savedEntry,
+          ...prev.filter((item) => Number(item.animeId) !== Number(savedEntry.animeId)),
+        ]);
+        return true;
+      } catch (error) {
+        console.error("[History] Erreur sauvegarde serveur:", error);
+        return false;
+      }
+    },
+    [activeProfileId],
+  );
+
+  const removeFromHistory = useCallback(
+    (animeId: number) => {
+      if (!activeProfileId) return;
+      setWatchHistory((prev) => {
+        const next = prev.filter((i) => i.animeId !== animeId);
+        fetchJson<{ ok: boolean }>("/api/watch/history", {
+          method: "DELETE",
+          body: JSON.stringify({ profileId: activeProfileId, animeId }),
+        }).catch((err) => console.error("[History] Erreur suppression serveur:", err));
         return next;
       });
-    } catch (err) {
-      console.error("[Profiles] Erreur suppression profil:", err);
-    }
-  }, [activeProfileId, loadWatchDataForProfile]);
-
-  const selectProfile = useCallback((id: string | null) => {
-    setActiveProfileId(id);
-    if (!id) {
-      setWatchList([]);
-      setWatchHistory([]);
-      setIsWatchHistoryReady(true);
-      return;
-    }
-    if (!user) {
-      setIsWatchHistoryReady(true);
-      return;
-    }
-    setIsWatchHistoryReady(false);
-    void loadWatchDataForProfile(id).finally(() => setIsWatchHistoryReady(true));
-  }, [loadWatchDataForProfile, user]);
-
-  const addToWatchList = useCallback(async (
-    entry: Omit<WatchListEntry, "updatedAt" | "isFavorite"> & { isFavorite?: boolean },
-  ): Promise<boolean> => {
-    if (!activeProfileId) return false;
-    try {
-      const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/list", {
-        method: "POST",
-        body: JSON.stringify({
-          profileId: activeProfileId,
-          animeId: entry.animeId,
-          title: entry.title,
-          coverImage: entry.coverImage,
-          status: entry.status,
-          isFavorite: entry.isFavorite ?? false,
-          episode: entry.episode,
-          totalEpisodes: entry.totalEpisodes,
-          language: entry.language,
-        }),
-      });
-      if (!data.ok || !data.entry) return false;
-      const saved = normalizeWatchEntry(data.entry);
-      setWatchList((prev) => [
-        saved,
-        ...prev.filter((item) => Number(item.animeId) !== Number(saved.animeId)),
-      ]);
-      return true;
-    } catch (error) {
-      console.error("[WatchList] Erreur sauvegarde serveur:", error);
-      return false;
-    }
-  }, [activeProfileId]);
-
-  const removeFromWatchList = useCallback(async (animeId: number): Promise<boolean> => {
-    if (!activeProfileId) return false;
-    try {
-      const data = await fetchJson<{ ok: boolean }>("/api/watch/list", {
-        method: "DELETE",
-        body: JSON.stringify({ profileId: activeProfileId, animeId }),
-      });
-      if (!data.ok) return false;
-      setWatchList((prev) => prev.filter((item) => Number(item.animeId) !== Number(animeId)));
-      return true;
-    } catch (error) {
-      console.error("[WatchList] Erreur suppression serveur:", error);
-      return false;
-    }
-  }, [activeProfileId]);
-
-  const updateWatchEntry = useCallback(async (
-    animeId: number,
-    patch: Partial<WatchListEntry>,
-  ): Promise<boolean> => {
-    if (!activeProfileId) return false;
-    const current = watchList.find((item) => Number(item.animeId) === Number(animeId));
-    if (!current) return false;
-    try {
-      const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/list", {
-        method: "PATCH",
-        body: JSON.stringify({
-          profileId: activeProfileId,
-          animeId,
-          title: patch.title ?? current.title,
-          coverImage: patch.coverImage ?? current.coverImage,
-          status: patch.status ?? current.status,
-          isFavorite: patch.isFavorite ?? current.isFavorite,
-          episode: patch.episode ?? current.episode,
-          totalEpisodes: patch.totalEpisodes ?? current.totalEpisodes,
-          language: patch.language ?? current.language,
-        }),
-      });
-      if (!data.ok || !data.entry) return false;
-      const saved = normalizeWatchEntry(data.entry);
-      setWatchList((prev) => [
-        saved,
-        ...prev.filter((item) => Number(item.animeId) !== Number(saved.animeId)),
-      ]);
-      return true;
-    } catch (error) {
-      console.error("[WatchList] Erreur mise à jour serveur:", error);
-      return false;
-    }
-  }, [activeProfileId, watchList]);
-
-  const addToHistory = useCallback(async (entry: Omit<HistoryItem, "updatedAt">): Promise<boolean> => {
-    if (!activeProfileId) return false;
-    try {
-      const data = await fetchJson<{ ok: boolean; entry: unknown }>("/api/watch/progress", {
-        method: "POST",
-        body: JSON.stringify({
-          profileId: activeProfileId,
-          animeId: entry.animeId,
-          title: entry.title,
-          coverImage: entry.coverImage,
-          season: entry.season,
-          episode: entry.episode,
-          totalEpisodes: entry.totalEpisodes,
-          language: entry.language,
-          progressSeconds: entry.progressSeconds,
-        }),
-      });
-      if (!data.ok || !data.entry) return false;
-      const savedEntry = normalizeHistoryItem(data.entry);
-      setWatchHistory((prev) => [
-        savedEntry,
-        ...prev.filter((item) => Number(item.animeId) !== Number(savedEntry.animeId)),
-      ]);
-      return true;
-    } catch (error) {
-      console.error("[History] Erreur sauvegarde serveur:", error);
-      return false;
-    }
-  }, [activeProfileId]);
-
-  const removeFromHistory = useCallback((animeId: number) => {
-    if (!activeProfileId) return;
-    setWatchHistory((prev) => {
-      const next = prev.filter((i) => i.animeId !== animeId);
-      fetchJson<{ ok: boolean }>("/api/watch/history", {
-        method: "DELETE",
-        body: JSON.stringify({ profileId: activeProfileId, animeId }),
-      }).catch((err) => console.error("[History] Erreur suppression serveur:", err));
-      return next;
-    });
-  }, [activeProfileId]);
+    },
+    [activeProfileId],
+  );
 
   const loadFromCloud = useCallback(async () => {
     if (!user || !activeProfileId) return;
     setIsProfilesLoading(true);
-    try { await loadProfilesFromCloud(); } finally { setIsProfilesLoading(false); }
+    try {
+      await loadProfilesFromCloud();
+    } finally {
+      setIsProfilesLoading(false);
+    }
   }, [user, activeProfileId, loadProfilesFromCloud]);
 
-  const value = useMemo(() => ({
-    profiles, activeProfile, activeProfileId, watchList, watchHistory,
-    isWatchHistoryReady,
-    isAuthLoading, isProfilesLoading, isCloudReady,
-    canCreate, freeSlots,
-    createProfile, updateProfile, deleteProfile, selectProfile,
-    addToWatchList, removeFromWatchList, updateWatchEntry,
-    addToHistory, removeFromHistory, loadFromCloud,
-  }), [profiles, activeProfile, activeProfileId, watchList, watchHistory, isWatchHistoryReady, isAuthLoading, isProfilesLoading, isCloudReady, canCreate, freeSlots, createProfile, updateProfile, deleteProfile, selectProfile, addToWatchList, removeFromWatchList, updateWatchEntry, addToHistory, removeFromHistory, loadFromCloud]);
+  const value = useMemo(
+    () => ({
+      profiles,
+      activeProfile,
+      activeProfileId,
+      watchList,
+      watchHistory,
+      isWatchHistoryReady,
+      isAuthLoading,
+      isProfilesLoading,
+      isCloudReady,
+      canCreate,
+      freeSlots,
+      createProfile,
+      updateProfile,
+      deleteProfile,
+      selectProfile,
+      addToWatchList,
+      removeFromWatchList,
+      updateWatchEntry,
+      addToHistory,
+      removeFromHistory,
+      loadFromCloud,
+    }),
+    [
+      profiles,
+      activeProfile,
+      activeProfileId,
+      watchList,
+      watchHistory,
+      isWatchHistoryReady,
+      isAuthLoading,
+      isProfilesLoading,
+      isCloudReady,
+      canCreate,
+      freeSlots,
+      createProfile,
+      updateProfile,
+      deleteProfile,
+      selectProfile,
+      addToWatchList,
+      removeFromWatchList,
+      updateWatchEntry,
+      addToHistory,
+      removeFromHistory,
+      loadFromCloud,
+    ],
+  );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }

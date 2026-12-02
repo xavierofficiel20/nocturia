@@ -51,8 +51,22 @@ describe("getAniListSeriesRoot", () => {
       targetSeason: 3,
       seasons: [
         { season: 1, episodeCount: 24, name: "The Apothecary Diaries" },
-        { season: 2, episodeCount: 24, name: "The Apothecary Diaries Season 2", year: 2025, status: "FINISHED", expectedEpisodes: 24 },
-        { season: 3, episodeCount: 24, name: "The Apothecary Diaries Season 3", year: 2027, status: "NOT_YET_RELEASED", expectedEpisodes: 24 },
+        {
+          season: 2,
+          episodeCount: 24,
+          name: "The Apothecary Diaries Season 2",
+          year: 2025,
+          status: "FINISHED",
+          expectedEpisodes: 24,
+        },
+        {
+          season: 3,
+          episodeCount: 24,
+          name: "The Apothecary Diaries Season 3",
+          year: 2027,
+          status: "NOT_YET_RELEASED",
+          expectedEpisodes: 24,
+        },
       ],
     });
   });
