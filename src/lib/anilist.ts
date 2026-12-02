@@ -48,6 +48,7 @@ export interface MediaDetail extends Media {
     synonyms: string[];
     year: number | null;
     targetSeason: number;
+    seasons: { season: number; episodeCount: number; name?: string | undefined }[];
   };
 }
 
@@ -58,6 +59,7 @@ export interface AniListRelationMedia {
   synonyms: string[] | null;
   seasonYear: number | null;
   startDate: { year: number | null } | null;
+  episodes: number | null;
   relations?: { edges: { relationType: string; node: AniListRelationMedia }[] };
 }
 
@@ -99,13 +101,15 @@ function relationMediaFields(depth: number): string {
     synonyms
     seasonYear
     startDate { year }
+    episodes
     ${nestedRelations}
   `;
 }
 
-export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "seasonYear" | "startDate" | "synonyms" | "relations">): MediaDetail["seriesRoot"] {
+export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "seasonYear" | "startDate" | "synonyms" | "episodes" | "relations">): MediaDetail["seriesRoot"] {
   let currentRelations = media.relations;
   let rootId = media.id;
+  let rootMedia: AniListRelationMedia | null = null;
   let rootTitle = media.title;
   let rootSynonyms = media.synonyms ?? [];
   let rootYear = media.seasonYear ?? media.startDate?.year ?? null;
@@ -114,16 +118,51 @@ export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "
     const prequel = currentRelations.edges.find(
       (edge) =>
         edge.relationType === "PREQUEL" &&
-        ["TV", "TV_SHORT", "ONA"].includes(edge.node.format ?? ""),
+        ["TV", "TV_SHORT"].includes(edge.node.format ?? ""),
     )?.node;
     if (!prequel) break;
     prequelCount += 1;
     rootId = prequel.id;
+    rootMedia = prequel;
     rootTitle = prequel.title;
     rootSynonyms = prequel.synonyms ?? [];
     rootYear = prequel.seasonYear ?? prequel.startDate?.year ?? rootYear;
     currentRelations = prequel.relations ?? { edges: [] };
   }
+  const firstSeason: AniListRelationMedia = rootMedia ?? {
+    id: media.id,
+    format: "TV",
+    title: media.title,
+    synonyms: media.synonyms,
+    seasonYear: media.seasonYear,
+    startDate: media.startDate ?? null,
+    episodes: media.episodes,
+    relations: media.relations,
+  };
+  const seasonDepths = new Map<number, { media: AniListRelationMedia; season: number }>([
+    [firstSeason.id, { media: firstSeason, season: 1 }],
+  ]);
+  const seasonQueue = [firstSeason];
+  for (let index = 0; index < seasonQueue.length; index += 1) {
+    const current = seasonQueue[index]!;
+    const depth = seasonDepths.get(current.id)?.season ?? 1;
+    for (const edge of current.relations?.edges ?? []) {
+      if (!["TV", "TV_SHORT"].includes(edge.node.format ?? "")) continue;
+      const nextSeason = depth + (edge.relationType === "SEQUEL" ? 1 : edge.relationType === "PREQUEL" ? -1 : 0);
+      if (nextSeason < 1 || nextSeason > 30 || edge.relationType === "ADAPTATION") continue;
+      if (edge.relationType !== "SEQUEL" && edge.relationType !== "PREQUEL") continue;
+      if (seasonDepths.has(edge.node.id)) continue;
+      seasonDepths.set(edge.node.id, { media: edge.node, season: nextSeason });
+      seasonQueue.push(edge.node);
+    }
+  }
+  const seasons = [...seasonDepths.values()]
+    .map(({ media: seasonMedia, season }) => ({
+      season,
+      episodeCount: Math.max(0, Number(seasonMedia.episodes) || 0),
+      name: seasonMedia.title.english ?? seasonMedia.title.romaji ?? undefined,
+    }))
+    .sort((a, b) => a.season - b.season);
   return {
     id: rootId,
     title: {
@@ -134,6 +173,7 @@ export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "
     synonyms: rootSynonyms,
     year: rootYear,
     targetSeason: prequelCount + 1,
+    seasons,
   };
 }
 

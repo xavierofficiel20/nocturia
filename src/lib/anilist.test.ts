@@ -14,6 +14,7 @@ function relationMedia(
     synonyms: [],
     seasonYear: year,
     startDate: { year },
+    episodes: 24,
     relations: { edges: prequel ? [{ relationType: "PREQUEL", node: prequel }] : [] },
   };
 }
@@ -23,12 +24,21 @@ describe("getAniListSeriesRoot", () => {
     const root = relationMedia(1, "The Apothecary Diaries", 2023);
     const secondSeason = relationMedia(2, "The Apothecary Diaries Season 2", 2025, root);
     const thirdSeason = relationMedia(3, "The Apothecary Diaries Season 3", 2027, secondSeason);
+    root.relations = { edges: [{ relationType: "SEQUEL", node: secondSeason }] };
+    secondSeason.relations = {
+      edges: [
+        { relationType: "PREQUEL", node: root },
+        { relationType: "SEQUEL", node: thirdSeason },
+      ],
+    };
+    thirdSeason.relations = { edges: [{ relationType: "PREQUEL", node: secondSeason }] };
     const seriesRoot = getAniListSeriesRoot({
       id: thirdSeason.id,
       title: thirdSeason.title,
       seasonYear: thirdSeason.seasonYear,
       startDate: thirdSeason.startDate,
       synonyms: thirdSeason.synonyms,
+      episodes: thirdSeason.episodes,
       relations: thirdSeason.relations ?? { edges: [] },
     });
 
@@ -37,6 +47,11 @@ describe("getAniListSeriesRoot", () => {
       title: { english: "The Apothecary Diaries", romaji: "The Apothecary Diaries" },
       year: 2023,
       targetSeason: 3,
+      seasons: [
+        { season: 1, episodeCount: 24, name: "The Apothecary Diaries" },
+        { season: 2, episodeCount: 24, name: "The Apothecary Diaries Season 2" },
+        { season: 3, episodeCount: 24, name: "The Apothecary Diaries Season 3" },
+      ],
     });
   });
 
@@ -48,6 +63,7 @@ describe("getAniListSeriesRoot", () => {
       seasonYear: frieren.seasonYear,
       startDate: frieren.startDate,
       synonyms: frieren.synonyms,
+      episodes: frieren.episodes,
       relations: frieren.relations ?? { edges: [] },
     });
 
@@ -55,6 +71,7 @@ describe("getAniListSeriesRoot", () => {
       title: { english: "Frieren: Beyond Journey's End" },
       year: 2023,
       targetSeason: 1,
+      seasons: [{ season: 1, episodeCount: 24, name: "Frieren: Beyond Journey's End" }],
     });
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   findHeiwaAnimeFromAniList,
+  getHeiwaAvailableSeasons,
   getHeiwaAnimeDetails,
   type HeiwaEpisode,
   type HeiwaMatchedAnime,
@@ -15,6 +16,14 @@ import { useProfile } from "@/lib/profiles";
 
 type Lang = "VOSTFR" | "VF" | "VO";
 
+function toPlayerLanguage(value: string): Lang | null {
+  const normalized = value.toLowerCase().replace(/[^a-z]/g, "");
+  if (normalized === "vf" || normalized === "french") return "VF";
+  if (normalized === "vo" || normalized === "original") return "VO";
+  if (normalized === "vostfr" || normalized === "vost" || normalized === "subfr") return "VOSTFR";
+  return null;
+}
+
 interface AnimePlayerProps {
   animeId: number;
   title: { romaji: string | null; english: string | null; native: string | null; userPreferred?: string | null };
@@ -23,6 +32,7 @@ interface AnimePlayerProps {
   startYear: number | null;
   synonyms: string[] | null;
   rootAniListId: number;
+  rootSeasons: HeiwaSeason[];
   rootTitle: { romaji: string | null; english: string | null; native: string | null };
   rootSynonyms: string[];
   rootYear: number | null;
@@ -72,6 +82,7 @@ function AnimePlayer({
   startYear,
   synonyms,
   rootAniListId,
+  rootSeasons,
   rootTitle,
   rootSynonyms,
   rootYear,
@@ -86,6 +97,7 @@ function AnimePlayer({
   const [lang, setLang] = useState<Lang>(defaultLanguage);
   const [selectedSeason, setSelectedSeason] = useState<number>(initialSeason ?? targetSeason);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(initialEpisode);
+  const userSelectedSeasonRef = useRef(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [iframeLoadError, setIframeLoadError] = useState(false);
   const [episodePanelTab, setEpisodePanelTab] = useState<"episodes" | "langues">("episodes");
@@ -103,7 +115,7 @@ function AnimePlayer({
   /* --- Étape 1 : trouver l'animé HeiwaStream et charger ses saisons/épisodes --- */
 const { data: resolution, isLoading: finding, error: findError, isError: findIsError } =
   useQuery({
-    queryKey: ["heiwa", "details", animeId, rootAniListId, title, format, seasonYear, startYear, synonyms, rootTitle, rootSynonyms, rootYear, targetSeason, initialSeason],
+    queryKey: ["heiwa", "details", animeId, rootAniListId, rootSeasons, title, format, seasonYear, startYear, synonyms, rootTitle, rootSynonyms, rootYear, targetSeason, initialSeason],
     queryFn: async () => {
       console.log("[AnimePlayer] lancement recherche HeiwaStream", { animeId, title });
       try {
@@ -117,6 +129,7 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
             startYear,
             rootYear,
             rootAniListId,
+            aniListSeasons: rootSeasons,
             targetSeason,
             synonyms,
             rootTitle,
@@ -176,37 +189,71 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
     retry: false,
   });
 
+  const { data: availability } = useQuery({
+    queryKey: [
+      "heiwa",
+      "available-seasons",
+      resolution?.found ? resolution.matched.tmdb : null,
+      resolution?.found ? resolution.seasons : [],
+    ],
+    queryFn: async () => {
+      if (!resolution?.found || resolution.matched.type !== "tv") return null;
+      return getHeiwaAvailableSeasons({
+        data: {
+          tmdb: resolution.matched.tmdb,
+          fallbackSeasons: resolution.seasons,
+        },
+      });
+    },
+    enabled: Boolean(resolution?.found && resolution.matched.type === "tv"),
+    staleTime: 1000 * 60 * 60 * 12,
+    retry: false,
+  });
+
 const isFinding = finding;
   const matched = resolution?.found ? resolution.matched : null;
-  const seasons = heiwaDetails?.seasons.length
-    ? heiwaDetails.seasons
-    : resolution?.found
+  const seasons = availability?.verified
+    ? availability.seasons
+    : resolution?.found && resolution.seasons.length > 0
       ? resolution.seasons
-      : [];
+      : heiwaDetails?.seasons ?? [];
   const allEpisodes = heiwaDetails?.episodes ?? [];
-
-  useEffect(() => {
-    if (resolution?.found) {
-      const desiredSeason = initialSeason ?? resolution.initialSeason;
-      const availableSeasonNumbers = resolution.seasons.map((season) => season.season).sort((a, b) => a - b);
-      const fallbackSeason = availableSeasonNumbers.filter((season) => season <= desiredSeason).at(-1)
-        ?? availableSeasonNumbers.at(-1)
-        ?? desiredSeason;
-      setSelectedSeason(availableSeasonNumbers.includes(desiredSeason) ? desiredSeason : fallbackSeason);
-    }
-  }, [initialSeason, resolution]);
 
   /* Anti-0-episode fallback : si l'API HeiwaStream ne retourne aucune saison
      (BAD_REQUEST, erreur réseau, etc.), on crée une saison 1 avec le total
      d'épisodes d'AniList afin que le lecteur reste utilisable. */
   const fallbackSeasons = useMemo(() => {
-    if (matched && seasons.length === 0 && totalEpisodes > 0) {
+    if (matched && !availability?.verified && seasons.length === 0 && totalEpisodes > 0) {
       return [{ season: resolution?.found ? resolution.initialSeason : 1, episodeCount: totalEpisodes }];
     }
     return seasons;
-  }, [matched, seasons, totalEpisodes, resolution]);
+  }, [matched, seasons, totalEpisodes, resolution, availability?.verified]);
 
   const effectiveSeasons = fallbackSeasons;
+  const languageOptions = useMemo<Lang[]>(() => {
+    const sourceLanguages = availability?.verified
+      ? effectiveSeasons.find((season) => season.season === selectedSeason)?.languages
+        ?? availability.languages
+      : matched?.languages;
+    const resolved = [...new Set((sourceLanguages ?? [])
+      .map(toPlayerLanguage)
+      .filter((language): language is Lang => language !== null))];
+    return resolved.length > 0 ? resolved : ["VOSTFR", "VF", "VO"];
+  }, [availability?.verified, availability?.languages, effectiveSeasons, selectedSeason, matched?.languages]);
+
+  useEffect(() => {
+    if (!languageOptions.includes(lang)) setLang(languageOptions[0] ?? "VOSTFR");
+  }, [lang, languageOptions]);
+
+  useEffect(() => {
+    if (!resolution?.found || effectiveSeasons.length === 0 || userSelectedSeasonRef.current) return;
+    const desiredSeason = initialSeason ?? resolution.initialSeason;
+    const availableSeasonNumbers = effectiveSeasons.map((season) => season.season).sort((a, b) => a - b);
+    const fallbackSeason = availableSeasonNumbers.filter((season) => season <= desiredSeason).at(-1)
+      ?? availableSeasonNumbers.at(-1)
+      ?? desiredSeason;
+    setSelectedSeason(availableSeasonNumbers.includes(desiredSeason) ? desiredSeason : fallbackSeason);
+  }, [initialSeason, resolution, effectiveSeasons]);
   const requestedSeason = initialSeason ?? (resolution?.found ? resolution.initialSeason : targetSeason);
   const availableSeasonNumbers = effectiveSeasons.map((season) => season.season).sort((a, b) => a - b);
   const playbackSeason = availableSeasonNumbers.includes(selectedSeason)
@@ -214,6 +261,12 @@ const isFinding = finding;
     : availableSeasonNumbers.filter((season) => season <= requestedSeason).at(-1)
       ?? availableSeasonNumbers.at(-1)
       ?? selectedSeason;
+  const changeSeason = useCallback((season: number) => {
+    userSelectedSeasonRef.current = true;
+    setSelectedSeason(season);
+    const episodeCount = effectiveSeasons.find((entry) => entry.season === season)?.episodeCount ?? 0;
+    if (episodeCount > 0 && selectedEpisode > episodeCount) setSelectedEpisode(1);
+  }, [effectiveSeasons, selectedEpisode]);
   const unavailableRequestedSeason = Boolean(
     matched &&
     requestedSeason > 1 &&
@@ -225,12 +278,31 @@ const isFinding = finding;
      ou générer des épisodes de fallback (1 à totalEpisodes) si l'API n'en retourne aucun. */
   const displayEpisodes = useMemo(() => {
     if (!matched || effectiveSeasons.length === 0) return [];
+    const seasonEntry = effectiveSeasons.find((s) => s.season === playbackSeason);
+    if (!seasonEntry) return [];
+    if (availability?.verified) {
+      const metadataByEpisode = new Map(
+        allEpisodes
+          .filter((episode) => episode.season === playbackSeason)
+          .map((episode) => [episode.episode, episode]),
+      );
+      return Array.from({ length: seasonEntry.episodeCount }, (_, index) => {
+        const episodeNumber = index + 1;
+        const metadata = metadataByEpisode.get(episodeNumber);
+        return {
+          season: playbackSeason,
+          episode: episodeNumber,
+          title: metadata?.title ?? `Épisode ${episodeNumber}`,
+          still: metadata?.still ?? coverImage ?? undefined,
+          runtime: metadata?.runtime,
+          languages: seasonEntry.languages ?? matched.languages,
+        } satisfies HeiwaEpisode;
+      });
+    }
     if (allEpisodes.length > 0) {
       return allEpisodes.filter((e: HeiwaEpisode) => e.season === playbackSeason);
     }
     // Fallback AniList : générer des épisodes 1 à totalEpisodes pour la saison sélectionnée
-    const seasonEntry = effectiveSeasons.find((s) => s.season === playbackSeason);
-    if (!seasonEntry) return [];
     const count = seasonEntry.episodeCount || totalEpisodes;
     return Array.from({ length: count }, (_, i) => ({
       season: playbackSeason,
@@ -239,7 +311,7 @@ const isFinding = finding;
       still: coverImage ?? undefined,
       languages: matched.languages,
     })) as HeiwaEpisode[];
-  }, [playbackSeason, allEpisodes, matched, effectiveSeasons, coverImage, totalEpisodes]);
+  }, [playbackSeason, allEpisodes, matched, effectiveSeasons, coverImage, totalEpisodes, availability?.verified]);
 
   const nextTarget = useMemo(() => {
     const seasonIndex = effectiveSeasons.findIndex((season) => season.season === playbackSeason);
@@ -504,7 +576,7 @@ const isFinding = finding;
               </button>
               <select
                 value={playbackSeason}
-                onChange={(e) => setSelectedSeason(Number(e.target.value))}
+                onChange={(e) => changeSeason(Number(e.target.value))}
                 className="absolute inset-0 opacity-0 cursor-pointer"
                 aria-label="Saison"
               >
@@ -543,7 +615,7 @@ const isFinding = finding;
 
             {/* Sélecteur de langue */}
             <div role="radiogroup" aria-label="Langue" className="inline-flex gap-1 rounded-full border border-line bg-surface p-1">
-              {(["VOSTFR", "VF", "VO"] as Lang[]).map((l) => (
+              {languageOptions.map((l) => (
                 <button
                   key={l}
                   role="radio"
@@ -684,7 +756,7 @@ const isFinding = finding;
                     : "text-white/70 hover:text-white",
                 )}
               >
-                Langues · {((matched.languages?.length ?? 0) || 2)}
+                Langues · {languageOptions.length}
               </button>
             </div>
 
@@ -697,7 +769,7 @@ const isFinding = finding;
                       <label className="text-xs text-white/50">Saison</label>
                       <select
                         value={playbackSeason}
-                        onChange={(e) => setSelectedSeason(Number(e.target.value))}
+                        onChange={(e) => changeSeason(Number(e.target.value))}
                         className="bg-white/5 border border-white/10 rounded px-2 py-1 text-xs text-white"
                       >
                         {effectiveSeasons.map((s: HeiwaSeason) => (
@@ -765,7 +837,7 @@ const isFinding = finding;
                 </>
               ) : (
                 <>
-                  {(matched.languages ?? ["VOSTFR", "VF"]).map((l: string) => {
+                  {languageOptions.map((l) => {
                     const isActive = lang === l;
                     return (
                       <button

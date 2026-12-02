@@ -5,8 +5,10 @@ import {
   heiwaGetAnimeDetails,
   heiwaGetEpisodes,
   heiwaGetMedia,
+  resolveAvailableSeasonsAndEpisodes as resolveHeiwaAvailableSeasonsAndEpisodes,
   HeiwaAniListMatchSchema,
   type HeiwaAnimeDetails,
+  type HeiwaAvailableSeasons,
   type HeiwaEpisode,
   type HeiwaMatchedAnime,
   type HeiwaMedia,
@@ -31,12 +33,27 @@ const HeiwaEpisodesIdSchema = z.object({
   tmdb: z.number().int().positive(),
 });
 type HeiwaEpisodesIdInput = z.infer<typeof HeiwaEpisodesIdSchema>;
+const HeiwaAvailabilityInputSchema = z.object({
+  tmdb: z.number().int().positive(),
+  fallbackSeasons: z.array(z.object({
+    season: z.number().int().positive(),
+    episodeCount: z.number().int().nonnegative(),
+    name: z.string().optional(),
+  })).optional(),
+});
 
 /** Trouve un animé HeiwaStream à partir des données AniList (matching par titre). */
 export const findHeiwaAnimeFromAniList = createServerFn()
   .validator(HeiwaAniListMatchSchema)
   .handler(async ({ data }: { data: z.infer<typeof HeiwaAniListMatchSchema> }) => {
     return findHeiwaAnimeForAniList(data);
+  });
+
+/** Résout les saisons et épisodes réellement hébergés par HeiwaStream. */
+export const getHeiwaAvailableSeasons = createServerFn()
+  .validator(HeiwaAvailabilityInputSchema)
+  .handler(async ({ data }) => {
+    return resolveHeiwaAvailableSeasonsAndEpisodes(data.tmdb, data.fallbackSeasons ?? []);
   });
 
 /** Récupère les détails d'une série TV ou film (saisons incluses). */
@@ -67,4 +84,11 @@ export const getHeiwaAnimeDetails = createServerFn()
 /*  Ré-export des types pour le frontend                              */
 /* ------------------------------------------------------------------ */
 
-export type { HeiwaMatchedAnime, HeiwaMedia, HeiwaEpisode, HeiwaAnimeDetails, HeiwaSeason };
+export type {
+  HeiwaMatchedAnime,
+  HeiwaMedia,
+  HeiwaEpisode,
+  HeiwaAnimeDetails,
+  HeiwaSeason,
+  HeiwaAvailableSeasons,
+};

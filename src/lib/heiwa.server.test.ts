@@ -17,7 +17,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   delete (globalThis as typeof globalThis & {
     __nocturiaFribbAnimeListCache?: unknown;
+    __nocturiaAvailableSeasonsCache?: unknown;
   }).__nocturiaFribbAnimeListCache;
+  delete (globalThis as typeof globalThis & {
+    __nocturiaAvailableSeasonsCache?: unknown;
+  }).__nocturiaAvailableSeasonsCache;
 });
 
 afterEach(() => {
@@ -261,5 +265,80 @@ describe("findHeiwaAnimeForAniList", () => {
     expect(firstResult).toMatchObject({ matched: false, reason: "NO_TMDB_MATCH" });
     expect(secondResult).toMatchObject({ matched: false, reason: "NO_TMDB_MATCH" });
     expect(fetchMock.mock.calls.length).toBeGreaterThan(firstCallCount);
+  });
+});
+
+describe("resolveAvailableSeasonsAndEpisodes", () => {
+  it("detects Apothecary Diaries' two hosted seasons, exact episode counts, and caches by TMDB ID", async () => {
+    fetchMock.mockImplementation(withFribb(async (input) => {
+      const requestUrl = new URL(String(input));
+      const match = requestUrl.pathname.match(/\/available\/tv\/(\d+)\/(\d+)\/(\d+)$/);
+      if (!match) return emptyHeiwaResults();
+      const requestHeaders = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
+      expect(requestHeaders.get("Authorization")).toBe("Bearer test-key");
+      expect(requestHeaders.get("User-Agent")).toBe("Nocturia/1.0");
+      const tmdb = Number(match[1]);
+      const season = Number(match[2]);
+      const episode = Number(match[3]);
+      return new Response(JSON.stringify({
+        available: tmdb === 220542 && (season === 1 || season === 2) && episode <= 24,
+        languages: season === 1 ? ["VOSTFR"] : ["VF", "VOSTFR"],
+      }), { status: 200 });
+    }));
+    const { resolveAvailableSeasonsAndEpisodes } = await import("./heiwa.server");
+
+    const first = await resolveAvailableSeasonsAndEpisodes(220542, [
+      { season: 1, episodeCount: 24 },
+      { season: 2, episodeCount: 24 },
+      { season: 3, episodeCount: 1 },
+    ]);
+    const requestCount = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes("/available/tv/220542/"),
+    ).length;
+    const second = await resolveAvailableSeasonsAndEpisodes(220542);
+
+    expect(first).toMatchObject({
+      verified: true,
+      seasons: [
+        { season: 1, episodeCount: 24 },
+        { season: 2, episodeCount: 24 },
+      ],
+      languages: ["VOSTFR", "VF"],
+    });
+    expect(second).toEqual(first);
+    expect(fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes("/available/tv/220542/"),
+    )).toHaveLength(requestCount);
+    expect(fetchMock.mock.calls.some(([input]) =>
+      String(input).includes("/available/tv/220542/3/1"),
+    )).toBe(true);
+  });
+
+  it("counts Frieren's hosted episodes with exponential bounds and binary search", async () => {
+    fetchMock.mockImplementation(withFribb(async (input) => {
+      const requestUrl = new URL(String(input));
+      const match = requestUrl.pathname.match(/\/available\/tv\/(\d+)\/(\d+)\/(\d+)$/);
+      if (!match) return emptyHeiwaResults();
+      const [, tmdb, season, episode] = match;
+      return new Response(JSON.stringify({
+        available: Number(tmdb) === 209867 && Number(season) === 1 && Number(episode) <= 28,
+        languages: ["VOSTFR", "VF"],
+      }), { status: 200 });
+    }));
+    const { resolveAvailableSeasonsAndEpisodes } = await import("./heiwa.server");
+
+    const resolution = await resolveAvailableSeasonsAndEpisodes(209867, [
+      { season: 1, episodeCount: 28 },
+    ]);
+
+    expect(resolution).toMatchObject({
+      verified: true,
+      seasons: [{ season: 1, episodeCount: 28 }],
+      languages: ["VOSTFR", "VF"],
+    });
+    const probeCount = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes("/available/tv/209867/"),
+    ).length;
+    expect(probeCount).toBeLessThan(20);
   });
 });

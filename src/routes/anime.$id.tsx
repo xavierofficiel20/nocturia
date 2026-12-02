@@ -227,6 +227,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
               startYear={media.startDate?.year ?? null}
               synonyms={media.synonyms}
               rootAniListId={media.seriesRoot.id}
+              rootSeasons={media.seriesRoot.seasons}
               rootTitle={media.seriesRoot.title}
               rootSynonyms={media.seriesRoot.synonyms}
               rootYear={media.seriesRoot.year}

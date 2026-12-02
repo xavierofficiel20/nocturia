@@ -2,14 +2,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findHeiwaAnimeFromAniList, getHeiwaAnimeDetails } = vi.hoisted(() => ({
+const { findHeiwaAnimeFromAniList, getHeiwaAnimeDetails, getHeiwaAvailableSeasons } = vi.hoisted(() => ({
   findHeiwaAnimeFromAniList: vi.fn(),
   getHeiwaAnimeDetails: vi.fn(),
+  getHeiwaAvailableSeasons: vi.fn(),
 }));
 
 vi.mock("@/lib/heiwa.server.fn", () => ({
   findHeiwaAnimeFromAniList,
   getHeiwaAnimeDetails,
+  getHeiwaAvailableSeasons,
 }));
 
 vi.mock("@/lib/profiles", () => ({
@@ -32,6 +34,11 @@ describe("AnimePlayer mapped fallback", () => {
       seasons: [{ season: 3, episodeCount: 1 }],
     });
     getHeiwaAnimeDetails.mockImplementation(() => new Promise(() => {}));
+    getHeiwaAvailableSeasons.mockResolvedValue({
+      verified: true,
+      seasons: [{ season: 3, episodeCount: 1, languages: ["VOSTFR"] }],
+      languages: ["VOSTFR"],
+    });
   });
 
   it("opens the Fribb embed while Heiwa season details are still pending", async () => {
@@ -43,6 +50,7 @@ describe("AnimePlayer mapped fallback", () => {
         <AnimePlayer
           animeId={195516}
           rootAniListId={161645}
+          rootSeasons={[{ season: 1, episodeCount: 24 }, { season: 2, episodeCount: 24 }]}
           title={{
             english: "The Apothecary Diaries Season 3",
             romaji: "Kusuriya no Hitorigoto 3rd Season",
@@ -74,5 +82,87 @@ describe("AnimePlayer mapped fallback", () => {
     expect(getHeiwaAnimeDetails).toHaveBeenCalledWith({
       data: { type: "tv", tmdb: 220542 },
     });
+  });
+
+  it("shows only detected seasons, selects the requested season, and resets an out-of-range episode", async () => {
+    findHeiwaAnimeFromAniList.mockResolvedValue({
+      matched: true,
+      anime: {
+        tmdb: 220542,
+        type: "tv",
+        title: "The Apothecary Diaries",
+        languages: ["VOSTFR", "VF"],
+      },
+      initialSeason: 2,
+      seasons: [
+        { season: 1, episodeCount: 24 },
+        { season: 2, episodeCount: 24 },
+        { season: 3, episodeCount: 1 },
+      ],
+    });
+    getHeiwaAvailableSeasons.mockResolvedValue({
+      verified: true,
+      seasons: [
+        { season: 1, episodeCount: 10, languages: ["VOSTFR"] },
+        { season: 2, episodeCount: 24, languages: ["VF", "VOSTFR"] },
+      ],
+      languages: ["VOSTFR", "VF"],
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { fireEvent } = await import("@testing-library/react");
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <AnimePlayer
+          animeId={176496}
+          rootAniListId={161645}
+          rootSeasons={[
+            { season: 1, episodeCount: 24 },
+            { season: 2, episodeCount: 24 },
+            { season: 3, episodeCount: 1 },
+          ]}
+          title={{
+            english: "The Apothecary Diaries Season 2",
+            romaji: "Kusuriya no Hitorigoto 2nd Season",
+            native: null,
+          }}
+          format="TV"
+          seasonYear={2025}
+          startYear={2025}
+          synonyms={[]}
+          rootTitle={{
+            english: "The Apothecary Diaries",
+            romaji: "Kusuriya no Hitorigoto",
+            native: null,
+          }}
+          rootSynonyms={[]}
+          rootYear={2023}
+          targetSeason={2}
+          coverImage={null}
+          totalEpisodes={24}
+          defaultLanguage="VOSTFR"
+          initialSeason={2}
+          initialEpisode={24}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTitle(/The Apothecary Diaries Season 2 - S02E24/)).toBeInTheDocument();
+    });
+    const seasonSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Saison"]')!;
+    expect(Array.from(seasonSelect.options).map((option) => option.textContent)).toEqual([
+      "Saison 1 (10 ép.)",
+      "Saison 2 (24 ép.)",
+    ]);
+    expect(seasonSelect.value).toBe("2");
+    const episodeSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Épisode"]')!;
+    expect(episodeSelect).toHaveValue("24");
+    fireEvent.change(seasonSelect, { target: { value: "1" } });
+    await waitFor(() => {
+      expect(screen.getByTitle(/The Apothecary Diaries Season 2 - S01E01/)).toBeInTheDocument();
+    });
+    expect(episodeSelect).toHaveValue("1");
   });
 });
