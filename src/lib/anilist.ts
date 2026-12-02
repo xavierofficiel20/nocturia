@@ -43,6 +43,7 @@ export interface MediaDetail extends Media {
   relations: { edges: { relationType: string; node: AniListRelationMedia }[] };
   streamingEpisodes: { title: string | null; thumbnail: string | null }[];
   seriesRoot: {
+    id: number;
     title: { romaji: string | null; english: string | null; native: string | null };
     synonyms: string[];
     year: number | null;
@@ -102,13 +103,14 @@ function relationMediaFields(depth: number): string {
   `;
 }
 
-export function getAniListSeriesRoot(media: Pick<MediaDetail, "title" | "seasonYear" | "startDate" | "synonyms" | "relations">): MediaDetail["seriesRoot"] {
+export function getAniListSeriesRoot(media: Pick<MediaDetail, "id" | "title" | "seasonYear" | "startDate" | "synonyms" | "relations">): MediaDetail["seriesRoot"] {
   let currentRelations = media.relations;
+  let rootId = media.id;
   let rootTitle = media.title;
   let rootSynonyms = media.synonyms ?? [];
   let rootYear = media.seasonYear ?? media.startDate?.year ?? null;
   let prequelCount = 0;
-  for (let depth = 0; depth < 3; depth += 1) {
+  for (let depth = 0; depth < 5; depth += 1) {
     const prequel = currentRelations.edges.find(
       (edge) =>
         edge.relationType === "PREQUEL" &&
@@ -116,12 +118,14 @@ export function getAniListSeriesRoot(media: Pick<MediaDetail, "title" | "seasonY
     )?.node;
     if (!prequel) break;
     prequelCount += 1;
+    rootId = prequel.id;
     rootTitle = prequel.title;
     rootSynonyms = prequel.synonyms ?? [];
     rootYear = prequel.seasonYear ?? prequel.startDate?.year ?? rootYear;
     currentRelations = prequel.relations ?? { edges: [] };
   }
   return {
+    id: rootId,
     title: {
       romaji: rootTitle.romaji,
       english: rootTitle.english,

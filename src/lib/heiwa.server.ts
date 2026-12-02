@@ -49,6 +49,24 @@ interface CachedSearch {
 
 const FIND_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const resolutionCache = new Map<string, CachedSearch>();
+const FRIBB_ANIME_LIST_URL =
+  "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json";
+const FRIBB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface FribbAnimeMapping {
+  tmdbId: number;
+  type?: "tv" | "movie";
+}
+
+interface FribbAnimeListCache {
+  expiresAt: number;
+  map: Map<number, FribbAnimeMapping>;
+  promise?: Promise<Map<number, FribbAnimeMapping>> | undefined;
+}
+
+const globalCache = globalThis as typeof globalThis & {
+  __nocturiaFribbAnimeListCache?: FribbAnimeListCache | undefined;
+};
 
 export interface HeiwaSeason {
   season: number;
@@ -95,6 +113,7 @@ export interface HeiwaAnimeDetails {
 
 export const HeiwaAniListMatchSchema = z.object({
   anilistId: z.number().int().positive(),
+  rootAniListId: z.number().int().positive().optional(),
   format: z.string().nullable().optional(),
   seasonYear: z.number().int().nullable().optional(),
   startYear: z.number().int().nullable().optional(),
@@ -124,7 +143,7 @@ function extractShortBody(text: string): string {
   return text.slice(0, 240).replace(/\s+/g, " ").trim();
 }
 
-async function heiwaFetchRaw(path: string): Promise<unknown> {
+async function heiwaFetchRaw(path: string, timeoutMs = 12_000): Promise<unknown> {
   if (!HEIWA_API_KEY) {
     throw new Error("[HeiwaStream] HEIWA_API_KEY est absent");
   }
@@ -137,7 +156,7 @@ async function heiwaFetchRaw(path: string): Promise<unknown> {
       Accept: "application/json",
     },
     redirect: "follow",
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   const text = await res.text();
@@ -174,15 +193,84 @@ function normalizeText(value: string): string {
     .trim();
 }
 
-export async function heiwaSearchAnime(title: string): Promise<HeiwaFindResult[]> {
+export async function heiwaSearchAnime(title: string, timeoutMs = 12_000): Promise<HeiwaFindResult[]> {
   const query = title.trim();
   if (!normalizeText(query)) return [];
-  const payload = await heiwaFetchRaw(`/find/${encodeURIComponent(query)}`);
+  const payload = await heiwaFetchRaw(`/find/${encodeURIComponent(query)}`, timeoutMs);
   if (Array.isArray(payload)) return payload as HeiwaFindResult[];
   if (payload && typeof payload === "object" && Array.isArray((payload as HeiwaFindResponse).results)) {
     return (payload as HeiwaFindResponse).results;
   }
   return [];
+}
+
+async function loadFribbAnimeMapping(): Promise<Map<number, FribbAnimeMapping>> {
+  const cached = globalCache.__nocturiaFribbAnimeListCache;
+  if (cached && cached.expiresAt > Date.now()) return cached.map;
+  if (cached?.promise) return cached.promise;
+
+  const cache: FribbAnimeListCache = {
+    expiresAt: 0,
+    map: new Map<number, FribbAnimeMapping>(),
+  };
+  globalCache.__nocturiaFribbAnimeListCache = cache;
+  const loading = (async () => {
+    const response = await fetch(FRIBB_ANIME_LIST_URL, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`Fribb anime-lists ${response.status}`);
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) throw new Error("Fribb anime-lists returned an invalid payload");
+
+    const mappings = new Map<number, FribbAnimeMapping>();
+    for (const item of payload) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      const anilistId = Number(record["anilist_id"]);
+      if (!Number.isSafeInteger(anilistId) || anilistId <= 0) continue;
+
+      const tmdbIds = record["themoviedb_id"];
+      if (!tmdbIds || typeof tmdbIds !== "object") continue;
+      const ids = tmdbIds as Record<string, unknown>;
+      const mappedType = record["type"] === "MOVIE" || (ids["movie"] && !ids["tv"])
+        ? "movie"
+        : "tv";
+      const tmdbId = Number(ids[mappedType]);
+      if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) continue;
+      mappings.set(anilistId, { tmdbId, type: mappedType });
+    }
+
+    cache.map = mappings;
+    cache.expiresAt = Date.now() + FRIBB_CACHE_TTL_MS;
+    cache.promise = undefined;
+    return mappings;
+  })();
+  cache.promise = loading;
+
+  try {
+    return await loading;
+  } catch (error) {
+    if (globalCache.__nocturiaFribbAnimeListCache === cache) {
+      globalCache.__nocturiaFribbAnimeListCache = undefined;
+    }
+    throw error;
+  }
+}
+
+async function findFribbMapping(
+  anilistId: number,
+  rootAniListId?: number | undefined,
+): Promise<FribbAnimeMapping | null> {
+  try {
+    const mappings = await loadFribbAnimeMapping();
+    return mappings.get(anilistId)
+      ?? (rootAniListId ? mappings.get(rootAniListId) : undefined)
+      ?? null;
+  } catch (error) {
+    console.warn("[HeiwaFind] Fribb anime mapping unavailable:", error);
+    return null;
+  }
 }
 
 export async function heiwaGetMedia(
@@ -396,50 +484,71 @@ function scoreCandidate(
   return score >= 50 ? score : null;
 }
 
-function decodeHtmlText(value: string): string {
-  return value
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, "\"")
-    .replace(/&#0*39;|&apos;/gi, "'")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&ndash;/gi, "–")
-    .replace(/&mdash;/gi, "—")
-    .replace(/\s+/g, " ")
-    .trim();
+function hasTmdbCredentials(): boolean {
+  return Boolean(
+    process.env["TMDB_API_KEY"]?.trim() ||
+    process.env["TMDB_READ_TOKEN"]?.trim(),
+  );
 }
 
-function parseTmdbSearchPage(html: string, expectedType: "movie" | "tv"): HeiwaFindResult[] {
-  const results: HeiwaFindResult[] = [];
-  const linkPattern = /href=["']\/(tv|movie)\/(\d+)(?:-([^"'?#]*))?["']/gi;
-  for (const match of html.matchAll(linkPattern)) {
-    const type = match[1];
-    const tmdb = Number(match[2]);
-    if (type !== expectedType || !Number.isSafeInteger(tmdb) || tmdb <= 0) continue;
+function createTmdbUrl(path: string, params: URLSearchParams = new URLSearchParams()): URL {
+  const apiKey = process.env["TMDB_API_KEY"]?.trim();
+  if (apiKey) params.set("api_key", apiKey);
+  const url = new URL(`https://api.themoviedb.org/3${path}`);
+  url.search = params.toString();
+  return url;
+}
 
-    const matchIndex = match.index ?? 0;
-    const before = html.slice(Math.max(0, matchIndex - 1400), matchIndex);
-    const after = html.slice(matchIndex, matchIndex + 2600);
-    const titleAnchor = html.match(
-      new RegExp(`<a\\b[^>]*href=["']\\/${expectedType}\\/${tmdb}(?:-[^"']*)?["'][^>]*>([\\s\\S]*?)<\\/a>`, "i"),
-    );
-    const heading = after.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i)
-      ?? before.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i);
-    const title = decodeHtmlText(titleAnchor?.[1] ?? heading?.[1] ?? (match[3] ?? "").replace(/-/g, " "));
-    if (!title) continue;
+async function tmdbFetch(url: URL, timeoutMs = 8_000): Promise<Response> {
+  const readToken = process.env["TMDB_READ_TOKEN"]?.trim();
+  return fetch(url, {
+    ...(readToken ? { headers: { Authorization: `Bearer ${readToken}` } } : {}),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
 
-    const cardContext = `${before.slice(-1000)} ${after.slice(0, 1600)}`;
-    const yearMatch = cardContext.match(/(?:19|20)\d{2}/);
-    const year = yearMatch ? Number(yearMatch[0]) : undefined;
-    results.push({
-      type: expectedType,
-      tmdb,
+interface TmdbMetadata {
+  title: string;
+  year?: number | undefined;
+  seasons: HeiwaSeason[];
+}
+
+async function fetchTmdbMetadata(
+  type: "tv" | "movie",
+  tmdbId: number,
+): Promise<TmdbMetadata | null> {
+  if (!hasTmdbCredentials()) return null;
+  try {
+    const url = createTmdbUrl(`/${type}/${tmdbId}`, new URLSearchParams({ language: "fr-FR" }));
+    const response = await tmdbFetch(url, 5_000);
+    if (!response.ok) throw new Error(`TMDB ${response.status}`);
+    const payload = await response.json() as {
+      name?: string;
+      title?: string;
+      first_air_date?: string;
+      release_date?: string;
+      seasons?: Array<{ season_number?: number; episode_count?: number; name?: string }>;
+    };
+    const title = payload.name ?? payload.title;
+    if (!title) return null;
+    const date = payload.first_air_date ?? payload.release_date;
+    const year = date ? Number(date.slice(0, 4)) : undefined;
+    return {
       title,
-      ...(year ? { year } : {}),
-      ids: { tmdb },
-    });
+      ...(Number.isInteger(year) && year ? { year } : {}),
+      seasons: (payload.seasons ?? [])
+        .map((season) => ({
+          season: Number(season.season_number),
+          episodeCount: Number(season.episode_count ?? 0),
+          name: season.name,
+        }))
+        .filter((season) => season.season > 0)
+        .sort((a, b) => a.season - b.season),
+    };
+  } catch (error) {
+    console.warn(`[HeiwaFind] TMDB metadata lookup failed for ${type}/${tmdbId}:`, error);
+    return null;
   }
-  return results;
 }
 
 async function searchTmdbFallback(
@@ -449,60 +558,43 @@ async function searchTmdbFallback(
 ): Promise<Array<{ candidate: HeiwaFindResult; query: string }>> {
   const apiKey = process.env["TMDB_API_KEY"]?.trim();
   const results: Array<{ candidate: HeiwaFindResult; query: string }> = [];
+  if (!apiKey && !process.env["TMDB_READ_TOKEN"]?.trim()) return results;
   for (const query of queries) {
     try {
-      if (apiKey) {
-        const params = new URLSearchParams({
-          api_key: apiKey,
+      const params = new URLSearchParams({
+        query,
+        include_adult: "false",
+      });
+      if (rootYear) {
+        params.set(expectedType === "tv" ? "first_air_date_year" : "primary_release_year", String(rootYear));
+      }
+      const response = await tmdbFetch(createTmdbUrl(`/search/${expectedType}`, params));
+      if (!response.ok) throw new Error(`TMDB API ${response.status}`);
+      const payload = await response.json() as {
+        results?: Array<{
+          id?: number;
+          name?: string;
+          title?: string;
+          first_air_date?: string;
+          release_date?: string;
+        }>;
+      };
+      for (const item of payload.results ?? []) {
+        const tmdb = Number(item.id);
+        const title = item.name ?? item.title;
+        if (!Number.isSafeInteger(tmdb) || tmdb <= 0 || !title) continue;
+        const date = item.first_air_date ?? item.release_date;
+        const year = date ? Number(date.slice(0, 4)) : undefined;
+        results.push({
           query,
-          include_adult: "false",
-        });
-        if (rootYear) {
-          params.set(expectedType === "tv" ? "first_air_date_year" : "primary_release_year", String(rootYear));
-        }
-        const response = await fetch(`https://api.themoviedb.org/3/search/${expectedType}?${params}`, {
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (!response.ok) throw new Error(`TMDB API ${response.status}`);
-        const payload = await response.json() as {
-          results?: Array<{
-            id?: number;
-            name?: string;
-            title?: string;
-            first_air_date?: string;
-            release_date?: string;
-          }>;
-        };
-        for (const item of payload.results ?? []) {
-          const tmdb = Number(item.id);
-          const title = item.name ?? item.title;
-          if (!Number.isSafeInteger(tmdb) || tmdb <= 0 || !title) continue;
-          const date = item.first_air_date ?? item.release_date;
-          const year = date ? Number(date.slice(0, 4)) : undefined;
-          results.push({
-            query,
-            candidate: {
-              type: expectedType,
-              tmdb,
-              title,
-              ...(Number.isInteger(year) && year ? { year } : {}),
-              ids: { tmdb },
-            },
-          });
-        }
-      } else {
-        const params = new URLSearchParams({ query });
-        const response = await fetch(`https://www.themoviedb.org/search/${expectedType}?${params}`, {
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            Accept: "text/html",
+          candidate: {
+            type: expectedType,
+            tmdb,
+            title,
+            ...(Number.isInteger(year) && year ? { year } : {}),
+            ids: { tmdb },
           },
-          signal: AbortSignal.timeout(8_000),
         });
-        if (!response.ok) throw new Error(`TMDB web search ${response.status}`);
-        for (const candidate of parseTmdbSearchPage(await response.text(), expectedType)) {
-          results.push({ candidate, query });
-        }
       }
     } catch (error) {
       console.warn(`[HeiwaFind] TMDB fallback failed for "${query}":`, error);
@@ -522,19 +614,15 @@ function addUniqueTitle(titles: string[], seen: Set<string>, value: unknown): vo
 async function fetchFrenchAlternativeTitles(queries: string[], expectedType: "movie" | "tv"): Promise<string[]> {
   const titles: string[] = [];
   const seen = new Set<string>();
-  const tmdbApiKey = process.env["TMDB_API_KEY"];
-  if (tmdbApiKey) {
+  if (hasTmdbCredentials()) {
     for (const query of queries.slice(0, 2)) {
       try {
         const params = new URLSearchParams({
-          api_key: tmdbApiKey,
           query,
           language: "fr-FR",
           include_adult: "false",
         });
-        const response = await fetch(`https://api.themoviedb.org/3/search/${expectedType}?${params}`, {
-          signal: AbortSignal.timeout(8_000),
-        });
+        const response = await tmdbFetch(createTmdbUrl(`/search/${expectedType}`, params));
         if (!response.ok) throw new Error(`TMDB ${response.status}`);
         const payload = await response.json() as { results?: Array<{ title?: string; name?: string }> };
         for (const result of payload.results ?? []) addUniqueTitle(titles, seen, result.title ?? result.name);
@@ -576,11 +664,12 @@ async function fetchFrenchAlternativeTitles(queries: string[], expectedType: "mo
 }
 
 export type HeiwaAniListResolution =
-  | { matched: true; anime: HeiwaMatchedAnime; initialSeason: number }
+  | { matched: true; anime: HeiwaMatchedAnime; initialSeason: number; seasons?: HeiwaSeason[] | undefined }
   | { matched: false; reason: "NO_TMDB_MATCH"; initialSeason: number };
 
 export async function findHeiwaAnimeForAniList(anime: {
   anilistId: number;
+  rootAniListId?: number | undefined;
   format?: string | null | undefined;
   seasonYear?: number | null | undefined;
   startYear?: number | null | undefined;
@@ -604,6 +693,8 @@ export async function findHeiwaAnimeForAniList(anime: {
   );
   const cacheKey = JSON.stringify([
     anime.format,
+    anime.anilistId,
+    anime.rootAniListId ?? null,
     anime.seasonYear ?? anime.startYear ?? null,
     anime.rootYear ?? null,
     initialSeason,
@@ -624,6 +715,66 @@ export async function findHeiwaAnimeForAniList(anime: {
       );
       return cachedResolution;
     }
+  }
+
+  const fribbMapping = await findFribbMapping(anime.anilistId, anime.rootAniListId);
+  if (fribbMapping) {
+    const mappedType = fribbMapping.type ?? expectedType;
+    const tmdbMetadata = await fetchTmdbMetadata(mappedType, fribbMapping.tmdbId);
+    const findQueries = [
+      ...(tmdbMetadata ? [tmdbMetadata.title] : []),
+      ...variants,
+    ].filter((query, index, list) =>
+      list.findIndex((value) => normalizeText(value) === normalizeText(query)) === index,
+    ).slice(0, 5);
+    const findResponses = await Promise.allSettled(
+      findQueries.map((query) => heiwaSearchAnime(query, 2_500)),
+    );
+    const heiwaCandidate = findResponses
+      .filter((result): result is PromiseFulfilledResult<HeiwaFindResult[]> => result.status === "fulfilled")
+      .flatMap((result) => result.value)
+      .find((candidate) =>
+        candidate.type === mappedType && Number(candidate.tmdb) === fribbMapping.tmdbId,
+      );
+    for (const result of findResponses) {
+      if (result.status === "rejected") {
+        console.warn(`[HeiwaFind] mapped lookup failed for anilistId=${anime.anilistId}:`, result.reason);
+      }
+    }
+
+    const resolution: HeiwaAniListResolution = {
+      matched: true,
+      anime: {
+        tmdb: fribbMapping.tmdbId,
+        type: mappedType,
+        title: heiwaCandidate?.title
+          ?? tmdbMetadata?.title
+          ?? anime.rootTitle?.english
+          ?? anime.title.english
+          ?? anime.rootTitle?.romaji
+          ?? anime.title.romaji
+          ?? `AniList ${anime.anilistId}`,
+        languages: heiwaCandidate?.languages?.length
+          ? heiwaCandidate.languages
+          : ["VOSTFR", "VF", "VO"],
+        year: heiwaCandidate?.year ?? tmdbMetadata?.year ?? anime.rootYear ?? anime.seasonYear ?? undefined,
+        kind: heiwaCandidate?.kind,
+        ids: { tmdb: fribbMapping.tmdbId },
+        quality: heiwaCandidate?.quality,
+        mobile: heiwaCandidate?.mobile,
+      },
+      initialSeason,
+      ...(tmdbMetadata?.seasons.length ? { seasons: tmdbMetadata.seasons } : {}),
+    };
+    resolutionCache.set(cacheKey, {
+      expiresAt: now + FIND_CACHE_TTL_MS,
+      resolution,
+      score: 200,
+    });
+    console.info(
+      `[HeiwaFind] anilistId=${anime.anilistId} -> Fribb tmdb=${fribbMapping.tmdbId} type=${mappedType}`,
+    );
+    return resolution;
   }
 
   const animeTitles = [

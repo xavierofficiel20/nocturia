@@ -22,6 +22,7 @@ interface AnimePlayerProps {
   seasonYear: number | null;
   startYear: number | null;
   synonyms: string[] | null;
+  rootAniListId: number;
   rootTitle: { romaji: string | null; english: string | null; native: string | null };
   rootSynonyms: string[];
   rootYear: number | null;
@@ -70,6 +71,7 @@ function AnimePlayer({
   seasonYear,
   startYear,
   synonyms,
+  rootAniListId,
   rootTitle,
   rootSynonyms,
   rootYear,
@@ -101,7 +103,7 @@ function AnimePlayer({
   /* --- Étape 1 : trouver l'animé HeiwaStream et charger ses saisons/épisodes --- */
 const { data: resolution, isLoading: finding, error: findError, isError: findIsError } =
   useQuery({
-    queryKey: ["heiwa", "details", animeId, title, format, seasonYear, startYear, synonyms, rootTitle, rootSynonyms, rootYear, targetSeason, initialSeason],
+    queryKey: ["heiwa", "details", animeId, rootAniListId, title, format, seasonYear, startYear, synonyms, rootTitle, rootSynonyms, rootYear, targetSeason, initialSeason],
     queryFn: async () => {
       console.log("[AnimePlayer] lancement recherche HeiwaStream", { animeId, title });
       try {
@@ -114,6 +116,7 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
             seasonYear,
             startYear,
             rootYear,
+            rootAniListId,
             targetSeason,
             synonyms,
             rootTitle,
@@ -131,38 +134,12 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
         const matched = matchResult.anime;
         const playbackInitialSeason = initialSeason ?? matchResult.initialSeason;
         console.log("[AnimePlayer] correspondance vérifiée", matched);
-
-        // 2. Charger les détails complets (saisons + épisodes) depuis l'API HeiwaStream
-        const animeDetails = await getHeiwaAnimeDetails({
-          data: { type: matched.type, tmdb: matched.tmdb },
-        });
-        const fetchedDetails = animeDetails?.details;
-        console.log("[AnimePlayer] détails chargés", {
-          tmdb: matched.tmdb,
-          saisons: fetchedDetails?.seasons.length ?? 0,
-          épisodes: fetchedDetails?.episodes.length ?? 0,
-        });
-
-        // Keep the resolved sequel season when episode metadata is unavailable.
-        if ((!fetchedDetails || fetchedDetails.seasons.length === 0) && totalEpisodes > 0) {
-          console.log(
-            `[AnimePlayer] API HeiwaStream sans saisons pour tmdb:${matched.tmdb}, fallback AniList totalEpisodes=${totalEpisodes}`,
-          );
-          return {
-            found: true as const,
-            matched,
-            initialSeason: playbackInitialSeason,
-            seasons: [{ season: playbackInitialSeason, episodeCount: totalEpisodes }],
-            episodes: fetchedDetails?.episodes ?? [],
-          };
-        }
-
         return {
           found: true as const,
           matched,
           initialSeason: playbackInitialSeason,
-          seasons: fetchedDetails?.seasons ?? [],
-          episodes: fetchedDetails?.episodes ?? [],
+          seasons: matchResult.seasons ?? [],
+          episodes: [],
         };
       } catch (err) {
         console.error("[AnimePlayer] erreur recherche HeiwaStream", { animeId, error: err });
@@ -175,10 +152,38 @@ const { data: resolution, isLoading: finding, error: findError, isError: findIsE
     retryDelay: 1000,
   });
 
+  const { data: heiwaDetails } = useQuery({
+    queryKey: [
+      "heiwa",
+      "anime-details",
+      resolution?.found ? resolution.matched.type : null,
+      resolution?.found ? resolution.matched.tmdb : null,
+    ],
+    queryFn: async () => {
+      if (!resolution?.found) return null;
+      try {
+        const result = await getHeiwaAnimeDetails({
+          data: { type: resolution.matched.type, tmdb: resolution.matched.tmdb },
+        });
+        return result?.details ?? null;
+      } catch (error) {
+        console.error("[AnimePlayer] échec du chargement des métadonnées HeiwaStream:", error);
+        throw error;
+      }
+    },
+    enabled: Boolean(resolution?.found),
+    staleTime: 1000 * 60 * 30,
+    retry: false,
+  });
+
 const isFinding = finding;
   const matched = resolution?.found ? resolution.matched : null;
-  const seasons = resolution?.found ? resolution.seasons : [];
-  const allEpisodes = resolution?.found ? resolution.episodes : [];
+  const seasons = heiwaDetails?.seasons.length
+    ? heiwaDetails.seasons
+    : resolution?.found
+      ? resolution.seasons
+      : [];
+  const allEpisodes = heiwaDetails?.episodes ?? [];
 
   useEffect(() => {
     if (resolution?.found) {
