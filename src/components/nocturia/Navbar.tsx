@@ -19,8 +19,6 @@ import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
-import { ChristmasGarland } from "./ChristmasGarland";
-import { ChristmasControlMenu } from "./ChristmasControlMenu";
 
 const LINKS = [
   { to: "/", label: "Accueil" },
@@ -67,7 +65,6 @@ export function Navbar() {
 
   return (
     <>
-      <ChristmasGarland />
       <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-3">
         <nav className="flex max-w-full items-center gap-1 rounded-full border border-white/10 bg-[#16171d]/75 py-1.5 pl-4 pr-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl">
           <Link to="/" className="mr-2 shrink-0" aria-label="Nocturia, accueil">
@@ -100,7 +97,6 @@ export function Navbar() {
             </kbd>
           </button>
 
-          <ChristmasControlMenu />
           <div ref={devRef} className="relative shrink-0">
             <button
               type="button"

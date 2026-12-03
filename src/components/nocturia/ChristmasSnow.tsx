@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useChristmasTheme } from "@/context/ChristmasThemeContext";
+
+const STORAGE_KEY = "nocturia_christmas_fx";
 
 type Flake = {
   x: number;
   y: number;
-  z: number; // profondeur (0 = arrière, 1 = premier plan)
+  z: number;
   size: number;
   speed: number;
   drift: number;
@@ -15,8 +16,11 @@ type Flake = {
 };
 
 export function ChristmasSnow() {
-  const { mode, isOff, prefersReducedMotion } = useChristmasTheme();
-  const enabled = mode !== "off" && !prefersReducedMotion;
+  const [enabled, setEnabled] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return localStorage.getItem(STORAGE_KEY) !== "0";
+  });
+  const [reducedMotion, setReducedMotion] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
   const flakesRef = useRef<Flake[]>([]);
@@ -28,7 +32,7 @@ export function ChristmasSnow() {
     const width = canvas.width;
     const height = canvas.height;
     const isMobile = window.innerWidth < 768;
-    const count = isMobile ? 35 : prefersReducedMotion ? 15 : 80;
+    const count = isMobile ? 35 : reducedMotion ? 15 : 80;
 
     return Array.from({ length: count }, () => ({
       x: Math.random() * width,
@@ -42,7 +46,7 @@ export function ChristmasSnow() {
       sway: Math.random() * Math.PI * 2,
       swaySpeed: Math.random() * 0.02 + 0.01,
     }));
-  }, [prefersReducedMotion]);
+  }, [reducedMotion]);
 
   const animate = useCallback(() => {
     if (!enabled) return;
@@ -62,7 +66,7 @@ export function ChristmasSnow() {
       flake.x += Math.sin(flake.sway) * flake.drift * 0.5;
       flake.sway += flake.swaySpeed;
 
-      if (!prefersReducedMotion && window.innerWidth >= 768) {
+      if (!reducedMotion && window.innerWidth >= 768) {
         const dx = mouseX - flake.x;
         const dy = mouseY - flake.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
@@ -88,7 +92,15 @@ export function ChristmasSnow() {
     }
 
     rafRef.current = requestAnimationFrame(animate);
-  }, [enabled, prefersReducedMotion]);
+  }, [enabled, reducedMotion]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(media.matches);
+    const handler = () => setReducedMotion(media.matches);
+    media.addEventListener("change", handler);
+    return () => media.removeEventListener("change", handler);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -116,7 +128,7 @@ export function ChristmasSnow() {
       window.removeEventListener("mousemove", onMouseMove);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [enabled, createFlakes, animate, prefersReducedMotion]);
+  }, [enabled, createFlakes, animate, reducedMotion]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -132,7 +144,7 @@ export function ChristmasSnow() {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [enabled, animate]);
 
-  if (isOff || !enabled) return null;
+  if (!enabled) return null;
 
   return (
     <canvas
