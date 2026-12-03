@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Play, Plus, Star, Volume2, VolumeX } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   cleanDescription,
   episodeCount,
@@ -111,7 +112,12 @@ export function Hero({ media }: { media: Media | undefined }) {
       <div className="relative z-20 mx-auto w-full max-w-[1400px] px-5 pb-24 sm:px-10 sm:pb-28">
         {media ? (
           <div className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
-            <span className="glass inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em]">
+            <span
+              className={cn(
+                "glass inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em]",
+                "data-[christmas]:text-amber-200 data-[christmas]:border-amber-400/30 data-[christmas]:mb-2",
+              )}
+            >
               En vedette
             </span>
             <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] tracking-tight text-balance sm:text-7xl">

@@ -144,6 +144,34 @@
   --ring: color-mix(in oklab, var(--primary) 55%, transparent);
 }
 
+/* ==========================================================================
+   Thème Noël — variables festives (appliquées quand data-chestmas est présent)
+   ========================================================================== */
+html[data-christmas] {
+  --christmas-red: #dc2626;
+  --christras-red-glow: rgba(220, 38, 38, 0.15);
+  --christmas-gold: #f59e0b;
+  --christmas-gold-glow: rgba(245, 158, 11, 0.12);
+  --christmas-green: #15803d;
+  --christmas-frost: rgba(224, 242, 254, 0.10);
+  --christmas-frost-strong: rgba(224, 242, 254, 0.18);
+  --christmas-border: rgba(220, 38, 38, 0.35);
+  --christmas-shadow: 0 0 25px rgba(220, 38, 38, 0.12);
+
+  /* Halo radial hivernal en haut de page */
+  --christmas-halo: radial-gradient(
+    60rem 30rem at 50% -10rem,
+    color-mix(in oklab, var(--christmas-gold) 12%, transparent),
+    color-mix(in oklab, var(--christmas-red) 8%, transparent),
+    transparent 60%
+  );
+}
+
+html[data-christmas] body {
+  background-image: var(--christmas-halo);
+  background-attachment: fixed;
+}
+
 @utility glass {
   background-color: var(--glass);
   backdrop-filter: blur(var(--glass-blur)) saturate(140%);

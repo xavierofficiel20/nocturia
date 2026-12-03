@@ -18,6 +18,7 @@ import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { Footer } from "../components/nocturia/Footer";
 import { InfoBannerOverlay } from "../components/nocturia/InfoBannerOverlay";
+import { ChristmasSnow } from "../components/nocturia/ChristmasSnow";
 import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { ShieldAlert } from "lucide-react";
@@ -127,6 +128,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const christmas = localStorage.getItem("nocturia_christmas_fx") !== "0";
+    document.documentElement.setAttribute("data-christmas", christmas ? "1" : "");
+  }, []);
+
   return (
     <html
       lang="fr"
@@ -287,6 +293,7 @@ function RootContent() {
       </main>
       {immersive ? null : <Footer />}
       <InfoBannerOverlay />
+      {immersive ? null : <ChristmasSnow />}
     </>
   );
 }
