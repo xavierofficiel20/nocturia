@@ -3,6 +3,47 @@
    Activé via data-christmas="full" ou data-christmas="subtle" sur <html>
    ========================================================================== */
 
+/* Keyframes Magic UI — Shimmer Button */
+@keyframes shimmer-slide {
+  0% {
+    transform: translateX(-100%) translateY(-100%) rotate(45deg);
+  }
+  100% {
+    transform: translateX(100%) translateY(100%) rotate(45deg);
+  }
+}
+
+@keyframes spin-around {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+/* Keyframes Magic UI — Animated Shiny Text */
+@keyframes shiny-text {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: 200% 0%;
+  }
+}
+
+.animate-shimmer-slide {
+  animation: shimmer-slide var(--speed, 3s) infinite linear;
+}
+
+.animate-spin-around {
+  animation: spin-around var(--speed, 3s) infinite linear;
+}
+
+.animate-shiny-text {
+  animation: shiny-text 1s cubic-bezier(0.6, 0.6, 0, 1) infinite;
+}
+
 /* Variables de base communes aux deux modes */
 html[data-christmas] {
   --christmas-red: #dc2626;

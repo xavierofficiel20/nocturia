@@ -1,5 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useRef, useEffect } from "react";
 import { Gift, X } from "lucide-react";
+import { Confetti } from "@/components/magicui/confetti";
+
+type ConfettiRef = {
+  fire: (options?: { particleCount?: number; spread?: number; origin?: { x?: number; y?: number }; colors?: string[]; scalar?: number }) => void;
+};
 
 interface ChristmasGiftModalProps {
   open: boolean;
@@ -7,80 +12,25 @@ interface ChristmasGiftModalProps {
 }
 
 export function ChristmasGiftModal({ open, setOpen }: ChristmasGiftModalProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef = useRef<number | null>(null);
+  const confettiRef = useRef<ConfettiRef>(null);
 
   // Déclenche les confettis quand la modal s'ouvre
   useEffect(() => {
     if (!open) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const width = (canvas.width = window.innerWidth);
-    const height = (canvas.height = window.innerHeight);
-    const particles: Array<{
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      color: string;
-      size: number;
-    }> = [];
-
-    const colors = ["#dc2626", "#fbbf24", "#15803d", "#bae6fd", "#ffffff"];
-
-    for (let i = 0; i < 80; i++) {
-      particles.push({
-        x: width / 2,
-        y: height / 2,
-        vx: (Math.random() - 0.5) * 12,
-        vy: (Math.random() - 0.5) * 12 - 2,
-        color: colors[Math.floor(Math.random() * colors.length)] as string,
-        size: Math.random() * 6 + 2,
-      });
-    }
-
-    let alpha = 1;
-    const fadeInterval = setInterval(() => {
-      alpha -= 0.02;
-      if (alpha <= 0) clearInterval(fadeInterval);
-    }, 50);
-
-    const animate = () => {
-      ctx.clearRect(0, 0, width, height);
-      ctx.globalAlpha = Math.max(0, alpha);
-
-      for (const p of particles) {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.2; // gravité
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y, p.size, p.size);
-      }
-
-      if (alpha > 0) {
-        rafRef.current = requestAnimationFrame(animate);
-      } else {
-        ctx.clearRect(0, 0, width, height);
-      }
-    };
-
-    rafRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      clearInterval(fadeInterval);
-      ctx.clearRect(0, 0, width, height);
-    };
+    confettiRef.current?.fire({
+      particleCount: 120,
+      spread: 90,
+      origin: { y: 0.6 },
+      colors: ["#dc2626", "#fbbf24", "#15803d", "#bae6fd", "#ffffff"],
+      scalar: 1.2,
+    });
   }, [open]);
 
   if (!open) return null;
 
   return (
     <>
-      <canvas ref={canvasRef} className="christmas-confetti-canvas" />
+      <Confetti ref={confettiRef as any} className="pointer-events-none" />
       <div className="christmas-gift-modal-overlay" onClick={() => setOpen(false)}>
         <div
           className="christmas-gift-modal"
