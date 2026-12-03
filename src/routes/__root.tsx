@@ -17,6 +17,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { Footer } from "../components/nocturia/Footer";
+import { InfoBannerOverlay } from "../components/nocturia/InfoBannerOverlay";
 import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { ShieldAlert } from "lucide-react";
@@ -285,6 +286,7 @@ function RootContent() {
         <Outlet />
       </main>
       {immersive ? null : <Footer />}
+      <InfoBannerOverlay />
     </>
   );
 }
