@@ -9,7 +9,6 @@ import {
   Search,
   Settings,
   Shield,
-  Snowflake,
   User,
   Users,
   X,
@@ -20,8 +19,8 @@ import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
-
-const CHRISTMAS_STORAGE_KEY = "nocturia_christmas_fx";
+import { ChristmasGarland } from "./ChristmasGarland";
+import { ChristmasControlMenu } from "./ChristmasControlMenu";
 
 const LINKS = [
   { to: "/", label: "Accueil" },
@@ -41,22 +40,10 @@ export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
-  const [christmasEnabled, setChristmasEnabled] = useState(() => {
-    if (typeof window === "undefined") return true;
-    return localStorage.getItem(CHRISTMAS_STORAGE_KEY) !== "0";
-  });
   const { activeProfile } = useProfile();
   const { user, signOut } = useAuth();
   const devRef = useRef<HTMLDivElement>(null);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
-
-  const toggleChristmas = useCallback(() => {
-    setChristmasEnabled((prev) => {
-      const next = !prev;
-      localStorage.setItem(CHRISTMAS_STORAGE_KEY, next ? "1" : "0");
-      return next;
-    });
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -80,49 +67,11 @@ export function Navbar() {
 
   return (
     <>
-      {christmasEnabled && (
-        <div className="fixed inset-x-0 top-0 z-40 flex justify-center px-3 pointer-events-none">
-          <div className="flex gap-0.5 py-1">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => (
-              <div
-                key={i}
-                className="h-1.5 w-1.5 rounded-full animate-pulse"
-                style={{
-                  backgroundColor:
-                    i % 4 === 0
-                      ? "#dc2626"
-                      : i % 4 === 1
-                        ? "#f59e0b"
-                        : i % 4 === 2
-                          ? "#15803d"
-                          : "#bae6fd",
-                  animationDelay: `${i * 0.1}s`,
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      <ChristmasGarland />
       <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-3">
         <nav className="flex max-w-full items-center gap-1 rounded-full border border-white/10 bg-[#16171d]/75 py-1.5 pl-4 pr-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl">
           <Link to="/" className="mr-2 shrink-0" aria-label="Nocturia, accueil">
             <Logo />
-            {christmasEnabled && (
-              <svg
-                className="absolute -top-1 -right-1 h-4 w-4 text-red-500 drop-shadow-[0_0_4px_rgba(220,38,38,0.6)]"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 2L15 6H9L12 2Z" />
-                <path d="M12 2L12 6M15 6H9" />
-                <circle cx="12" cy="6" r="1" fill="currentColor" />
-              </svg>
-            )}
           </Link>
 
           <div className="hidden items-center gap-0.5 lg:flex">
@@ -151,16 +100,7 @@ export function Navbar() {
             </kbd>
           </button>
 
-          {christmasEnabled && (
-            <button
-              type="button"
-              onClick={toggleChristmas}
-              aria-label="Désactiver les effets de Noël"
-              className="ml-1 glass grid h-8 w-8 place-items-center rounded-full transition hover:bg-amber-500/10 hover:text-amber-200 text-amber-300"
-            >
-              <Snowflake className="h-4 w-4" />
-            </button>
-          )}
+          <ChristmasControlMenu />
           <div ref={devRef} className="relative shrink-0">
             <button
               type="button"

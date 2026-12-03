@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Heart, Play, Plus, Star, Volume2, VolumeX } from "lucide-react";
+import { ChristmasCountdown } from "@/components/nocturia/ChristmasCountdown";
 import {
   animeQuery,
   cleanDescription,
@@ -253,6 +254,11 @@ function AnimeView({ media }: { media: MediaDetail }) {
                 </span>
               ) : null}
             </div>
+            {typeof document !== "undefined" && document.documentElement.dataset["christmas"] ? (
+              <div className="mb-3">
+                <ChristmasCountdown />
+              </div>
+            ) : null}
             <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-balance sm:text-6xl">
               {title}
             </h1>

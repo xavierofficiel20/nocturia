@@ -37,6 +37,7 @@ export function AnimeCard({
           className={cn(
             "relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-ring",
             "group-hover:ring-ring group-hover:glow-primary",
+            "card-christmas-hover",
             "data-[christmas]:group-hover:border-amber-400/50 data-[christmas]:group-hover:shadow-[0_0_20px_rgba(251,191,36,0.15)]",
           )}
         >
@@ -63,6 +64,7 @@ export function AnimeCard({
             <span
               className={cn(
                 "glass inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                "badge-christmas",
                 "data-[christmas]:border-amber-400/30 data-[christmas]:shadow-[0_0_8px_rgba(245,158,11,0.2)]",
               )}
             >

@@ -112,6 +112,11 @@ export function Hero({ media }: { media: Media | undefined }) {
       <div className="relative z-20 mx-auto w-full max-w-[1400px] px-5 pb-24 sm:px-10 sm:pb-28">
         {media ? (
           <div className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
+            {typeof document !== "undefined" && document.documentElement.dataset["christmas"] ? (
+              <span className="christmas-badge mb-2">
+                ✨ Joyeuses fêtes sur Nocturia — Édition Noël
+              </span>
+            ) : null}
             <span
               className={cn(
                 "glass inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em]",
