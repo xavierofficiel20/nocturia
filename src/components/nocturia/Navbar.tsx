@@ -32,7 +32,7 @@ const LINKS = [
 
 const linkCls =
   "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition hover:bg-white/5 hover:text-foreground";
-const activeCls = "bg-white/10 text-foreground ring-1 ring-white/15";
+const activeCls = "nx-nav-active";
 
 export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -235,7 +235,7 @@ export function Navbar() {
               to={l.to}
               onClick={() => setMenuOpen(false)}
               className="rounded-2xl px-4 py-3 text-sm font-medium text-muted-foreground hover:bg-white/10"
-              activeProps={{ className: "bg-white/10 text-foreground" }}
+              activeProps={{ className: "nx-nav-active" }}
               activeOptions={{ exact: l.to === "/" }}
             >
               {l.label}
