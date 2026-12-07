@@ -35,7 +35,7 @@ export function AnimeCard({
     >
       <div
         className={cn(
-          "relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:ring-white/25 group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          "relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:ring-primary/45 group-focus-visible:ring-2 group-focus-visible:ring-ring",
         )}
       >
         {media.coverImage.extraLarge || media.coverImage.large ? (
@@ -70,7 +70,7 @@ export function AnimeCard({
         </div>
         {progress ? (
           <div className="absolute inset-x-0 bottom-0 h-1 bg-foreground/15">
-            <div className="h-full bg-primary" style={{ width: `${progress.pct}%` }} />
+            <div className="nx-gradient-bar h-full" style={{ width: `${progress.pct}%` }} />
           </div>
         ) : null}
       </div>
