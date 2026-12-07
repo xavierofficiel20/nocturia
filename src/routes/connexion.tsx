@@ -67,7 +67,7 @@ function Connexion() {
           <div className="mt-6">
             <Link
               to="/profils"
-              className="flex w-full items-center justify-center rounded-full bg-primary px-6 py-3.5 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
+              className="nx-gradient-btn flex w-full items-center justify-center rounded-full px-6 py-3.5 text-sm font-bold text-primary-foreground transition hover:brightness-110"
             >
               Continuer vers mes profils
             </Link>
