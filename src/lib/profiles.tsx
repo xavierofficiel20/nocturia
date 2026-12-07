@@ -229,7 +229,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     setIsProfilesLoading(true);
     try {
       // Charger les profils depuis l'API
-      const data = await fetchJson<{ ok: boolean; profiles: any[]; created?: boolean }>(
+      const data = await fetchJson<{ ok: boolean; profiles: unknown[]; created?: boolean }>(
         "/api/profiles",
       );
       if (!data.ok || !data.profiles) {
@@ -295,10 +295,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const loadWatchDataForProfile = useCallback(async (profileId: string) => {
     try {
       const [listData, historyData] = await Promise.all([
-        fetchJson<{ ok: boolean; watchList: any[] }>(
+        fetchJson<{ ok: boolean; watchList: unknown[] }>(
           `/api/watch/list?profileId=${encodeURIComponent(profileId)}`,
         ),
-        fetchJson<{ ok: boolean; history: any[] }>(
+        fetchJson<{ ok: boolean; history: unknown[] }>(
           `/api/watch/history?profileId=${encodeURIComponent(profileId)}`,
         ),
       ]);

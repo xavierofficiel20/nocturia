@@ -77,10 +77,6 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
       ? (buildDiscordAvatarUrl(user?.discordId, user?.avatar, 256) ?? user?.discordAvatarUrl)
       : null;
 
-  if (!open) return null;
-
-  const tabs = mode === "avatar" ? AVATAR_TABS : BANNER_TABS;
-
   const runSearch = useCallback(
     (value: string) => {
       if (searchRef.current) clearTimeout(searchRef.current);
@@ -112,6 +108,10 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
     },
     [runSearch],
   );
+
+  if (!open) return null;
+
+  const tabs = mode === "avatar" ? AVATAR_TABS : BANNER_TABS;
 
   const selectCharacter = (c: CharacterPick) => {
     setSelected({

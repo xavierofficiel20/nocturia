@@ -218,9 +218,7 @@ export function generateState(): string {
 }
 
 /** Échange le code OAuth2 contre un access_token Discord */
-export async function exchangeCodeForToken(
-  code: string,
-): Promise<{
+export async function exchangeCodeForToken(code: string): Promise<{
   access_token: string;
   token_type: string;
   expires_in: number;
