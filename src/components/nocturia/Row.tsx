@@ -19,7 +19,7 @@ export function Row({ title, to, loading, children }: Props) {
   return (
     <section className="mx-auto max-w-[1400px] px-5 sm:px-10">
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{title}</h2>
+        <h2 className="nx-section-title text-lg font-semibold tracking-tight sm:text-xl">{title}</h2>
         <div className="flex shrink-0 items-center gap-2">
           {to ? (
             <Link
