@@ -63,6 +63,35 @@ async function requireAdmin(request: Request) {
   return { caller, response: null };
 }
 
+// Historique en mémoire des sondes : sert au mini-graphique de latence du dashboard.
+type HealthSample = { at: number; latency: number; ok: boolean };
+const HEALTH_HISTORY: Record<string, HealthSample[]> = {};
+const HEALTH_MAX_SAMPLES = 40;
+const SERVER_STARTED_AT = Date.now();
+
+function recordSamples(services: Array<{ key: string; latency: number; ok: boolean }>) {
+  const at = Date.now();
+  for (const service of services) {
+    const bucket = HEALTH_HISTORY[service.key] ?? (HEALTH_HISTORY[service.key] = []);
+    bucket.push({ at, latency: service.latency, ok: service.ok });
+    if (bucket.length > HEALTH_MAX_SAMPLES) bucket.splice(0, bucket.length - HEALTH_MAX_SAMPLES);
+  }
+}
+
+function summarizeService(key: string) {
+  const samples = HEALTH_HISTORY[key] ?? [];
+  if (!samples.length) return { samples: 0, avg: 0, min: 0, max: 0, uptime: 0 };
+  const healthy = samples.filter((sample) => sample.ok);
+  const latencies = (healthy.length ? healthy : samples).map((sample) => sample.latency);
+  return {
+    samples: samples.length,
+    avg: Math.round(latencies.reduce((total, value) => total + value, 0) / latencies.length),
+    min: Math.min(...latencies),
+    max: Math.max(...latencies),
+    uptime: Math.round((healthy.length / samples.length) * 100),
+  };
+}
+
 // Sonde de santé : vérifie chaque service externe utilisé par le site et mesure sa latence réelle.
 async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
   const controller = new AbortController();
@@ -86,7 +115,9 @@ async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
   }
 }
 
-async function handleHealth() {
+async function handleHealth(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
   const supabaseUrl = process.env["VITE_SUPABASE_URL"] ?? "";
   const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
 
@@ -118,11 +149,73 @@ async function handleHealth() {
     { key: "heiwa", name: "HeiwaStream (lecteur vidéo)", ...heiwa },
   ];
 
+  recordSamples(services);
+
   return json({
     ok: true,
     checkedAt: new Date().toISOString(),
-    services,
+    services: services.map((service) => ({
+      ...service,
+      stats: summarizeService(service.key),
+      history: (HEALTH_HISTORY[service.key] ?? []).map((sample) => sample.latency),
+    })),
     allUp: services.every((service) => service.ok),
+    server: {
+      uptimeSeconds: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
+      node: process.version,
+      memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+      region: process.env["VERCEL_REGION"] ?? process.env["FLY_REGION"] ?? "local",
+    },
+  });
+}
+
+// Compteurs globaux du site pour les cartes du dashboard.
+async function handleStats(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+  const supabase = getSupabaseServer();
+  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const countOf = async (
+    table: string,
+    apply?: (query: ReturnType<ReturnType<typeof supabase.from>["select"]>) => unknown,
+  ) => {
+    let query = supabase.from(table).select("*", { count: "exact", head: true });
+    if (apply) query = apply(query) as typeof query;
+    const { count, error } = await query;
+    return error ? null : (count ?? 0);
+  };
+
+  const [users, banned, active24h, new7d, staff, profiles, history, list] = await Promise.all([
+    countOf("users"),
+    countOf("users", (query) => query.eq("is_banned", true)),
+    countOf("users", (query) => query.gte("last_login_at", since24h)),
+    countOf("users", (query) => query.gte("created_at", since7d)),
+    countOf("users", (query) => query.in("role", ["staff", "founder"])),
+    countOf("profiles"),
+    countOf("watch_history"),
+    countOf("watch_list"),
+  ]);
+
+  return json({
+    ok: true,
+    counts: {
+      users: users ?? 0,
+      banned: banned ?? 0,
+      active24h: active24h ?? 0,
+      new7d: new7d ?? 0,
+      staff: staff ?? 0,
+      profiles: profiles ?? 0,
+      history: history ?? 0,
+      list: list ?? 0,
+    },
+    degraded: [users, profiles, history, list].some((value) => value === null),
+    server: {
+      uptimeSeconds: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
+      node: process.version,
+      memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+    },
   });
 }
 
@@ -454,7 +547,8 @@ async function handleSiteStatusUpdate(request: Request) {
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path === "/api/site/status") return handleSiteStatus(request);
-  if (path === "/api/admin/health" && request.method === "GET") return handleHealth();
+  if (path === "/api/admin/health" && request.method === "GET") return handleHealth(request);
+  if (path === "/api/admin/stats" && request.method === "GET") return handleStats(request);
   if (!path.startsWith("/api/admin/")) return null;
   if (path === "/api/admin/site-status") {
     if (request.method === "PUT") return handleSiteStatusUpdate(request);
