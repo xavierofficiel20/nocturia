@@ -240,7 +240,7 @@ function Parametres() {
             <SettingSection
               icon={Palette}
               title="Thème et accentuation"
-              description="Choisis parmi les huit ambiances Nocturia ou compose une couleur d'accentuation entièrement personnelle."
+              description="Choisis parmi les huit ambiances Nocturia ou compose une couleur d'accentuation personnelle. Les dégradés du site suivent ce réglage."
             >
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {THEMES.map((theme) => {
@@ -258,8 +258,10 @@ function Parametres() {
                       )}
                     >
                       <span
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white shadow-lg"
-                        style={{ backgroundColor: theme.hex }}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white shadow-lg ring-1 ring-white/25"
+                        style={{
+                          backgroundImage: `linear-gradient(135deg, ${theme.hex}, color-mix(in oklab, ${theme.hex} 50%, black))`,
+                        }}
                       >
                         {active ? <Check className="h-4 w-4" /> : null}
                       </span>
