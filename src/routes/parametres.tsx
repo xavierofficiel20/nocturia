@@ -32,7 +32,7 @@ export const Route = createFileRoute("/parametres")({
       { title: "Paramètres — Nocturia" },
       {
         name: "description",
-        content: "Personnalise l'apparence, l'accueil et l'expérience de lecture de Nocturia.",
+        content: "Réglages d'apparence, d'accueil et de lecture de Nocturia.",
       },
       { property: "og:title", content: "Paramètres — Nocturia" },
       {
@@ -355,7 +355,7 @@ function Parametres() {
             <SettingSection
               icon={MonitorPlay}
               title="Mode Cinéma"
-              description="Assombrit le fond et atténue les animations pour une expérience plus sobre et immersive."
+              description="Assombrit le fond et calme les animations pour garder l'écran confortable le soir."
             >
               <ToggleRow
                 title="Activer le Mode Cinéma"
@@ -447,7 +447,7 @@ function Parametres() {
           <TabsContent value="playback" className="space-y-5">
             <SettingSection
               icon={MonitorPlay}
-              title="Lecture et expérience"
+              title="Lecture et bandes-annonces"
               description="Définit la langue proposée par défaut et le comportement des bandes-annonces utilisées en arrière-plan."
             >
               <div className="space-y-6">
