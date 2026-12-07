@@ -82,7 +82,9 @@ describe("AnimePlayer ZPLAYER", () => {
     });
     expect(iframe).toHaveAttribute("allow", "autoplay; fullscreen; picture-in-picture");
     expect(iframe).toHaveAttribute("allowfullscreen");
-    expect(iframe).toHaveClass("absolute", "inset-0", "w-full", "h-full", "border-0");
+    // L'iframe est volontairement légèrement plus large que son conteneur
+    // (calc(100% + 2px) avec -left-[1px]) pour masquer les bordures de l'embed.
+    expect(iframe).toHaveClass("absolute", "inset-0", "-left-[1px]", "block", "h-full", "border-0");
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(
       0,

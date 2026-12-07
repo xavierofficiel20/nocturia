@@ -33,12 +33,11 @@ export function AnimeCard({
       }
       className={cn("group block min-w-0 outline-hidden", className)}
     >
-        <div
-          className={cn(
-            "relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-ring",
-            "group-hover:ring-ring group-hover:glow-primary",
-          )}
-        >
+      <div
+        className={cn(
+          "relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:ring-white/25 group-focus-visible:ring-2 group-focus-visible:ring-ring",
+        )}
+      >
         {media.coverImage.extraLarge || media.coverImage.large ? (
           <img
             src={media.coverImage.extraLarge ?? media.coverImage.large ?? ""}
@@ -62,7 +61,6 @@ export function AnimeCard({
             <span
               className={cn(
                 "glass inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-
               )}
             >
               <Star className="h-3 w-3 fill-primary text-primary" />
@@ -76,7 +74,7 @@ export function AnimeCard({
           </div>
         ) : null}
       </div>
-      <p className="mt-2.5 truncate text-sm font-semibold">{title}</p>
+      <p className="mt-2 truncate text-[13px] font-medium leading-snug">{title}</p>
       <p className="truncate text-xs text-muted-foreground">
         {progress
           ? progress.sub

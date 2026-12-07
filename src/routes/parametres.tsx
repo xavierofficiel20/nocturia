@@ -130,9 +130,7 @@ function ChoiceGroup<T extends string>({
               onClick={() => onChange(option.value)}
               className={cn(
                 "rounded-xl px-3 py-3 text-left transition",
-                active
-                  ? "bg-primary text-primary-foreground glow-primary"
-                  : "text-foreground hover:bg-accent",
+                active ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-accent",
               )}
             >
               <span className="block text-sm font-bold">{option.label}</span>

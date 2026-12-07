@@ -88,8 +88,8 @@ function Communaute() {
       </PageHeader>
       <div className="mx-auto grid max-w-[1400px] gap-6 px-5 sm:px-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <section className="glass relative isolate overflow-hidden rounded-3xl p-8 sm:p-10">
-          <div className="absolute -right-24 -top-24 -z-10 h-80 w-80 rounded-full bg-discord/30 blur-[100px]" />
-          <div className="absolute -bottom-24 left-10 -z-10 h-64 w-64 rounded-full bg-primary/25 blur-[100px]" />
+          <div className="absolute -right-24 -top-24 -z-10 h-80 w-80 rounded-full bg-discord/20 blur-[110px]" />
+          <div className="absolute -bottom-24 left-10 -z-10 hidden" />
           <div className="flex items-center gap-4">
             <span className="grid h-16 w-16 place-items-center rounded-2xl bg-discord text-discord-foreground">
               <DiscordIcon className="h-8 w-8" />
@@ -101,7 +101,7 @@ function Communaute() {
               </p>
             </div>
           </div>
-          <h2 className="mt-8 text-3xl font-extrabold tracking-tight sm:text-4xl">
+          <h2 className="mt-8 text-3xl font-bold tracking-tight sm:text-4xl">
             Le QG des fans d'animés.
           </h2>
           <p className="mt-3 max-w-lg text-muted-foreground">
@@ -126,7 +126,7 @@ function Communaute() {
           {STATS.map((s) => (
             <div key={s.label} className="glass rounded-3xl p-6">
               <s.icon className="h-5 w-5 text-primary" />
-              <p className="mt-6 text-3xl font-extrabold tracking-tight">{s.value}</p>
+              <p className="mt-6 text-3xl font-bold tracking-tight">{s.value}</p>
               <p className="text-sm text-muted-foreground">{s.label}</p>
             </div>
           ))}

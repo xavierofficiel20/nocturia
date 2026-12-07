@@ -117,7 +117,7 @@ function Cgu() {
                 </p>
                 <a
                   href="mailto:nocturia.contact.professionel@gmail.com?subject=Signalement%20DMCA%20Nocturia"
-                  className="inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:brightness-110"
+                  className="inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
                 >
                   nocturia.contact.professionel@gmail.com
                 </a>

@@ -54,7 +54,7 @@ export const Route = createFileRoute("/anime/$id")({
 function NotFoundAnime() {
   return (
     <div className="mx-auto max-w-xl px-5 pt-40 text-center">
-      <h1 className="text-3xl font-extrabold">Animé introuvable</h1>
+      <h1 className="text-3xl font-bold">Animé introuvable</h1>
       <p className="mt-2 text-muted-foreground">Cet animé n'existe pas ou n'est plus disponible.</p>
       <Link
         to="/catalogue"
@@ -253,7 +253,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
                 </span>
               ) : null}
             </div>
-            <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-balance sm:text-6xl">
+            <h1 className="mt-4 text-4xl font-bold tracking-tight text-balance sm:text-6xl">
               {title}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -266,7 +266,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
               <button
                 type="button"
                 onClick={handleWatchClick}
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110"
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
               >
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </button>

@@ -103,34 +103,31 @@ export function Hero({ media }: { media: Media | undefined }) {
             />
           </div>
         ) : null}
-        <div className="absolute inset-0 z-10 bg-linear-to-t from-background/75 via-background/25 to-transparent" />
+        <div className="absolute inset-0 z-10 bg-linear-to-t from-background/80 via-background/25 to-transparent" />
         <div className="absolute inset-0 z-10 bg-linear-to-r from-background/90 via-background/30 to-transparent" />
-        <div className="absolute -right-20 top-10 z-10 h-[30rem] w-[30rem] rounded-full bg-primary/25 blur-[140px]" />
         <div className="absolute inset-x-0 bottom-0 z-10 h-48 bg-linear-to-t from-[var(--background)] via-[var(--background)]/75 to-transparent sm:h-64" />
       </div>
 
       <div className="relative z-20 mx-auto w-full max-w-[1400px] px-5 pb-24 sm:px-10 sm:pb-28">
         {media ? (
           <div className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
-            <span className="glass inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em]">
-              En vedette
-            </span>
-            <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] tracking-tight text-balance sm:text-7xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary">
+              À la une
+            </p>
+            <h1 className="mt-3 text-4xl font-bold leading-[1.02] tracking-tight text-balance sm:text-6xl">
               {title}
             </h1>
-            <div className="mt-5 flex flex-wrap gap-2 text-xs font-medium">
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
               {scoreOf(media) ? (
-                <span className="glass inline-flex items-center gap-1 rounded-full px-2.5 py-1">
-                  <Star className="h-3 w-3 fill-primary text-primary" /> {scoreOf(media)}
+                <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                  <Star className="h-3.5 w-3.5 fill-primary text-primary" /> {scoreOf(media)}
                 </span>
               ) : null}
-              {media.seasonYear ? (
-                <span className="glass rounded-full px-2.5 py-1">{media.seasonYear}</span>
-              ) : null}
-              <span className="glass rounded-full px-2.5 py-1">{episodeCount(media)} épisodes</span>
+              {media.seasonYear ? <span>{media.seasonYear}</span> : null}
+              <span>{episodeCount(media)} épisodes</span>
               {media.genres.slice(0, 3).map((g) => (
-                <span key={g} className="glass rounded-full px-2.5 py-1">
-                  {genreLabel(g)}
+                <span key={g} className="hidden sm:inline">
+                  · {genreLabel(g)}
                 </span>
               ))}
             </div>
@@ -142,13 +139,13 @@ export function Hero({ media }: { media: Media | undefined }) {
                 to="/anime/$id"
                 params={{ id: String(media.id) }}
                 search={{ season: undefined, episode: undefined }}
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground glow-primary transition hover:brightness-110"
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
               >
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </Link>
               <Link
                 to="/ma-liste"
-                className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition hover:border-ring"
+                className="glass inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition hover:border-white/25 hover:text-foreground"
               >
                 <Plus className="h-4 w-4" /> Ma Liste
               </Link>

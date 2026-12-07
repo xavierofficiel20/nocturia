@@ -27,17 +27,19 @@ function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+        <p className="font-mono text-xs tracking-[0.3em] text-muted-foreground uppercase">
+          Erreur 404
         </p>
-        <div className="mt-6">
+        <h1 className="mt-3 text-3xl font-bold tracking-tight text-foreground">Page introuvable</h1>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Cette page n'existe pas ou a été déplacée.
+        </p>
+        <div className="mt-7">
           <Link
             to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Go home
+            Retour à l'accueil
           </Link>
         </div>
       </div>
@@ -55,27 +57,30 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+        <p className="font-mono text-xs tracking-[0.3em] text-muted-foreground uppercase">
+          Une erreur est survenue
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">
+          Impossible de charger cette page
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Un problème est survenu de notre côté. Vous pouvez réessayer ou revenir à l'accueil.
+        </p>
+        <div className="mt-7 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
               router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            Réessayer
           </button>
           <a
             href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+            className="inline-flex items-center justify-center rounded-full border border-input bg-transparent px-5 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-accent"
           >
-            Go home
+            Retour à l'accueil
           </a>
         </div>
       </div>
@@ -85,9 +90,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
-    // Replace these placeholders with the app's name and description when first building the app.
-    // Each content route, / included, must still set its own head(). Never add og:image or
-    // twitter:image here: every page without its own would inherit the root's preview image.
+    // Meta par défaut de l'application ; chaque route doit définir son propre head().
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -97,7 +100,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content:
           "Nocturia, la plateforme de streaming d'animés : tendances, saisons, catalogue et ta liste.",
       },
-      { name: "author", content: "Lovable" },
       { property: "og:title", content: "Nocturia — Streaming d'animés" },
       {
         property: "og:description",
@@ -105,7 +107,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
       {
@@ -208,7 +209,7 @@ function RootContent() {
       <main className="grid min-h-screen place-items-center bg-background px-5">
         <section className="max-w-lg rounded-3xl border border-red-500/20 bg-[#111216] p-8 text-center">
           <ShieldAlert className="mx-auto h-10 w-10 text-red-400" />
-          <h1 className="mt-4 text-3xl font-extrabold">Compte suspendu</h1>
+          <h1 className="mt-4 text-3xl font-bold">Compte suspendu</h1>
           <p className="mt-3 text-muted-foreground">
             {user.banReason ?? "Votre compte a été suspendu."}
           </p>
@@ -252,7 +253,7 @@ function RootContent() {
           <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">
             {reasonLabels[siteStatus.reasonType] ?? "Information"}
           </span>
-          <h1 className="mt-5 text-3xl font-extrabold">{siteStatus.reasonTitle}</h1>
+          <h1 className="mt-5 text-3xl font-bold">{siteStatus.reasonTitle}</h1>
           <p className="mt-3 text-muted-foreground">{siteStatus.reasonMessage}</p>
           <a
             href="https://discord.gg/B2umQkPBFS"

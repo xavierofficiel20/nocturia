@@ -57,9 +57,7 @@ function MaListe() {
       <div className="flex min-h-screen items-center justify-center bg-background px-6">
         <div className="max-w-md text-center">
           <div className="glass rounded-2xl p-8 text-center shadow-2xl">
-            <h2 className="text-2xl font-extrabold tracking-tight">
-              Crée un profil pour commencer
-            </h2>
+            <h2 className="text-2xl font-bold tracking-tight">Crée un profil pour commencer</h2>
             <p className="mt-3 text-muted-foreground">
               Ma Liste et Reprendre la lecture sont propres à chaque profil.
             </p>
@@ -99,7 +97,7 @@ function MaListe() {
                 className={cn(
                   "whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition",
                   tab === t
-                    ? "bg-primary text-primary-foreground glow-primary"
+                    ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >

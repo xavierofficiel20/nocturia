@@ -151,7 +151,7 @@ export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
                   </div>
                 ) : (
                   <div
-                    className={`h-32 w-32 rounded-2xl flex items-center justify-center border border-line ${draft.accentGradient} text-xs font-extrabold`}
+                    className={`h-32 w-32 rounded-2xl flex items-center justify-center border border-line ${draft.accentGradient} text-xs font-bold`}
                   >
                     {draft.name.trim().charAt(0).toUpperCase() || "?"}
                   </div>

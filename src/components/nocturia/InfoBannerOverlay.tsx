@@ -19,9 +19,7 @@ export function InfoBannerOverlay() {
   if (dismissed) return null;
 
   return (
-    <div
-      className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-2xl pointer-events-auto"
-    >
+    <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-2xl pointer-events-auto">
       <div className="border border-red-500/80 bg-neutral-950/95 backdrop-blur-md shadow-[0_0_25px_rgba(239,68,68,0.2)] rounded-xl p-4 sm:p-5">
         <button
           onClick={handleDismiss}
@@ -40,7 +38,11 @@ export function InfoBannerOverlay() {
               {!expanded ? (
                 <>
                   <p className="line-clamp-2 mb-3">
-                    <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia a été créé avec un objectif simple : vous offrir une plateforme de streaming d'animés moderne, propre et entièrement gratuite, sans abonnement ni frais cachés. Pour maintenir cette gratuité totale, l'ensemble du site repose exclusivement sur des services, hébergements et APIs gratuits.
+                    <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia a été créé avec
+                    un objectif simple : vous offrir une plateforme de streaming d'animés moderne,
+                    propre et entièrement gratuite, sans abonnement ni frais cachés. Pour maintenir
+                    cette gratuité totale, l'ensemble du site repose exclusivement sur des services,
+                    hébergements et APIs gratuits.
                   </p>
                   <button
                     onClick={() => setExpanded(true)}
@@ -53,16 +55,30 @@ export function InfoBannerOverlay() {
                 <>
                   <div className="max-h-[70vh] overflow-y-auto pr-2">
                     <p className="mb-3">
-                      <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia a été créé avec un objectif simple : vous offrir une plateforme de streaming d'animés moderne, propre et entièrement gratuite, sans abonnement ni frais cachés. Pour maintenir cette gratuité totale, l'ensemble du site repose exclusivement sur des services, hébergements et APIs gratuits.
+                      <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia a été créé
+                      avec un objectif simple : vous offrir une plateforme de streaming d'animés
+                      moderne, propre et entièrement gratuite, sans abonnement ni frais cachés. Pour
+                      maintenir cette gratuité totale, l'ensemble du site repose exclusivement sur
+                      des services, hébergements et APIs gratuits.
                     </p>
                     <p className="mb-3">
-                      <strong>Ce que cela implique au quotidien</strong> L'utilisation de solutions gratuites peut parfois entraîner de légers temps de chargement, des limites temporaires ou de petites perturbations techniques lors des pics d'affluence. Nous travaillons activement chaque jour pour optimiser la plateforme, corriger les bugs rapidement et améliorer votre expérience de visionnage.
+                      <strong>Ce que cela implique au quotidien</strong> L'utilisation de solutions
+                      gratuites peut parfois entraîner de légers temps de chargement, des limites
+                      temporaires ou de petites perturbations techniques lors des pics d'affluence.
+                      Nous travaillons activement chaque jour pour optimiser la plateforme, corriger
+                      les bugs rapidement et améliorer votre expérience de visionnage.
                     </p>
                     <p className="mb-3">
-                      <strong>Bientôt disponible sur Google</strong> Nous sommes actuellement en cours de référencement : très prochainement, Nocturia sera officiellement indexé sur Google afin que vous puissiez retrouver le site encore plus facilement depuis vos recherches.
+                      <strong>Bientôt disponible sur Google</strong> Nous sommes actuellement en
+                      cours de référencement : très prochainement, Nocturia sera officiellement
+                      indexé sur Google afin que vous puissiez retrouver le site encore plus
+                      facilement depuis vos recherches.
                     </p>
                     <p className="mb-0">
-                      <strong>Merci pour votre soutien !</strong> Nous sommes vraiment contents que vous utilisiez le site, car chaque visite, chaque partage et chaque retour nous aide énormément à faire évoluer et grandir Nocturia. Merci de faire partie de l'aventure !
+                      <strong>Merci pour votre soutien !</strong> Nous sommes vraiment contents que
+                      vous utilisiez le site, car chaque visite, chaque partage et chaque retour
+                      nous aide énormément à faire évoluer et grandir Nocturia. Merci de faire
+                      partie de l'aventure !
                     </p>
                   </div>
                   <button

@@ -141,7 +141,7 @@ function AdminPage() {
     return (
       <div className="grid min-h-[70vh] place-items-center px-5">
         <div className="text-center">
-          <h1 className="text-2xl font-extrabold">Accès refusé (403)</h1>
+          <h1 className="text-2xl font-bold">Accès refusé (403)</h1>
           <Link
             to="/"
             className="mt-5 inline-flex rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground"
@@ -262,7 +262,7 @@ function AdminPage() {
           >
             {roleLabel(user.role ?? "user")}
           </span>
-          <h1 className="mt-3 text-3xl font-extrabold">Panel Admin</h1>
+          <h1 className="mt-3 text-3xl font-bold">Panel Admin</h1>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[

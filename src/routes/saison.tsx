@@ -79,7 +79,7 @@ function Saison() {
                 className={cn(
                   "rounded-full px-4 py-2 text-sm font-semibold transition",
                   s === season
-                    ? "bg-primary text-primary-foreground glow-primary"
+                    ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >

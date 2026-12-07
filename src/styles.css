@@ -153,7 +153,7 @@ html[data-christmas] {
   --christmas-gold: #f59e0b;
   --christmas-gold-glow: rgba(245, 158, 11, 0.12);
   --christmas-green: #15803d;
-  --christmas-frost: rgba(224, 242, 254, 0.10);
+  --christmas-frost: rgba(224, 242, 254, 0.1);
   --christmas-frost-strong: rgba(224, 242, 254, 0.18);
   --christmas-border: rgba(220, 38, 38, 0.35);
   --christmas-shadow: 0 0 25px rgba(220, 38, 38, 0.12);

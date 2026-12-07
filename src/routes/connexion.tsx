@@ -14,7 +14,7 @@ export const Route = createFileRoute("/connexion")({
         content: "Connecte-toi à Nocturia avec Discord ou continue en tant qu'invité.",
       },
       { property: "og:title", content: "Connexion — Nocturia" },
-      { property: "og:description", content: "Ah, te revoilà !" },
+      { property: "og:description", content: "Connexion avec Discord ou accès invité." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -51,9 +51,9 @@ function Connexion() {
           <div className="absolute inset-0 bg-background/80" />
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent,var(--background)_75%)]" />
         </div>
-        <div className="glass w-full max-w-md rounded-3xl p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-500 sm:p-10">
+        <div className="glass w-full max-w-md rounded-3xl border-white/10 bg-[#141519]/80 p-8 text-center shadow-xl backdrop-blur-xl sm:p-10">
           <Logo size="lg" />
-          <h1 className="mt-8 text-3xl font-extrabold tracking-tight">Connecté avec Discord</h1>
+          <h1 className="mt-8 text-2xl font-bold tracking-tight">Connecté avec Discord</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             Bienvenue, {user.discordUsername ?? "Utilisateur"} !
           </p>
@@ -104,10 +104,10 @@ function Connexion() {
         <div className="absolute inset-0 bg-background/80" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent,var(--background)_75%)]" />
       </div>
-      <div className="glass w-full max-w-md rounded-3xl p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-500 sm:p-10">
+      <div className="glass w-full max-w-md rounded-3xl border-white/10 bg-[#141519]/80 p-8 text-center shadow-xl backdrop-blur-xl sm:p-10">
         <Logo size="lg" />
-        <h1 className="mt-8 text-3xl font-extrabold tracking-tight">Ah, te revoilà !</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <h1 className="mt-8 text-2xl font-bold tracking-tight">Connexion à Nocturia</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Connecte-toi pour retrouver ta liste, tes profils et ta reprise de lecture.
         </p>
         <button
