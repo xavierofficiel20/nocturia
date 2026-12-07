@@ -1152,6 +1152,44 @@ function AdminPage() {
                 </div>
               );
             })}
+            {health?.database ? (
+              <div className="nx-gradient-panel rounded-2xl p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={
+                        health.database.ok
+                          ? "nx-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-400 text-emerald-400"
+                          : "h-2.5 w-2.5 rounded-full bg-red-500"
+                      }
+                    />
+                    <div>
+                      <p className="text-sm font-bold">{health.database.name}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Stockage des comptes, listes et visionnages
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-white/5 px-3 py-1 text-[11px] font-bold text-muted-foreground">
+                    Base de données
+                  </span>
+                </div>
+                <div className="mt-4 flex items-end justify-between gap-3">
+                  <p className="nx-num text-3xl font-bold leading-none">
+                    {health.database.ok ? health.database.latency : "—"}
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">ms</span>
+                  </p>
+                  <p className="nx-num text-[11px] text-muted-foreground">
+                    {health.database.configured === false
+                      ? "clés non configurées"
+                      : `min ${health.database.stats.min || "—"} · moy ${health.database.stats.avg || "—"} · max ${health.database.stats.max || "—"}`}
+                  </p>
+                </div>
+                <div className={health.database.ok ? "mt-3 text-emerald-300" : "mt-3 text-red-400"}>
+                  <Sparkline values={health.database.history} />
+                </div>
+              </div>
+            ) : null}
             {!health && !healthLoading ? (
               <p className="col-span-2 rounded-2xl border border-white/10 p-6 text-center text-sm text-muted-foreground">
                 <WifiOff className="mx-auto mb-2 h-5 w-5" />
@@ -1164,7 +1202,7 @@ function AdminPage() {
             <p className="flex items-center gap-2">
               <Activity className="h-3.5 w-3.5 shrink-0 text-primary" />
               Chaque mesure est un appel réel depuis le serveur du site. Vert sous 1 200 ms, orange
-              au-delà, rouge si le service ne répond pas.
+              au-delà, rouge si le service ne répond pas. La base de données est mesurée séparément.
             </p>
             {health ? (
               <p className="mt-2 flex items-center gap-2">
