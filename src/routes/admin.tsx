@@ -72,6 +72,7 @@ interface HealthPayload {
   checkedAt: string;
   allUp: boolean;
   services: HealthService[];
+  database?: HealthService & { configured?: boolean };
   server: { uptimeSeconds: number; node: string; memoryMb: number; region: string };
 }
 
@@ -680,7 +681,7 @@ function AdminPage() {
             <div className="rounded-2xl border border-white/10 bg-[#111216]/80 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold">État des API</h2>
+                  <h2 className="text-lg font-bold">État des services</h2>
                   <p className="text-xs text-muted-foreground">
                     {health
                       ? `${servicesUp}/${servicesTotal} services répondent · moyenne ${globalAvg} ms`
@@ -720,6 +721,23 @@ function AdminPage() {
                     </div>
                   );
                 })}
+                {health?.database ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-white/10 px-3 py-2.5">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={
+                          health.database.ok
+                            ? "h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+                            : "h-2 w-2 shrink-0 rounded-full bg-red-500"
+                        }
+                      />
+                      <span className="truncate text-xs">Base de données</span>
+                    </span>
+                    <span className="nx-num shrink-0 text-xs font-bold">
+                      {health.database.ok ? `${health.database.latency} ms` : "KO"}
+                    </span>
+                  </div>
+                ) : null}
                 {!health ? (
                   <p className="col-span-2 py-3 text-xs text-muted-foreground">
                     Aucune mesure pour le moment.
