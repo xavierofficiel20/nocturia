@@ -6,8 +6,9 @@
 
 @theme inline {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Sora", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Space Grotesk", ui-monospace, monospace;
+  --font-display: "Bricolage Grotesque", "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -300,22 +301,150 @@ html.cinema-mode *::after {
 }
 
 /* Typographie & effets Nocturia */
-h1, h2, .nx-title {
+h1, h2, h3, .nx-title {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+  font-weight: 700;
 }
 
+.nx-serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.nx-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+.nx-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+/* Dégradé de texte animé : suit la couleur d'accent choisie dans Paramètres. */
 .nx-gradient-text {
-  background: linear-gradient(100deg, #a78bfa, #22d3ee, #f472b6, #a78bfa);
-  background-size: 300% 100%;
+  background: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--primary) 88%, white),
+    #22d3ee,
+    color-mix(in oklab, var(--primary) 55%, #f472b6),
+    #f472b6,
+    color-mix(in oklab, var(--primary) 88%, white)
+  );
+  background-size: 320% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: nx-shimmer 7s linear infinite;
+  animation: nx-shimmer 8s linear infinite;
 }
 
 @keyframes nx-shimmer {
-  to { background-position: 300% 0; }
+  to { background-position: 320% 0; }
+}
+
+/* Carte à bordure dégradée qui tourne lentement. */
+.nx-gradient-panel {
+  position: relative;
+  border-radius: 1rem;
+  background:
+    linear-gradient(145deg, color-mix(in oklab, var(--primary) 14%, transparent), transparent 58%),
+    var(--surface);
+}
+.nx-gradient-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    120deg,
+    color-mix(in oklab, var(--primary) 75%, transparent),
+    transparent 38%,
+    rgba(34, 211, 238, 0.55),
+    transparent 72%,
+    color-mix(in oklab, var(--primary) 75%, transparent)
+  );
+  background-size: 280% 280%;
+  animation: nx-gradient-pan 11s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@keyframes nx-gradient-pan {
+  to { background-position: 280% 0; }
+}
+
+/* Barre d'accent dégradée (haut de page, séparateurs). */
+.nx-gradient-bar {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--primary) 90%, transparent),
+    #22d3ee,
+    #f472b6,
+    color-mix(in oklab, var(--primary) 90%, transparent)
+  );
+  background-size: 220% 100%;
+  animation: nx-shimmer 9s linear infinite;
+}
+
+.nx-gradient-btn {
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in oklab, var(--primary) 92%, black),
+    color-mix(in oklab, var(--primary) 65%, #22d3ee),
+    color-mix(in oklab, var(--primary) 92%, black)
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  transition: background-position 0.6s ease, box-shadow 0.3s ease, transform 0.2s ease;
+}
+.nx-gradient-btn:hover {
+  background-position: 100% 50%;
+  box-shadow: 0 12px 34px -14px var(--primary-glow);
+  transform: translateY(-1px);
+}
+
+/* Halo animé du fond de page (désactivé pour le thème de Noël). */
+html:not([data-christmas]) body {
+  background-image:
+    radial-gradient(48rem 28rem at 12% -8%, color-mix(in oklab, var(--primary) 15%, transparent), transparent 70%),
+    radial-gradient(38rem 24rem at 88% 2%, rgba(34, 211, 238, 0.09), transparent 72%),
+    radial-gradient(44rem 30rem at 50% 105%, rgba(244, 114, 182, 0.07), transparent 72%);
+  background-attachment: fixed;
+  background-size: 190% 190%;
+  animation: nx-mesh-pan 34s ease-in-out infinite alternate;
+}
+
+@keyframes nx-mesh-pan {
+  from { background-position: 0% 0%, 100% 0%, 50% 100%; }
+  to { background-position: 40% 25%, 60% 20%, 30% 70%; }
+}
+
+.nx-float {
+  animation: nx-float 7s ease-in-out infinite;
+}
+
+@keyframes nx-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.nx-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--primary) 55%, transparent),
+    transparent
+  );
 }
 
 .nx-aurora {
@@ -360,5 +489,13 @@ h1, h2, .nx-title {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nx-gradient-text, .nx-aurora::before, .nx-pulse-dot { animation: none; }
+  .nx-gradient-text,
+  .nx-aurora::before,
+  .nx-pulse-dot,
+  .nx-gradient-panel::after,
+  .nx-gradient-bar,
+  .nx-float,
+  html:not([data-christmas]) body {
+    animation: none;
+  }
 }
