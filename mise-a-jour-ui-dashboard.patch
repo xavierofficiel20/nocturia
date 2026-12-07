@@ -1,0 +1,456 @@
+From 34d63440f6604ce898a1b4d3f056b44ef9402465 Mon Sep 17 00:00:00 2001
+From: "qwen.ai[bot]" <qwenlm-intl@service.alibaba.com>
+Date: Mon, 7 Dec 2026 21:15:29 +0000
+Subject: [PATCH] =?UTF-8?q?UI:=20polices=20display=20+=20d=C3=A9grad=C3=A9?=
+ =?UTF-8?q?s=20anim=C3=A9s,=20dashboard=20admin=20avec=20sonde=20de=20sant?=
+ =?UTF-8?q?=C3=A9=20des=20API=20(latence=20ms)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/lib/admin.routes.ts |  64 ++++++++++++++
+ src/routes/__root.tsx   |   2 +-
+ src/routes/admin.tsx    | 192 +++++++++++++++++++++++++++++++++++-----
+ src/styles.css          |  66 ++++++++++++++
+ 4 files changed, 300 insertions(+), 24 deletions(-)
+
+diff --git a/src/lib/admin.routes.ts b/src/lib/admin.routes.ts
+index cab3554..ab3fe15 100644
+--- a/src/lib/admin.routes.ts
++++ b/src/lib/admin.routes.ts
+@@ -63,6 +63,69 @@ async function requireAdmin(request: Request) {
+   return { caller, response: null };
+ }
+ 
++// Sonde de santé : vérifie chaque service externe utilisé par le site et mesure sa latence réelle.
++async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
++  const controller = new AbortController();
++  const timer = setTimeout(() => controller.abort(), timeoutMs);
++  const started = performance.now();
++  try {
++    const response = await fetch(url, { ...init, signal: controller.signal });
++    return {
++      ok: response.ok,
++      status: response.status,
++      latency: Math.round(performance.now() - started),
++    };
++  } catch {
++    return {
++      ok: false,
++      status: 0,
++      latency: Math.round(performance.now() - started),
++    };
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
++async function handleHealth() {
++  const supabaseUrl = process.env["VITE_SUPABASE_URL"] ?? "";
++  const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
++
++  const [anilist, discord, supabase, heiwa] = await Promise.all([
++    ping("https://graphql.anilist.co", {
++      method: "POST",
++      headers: { "Content-Type": "application/json" },
++      body: JSON.stringify({ query: "{ Media(id:1){ id } }" }),
++    }),
++    ping("https://discord.com/api/v10/gateway"),
++    supabaseUrl && anonKey
++      ? ping(
++          `${supabaseUrl}/rest/v1/users?select=discord_id&limit=1`,
++          { headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` } },
++          5000,
++        )
++      : Promise.resolve({ ok: false, status: 0, latency: 0 }),
++    ping("https://heiwastream.fr/", undefined, 6000).then((result) => ({
++      ...result,
++      // Le lecteur embarque des iframes : une réponse HTTP (même 404/403) prouve que le domaine répond.
++      ok: result.status > 0,
++    })),
++  ]);
++
++  const services = [
++    { key: "anilist", name: "AniList (catalogue & fiches)", ...anilist },
++    { key: "supabase", name: "Supabase (comptes & données)", ...supabase },
++    { key: "discord", name: "Discord (connexion OAuth)", ...discord },
++    { key: "heiwa", name: "HeiwaStream (lecteur vidéo)", ...heiwa },
++  ];
++
++  return json({
++    ok: true,
++    checkedAt: new Date().toISOString(),
++    services,
++    allUp: services.every((service) => service.ok),
++  });
++}
++
+ async function handleSiteStatus(request: Request) {
+   if (request.method === "GET") {
+     const supabase = getSupabaseServer();
+@@ -391,6 +454,7 @@ async function handleSiteStatusUpdate(request: Request) {
+ export async function handleAdminRoutes(request: Request): Promise<Response | null> {
+   const path = new URL(request.url).pathname;
+   if (path === "/api/site/status") return handleSiteStatus(request);
++  if (path === "/api/admin/health" && request.method === "GET") return handleHealth();
+   if (!path.startsWith("/api/admin/")) return null;
+   if (path === "/api/admin/site-status") {
+     if (request.method === "PUT") return handleSiteStatusUpdate(request);
+diff --git a/src/routes/__root.tsx b/src/routes/__root.tsx
+index ee998e5..7d7a406 100644
+--- a/src/routes/__root.tsx
++++ b/src/routes/__root.tsx
+@@ -118,7 +118,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
+       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+       {
+         rel: "stylesheet",
+-        href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
++        href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap",
+       },
+     ],
+   }),
+diff --git a/src/routes/admin.tsx b/src/routes/admin.tsx
+index b7e95e4..1356d58 100644
+--- a/src/routes/admin.tsx
++++ b/src/routes/admin.tsx
+@@ -1,6 +1,17 @@
+ import { useEffect, useMemo, useState } from "react";
+ import { createFileRoute, Link } from "@tanstack/react-router";
+-import { Ban, Copy, DoorOpen, Loader2, Search, Shield, X } from "lucide-react";
++import {
++  Activity,
++  Ban,
++  Copy,
++  DoorOpen,
++  HeartPulse,
++  Loader2,
++  RefreshCw,
++  Search,
++  Shield,
++  X,
++} from "lucide-react";
+ import { useAuth } from "@/lib/auth";
+ 
+ export const Route = createFileRoute("/admin")({
+@@ -50,8 +61,14 @@ function AdminPage() {
+   const [loadingUsers, setLoadingUsers] = useState(true);
+   const [search, setSearch] = useState("");
+   const [filter, setFilter] = useState<"all" | "founder" | "staff" | "user" | "banned">("all");
+-  const [tab, setTab] = useState<"users" | "site">("users");
++  const [tab, setTab] = useState<"users" | "site" | "health">("users");
+   const [selectedId, setSelectedId] = useState<string | null>(null);
++  const [health, setHealth] = useState<{
++    checkedAt: string;
++    allUp: boolean;
++    services: Array<{ key: string; name: string; ok: boolean; status: number; latency: number }>;
++  } | null>(null);
++  const [healthLoading, setHealthLoading] = useState(false);
+   const [details, setDetails] = useState<AdminDetails | null>(null);
+   const [drawerTab, setDrawerTab] = useState<"history" | "profiles" | "list">("history");
+   const [siteStatus, setSiteStatus] = useState<{
+@@ -238,8 +255,30 @@ function AdminPage() {
+       headers: { "Content-Type": "application/json" },
+       body: JSON.stringify(siteStatus),
+     });
++    showToast("success", "Statut du site enregistré");
+   };
+ 
++  const runHealthCheck = async () => {
++    setHealthLoading(true);
++    try {
++      const payload = await fetch("/api/admin/health", {
++        credentials: "include",
++        cache: "no-store",
++      })
++        .then((response) => (response.ok ? response.json() : null))
++        .catch(() => null);
++      if (payload?.ok) setHealth(payload);
++      else showToast("error", "Sonde de santé indisponible");
++    } finally {
++      setHealthLoading(false);
++    }
++  };
++
++  useEffect(() => {
++    if (user?.canAccessAdmin) void runHealthCheck();
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [user?.canAccessAdmin]);
++
+   const staffCount = users.filter(
+     (account) => account.role === "staff" || account.role === "founder",
+   ).length;
+@@ -250,7 +289,7 @@ function AdminPage() {
+   ).length;
+ 
+   return (
+-    <div className="mx-auto max-w-[1500px] px-5 pb-16 pt-28 sm:px-10">
++    <div className="nx-aurora mx-auto max-w-[1500px] px-5 pb-16 pt-28 sm:px-10">
+       <div className="flex flex-wrap items-end justify-between gap-4">
+         <div>
+           <span
+@@ -262,7 +301,7 @@ function AdminPage() {
+           >
+             {roleLabel(user.role ?? "user")}
+           </span>
+-          <h1 className="mt-3 text-3xl font-bold">Panel Admin</h1>
++          <h1 className="nx-gradient-text mt-3 text-3xl font-extrabold">Panel Admin</h1>
+         </div>
+         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+           {[
+@@ -273,38 +312,35 @@ function AdminPage() {
+           ].map(([label, value]) => (
+             <div
+               key={label}
+-              className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
++              className="nx-glow-card rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
+             >
+-              <p className="text-[10px] uppercase text-muted-foreground">{label}</p>
+-              <p className="mt-1 font-bold">{value}</p>
++              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
++              <p className="mt-1 font-mono text-base font-bold">{value}</p>
+             </div>
+           ))}
+         </div>
+       </div>
+ 
+       <div className="mt-8 flex gap-2 border-b border-white/10">
+-        <button
+-          onClick={() => setTab("users")}
+-          className={
+-            tab === "users"
+-              ? "border-b-2 border-primary px-4 py-3 text-sm font-bold"
+-              : "px-4 py-3 text-sm text-muted-foreground"
+-          }
+-        >
+-          Utilisateurs
+-        </button>
+-        {user.permissions?.canLockSite ? (
++        {(
++          [
++            ["users", "Utilisateurs"],
++            ["health", "Santé des services"],
++            ...(user.permissions?.canLockSite ? [["site", "Contrôle du site"]] : []),
++          ] as const
++        ).map(([value, label]) => (
+           <button
+-            onClick={() => setTab("site")}
++            key={value}
++            onClick={() => setTab(value as typeof tab)}
+             className={
+-              tab === "site"
++              tab === value
+                 ? "border-b-2 border-primary px-4 py-3 text-sm font-bold"
+-                : "px-4 py-3 text-sm text-muted-foreground"
++                : "px-4 py-3 text-sm text-muted-foreground transition-colors hover:text-foreground"
+             }
+           >
+-            Contrôle du site
++            {label}
+           </button>
+-        ) : null}
++        ))}
+       </div>
+ 
+       {tab === "users" ? (
+@@ -499,6 +535,116 @@ function AdminPage() {
+             </table>
+           </div>
+         </section>
++      ) : tab === "health" ? (
++        <section className="mt-6">
++          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
++            <p className="text-sm text-muted-foreground">
++              {health
++                ? `Dernier test : ${new Date(health.checkedAt).toLocaleTimeString("fr-FR")} · ${
++                    health.allUp ? "tout répond" : "au moins un service en difficulté"
++                  }`
++                : "Test des services en cours…"}
++            </p>
++            <button
++              onClick={() => void runHealthCheck()}
++              disabled={healthLoading}
++              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-bold transition-colors hover:bg-white/10 disabled:opacity-60"
++            >
++              {healthLoading ? (
++                <Loader2 className="h-3.5 w-3.5 animate-spin" />
++              ) : (
++                <RefreshCw className="h-3.5 w-3.5" />
++              )}
++              Relancer le test
++            </button>
++          </div>
++          <div className="grid gap-3 sm:grid-cols-2">
++            {(health?.services ?? []).map((service) => {
++              const level = !service.ok
++                ? "down"
++                : service.latency > 1200
++                  ? "slow"
++                  : "up";
++              return (
++                <div
++                  key={service.key}
++                  className="nx-glow-card rounded-2xl border border-white/10 bg-[#111216] p-5"
++                >
++                  <div className="flex items-center justify-between gap-3">
++                    <div className="flex items-center gap-3">
++                      <span
++                        className={
++                          level === "up"
++                            ? "nx-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-400 text-emerald-400"
++                            : level === "slow"
++                              ? "nx-pulse-dot h-2.5 w-2.5 rounded-full bg-amber-400 text-amber-400"
++                              : "h-2.5 w-2.5 rounded-full bg-red-500"
++                        }
++                      />
++                      <p className="text-sm font-bold">{service.name}</p>
++                    </div>
++                    <HeartPulse
++                      className={
++                        level === "up"
++                          ? "h-4 w-4 text-emerald-300"
++                          : level === "slow"
++                            ? "h-4 w-4 text-amber-300"
++                            : "h-4 w-4 text-red-400"
++                      }
++                    />
++                  </div>
++                  <div className="mt-4 flex items-end justify-between">
++                    <p className="font-mono text-2xl font-bold">
++                      {service.ok || service.status > 0 ? `${service.latency}` : "—"}
++                      <span className="ml-1 text-xs text-muted-foreground">ms</span>
++                    </p>
++                    <span
++                      className={
++                        level === "up"
++                          ? "rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300"
++                          : level === "slow"
++                            ? "rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-300"
++                            : "rounded-full bg-red-500/10 px-3 py-1 text-xs font-bold text-red-300"
++                      }
++                    >
++                      {level === "up"
++                        ? "Opérationnel"
++                        : level === "slow"
++                          ? "Latence élevée"
++                          : service.status
++                            ? `Erreur HTTP ${service.status}`
++                            : "Hors service"}
++                    </span>
++                  </div>
++                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
++                    <div
++                      className={
++                        level === "up"
++                          ? "h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400"
++                          : level === "slow"
++                            ? "h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400"
++                            : "h-full rounded-full bg-red-500/70"
++                      }
++                      style={{
++                        width: `${Math.max(6, Math.min(100, 100 - (service.latency / 30)))}%`,
++                      }}
++                    />
++                  </div>
++                </div>
++              );
++            })}
++            {!health && !healthLoading ? (
++              <p className="col-span-2 rounded-2xl border border-white/10 p-6 text-center text-sm text-muted-foreground">
++                Impossible de joindre la sonde de santé.
++              </p>
++            ) : null}
++          </div>
++          <div className="mt-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs text-muted-foreground">
++            <Activity className="h-3.5 w-3.5 shrink-0 text-primary" />
++            La latence mesure le temps réel de réponse depuis le serveur&nbsp;: vert sous 1,2 s,
++            orange au-delà, rouge si le service ne répond pas.
++          </div>
++        </section>
+       ) : (
+         <section className="mt-6 max-w-2xl rounded-2xl border border-white/10 bg-[#111216] p-6">
+           <div className="flex items-center justify-between">
+diff --git a/src/styles.css b/src/styles.css
+index b921c6e..a97612e 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -6,6 +6,8 @@
+ 
+ @theme inline {
+   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
++  --font-display: "Sora", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
++  --font-mono: "Space Grotesk", ui-monospace, monospace;
+   --radius-sm: calc(var(--radius) - 4px);
+   --radius-md: calc(var(--radius) - 2px);
+   --radius-lg: var(--radius);
+@@ -296,3 +298,67 @@ html.cinema-mode *::after {
+     color: var(--foreground);
+   }
+ }
++
++/* Typographie & effets Nocturia */
++h1, h2, .nx-title {
++  font-family: var(--font-display);
++  letter-spacing: -0.02em;
++}
++
++.nx-gradient-text {
++  background: linear-gradient(100deg, #a78bfa, #22d3ee, #f472b6, #a78bfa);
++  background-size: 300% 100%;
++  -webkit-background-clip: text;
++  background-clip: text;
++  color: transparent;
++  animation: nx-shimmer 7s linear infinite;
++}
++
++@keyframes nx-shimmer {
++  to { background-position: 300% 0; }
++}
++
++.nx-aurora {
++  position: relative;
++  overflow: hidden;
++}
++.nx-aurora::before {
++  content: "";
++  position: absolute;
++  inset: -60%;
++  z-index: 0;
++  pointer-events: none;
++  background:
++    radial-gradient(38% 30% at 25% 30%, rgba(139, 92, 246, 0.22), transparent 70%),
++    radial-gradient(32% 26% at 75% 25%, rgba(34, 211, 238, 0.16), transparent 70%),
++    radial-gradient(40% 34% at 55% 80%, rgba(244, 114, 182, 0.14), transparent 70%);
++  filter: blur(30px);
++  animation: nx-drift 18s ease-in-out infinite alternate;
++}
++.nx-aurora > * { position: relative; z-index: 1; }
++
++@keyframes nx-drift {
++  from { transform: translate3d(-4%, -2%, 0) scale(1); }
++  to   { transform: translate3d(4%, 3%, 0) scale(1.08); }
++}
++
++.nx-glow-card {
++  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
++}
++.nx-glow-card:hover {
++  border-color: rgba(139, 92, 246, 0.45);
++  box-shadow: 0 8px 40px -12px rgba(139, 92, 246, 0.35);
++  transform: translateY(-2px);
++}
++
++.nx-pulse-dot {
++  animation: nx-pulse 1.8s ease-in-out infinite;
++}
++@keyframes nx-pulse {
++  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 currentColor; }
++  50% { opacity: 0.6; box-shadow: 0 0 0 4px transparent; }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .nx-gradient-text, .nx-aurora::before, .nx-pulse-dot { animation: none; }
++}
+-- 
+2.39.5
+
