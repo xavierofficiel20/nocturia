@@ -98,7 +98,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "Nocturia, la plateforme de streaming d'animés : tendances, saisons, catalogue et ta liste.",
+          "Nocturia : tendances animées, saisons en cours, catalogue et liste personnelle.",
       },
       { property: "og:title", content: "Nocturia — Streaming d'animés" },
       {
