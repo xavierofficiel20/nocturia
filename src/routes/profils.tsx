@@ -109,7 +109,7 @@ function Profils() {
     }
     return (
       <div
-        className={`h-full w-full flex items-center justify-center text-xs font-extrabold text-foreground ${profile.accentGradient || GRADIENTS[0]}`}
+        className={`h-full w-full flex items-center justify-center text-xs font-bold text-foreground ${profile.accentGradient || GRADIENTS[0]}`}
       >
         {profile.name.trim().charAt(0).toUpperCase()}
       </div>
@@ -119,7 +119,7 @@ function Profils() {
   return (
     <div className="relative isolate flex min-h-screen flex-col items-center overflow-hidden px-5 py-16 text-center">
       <div className="absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-1/3 h-96 w-[48rem] -translate-x-1/2 rounded-full bg-primary/15 blur-[140px]" />
+        <div className="absolute left-1/2 top-1/3 h-96 w-[48rem] -translate-x-1/2 rounded-full bg-primary/10 blur-[140px]" />
       </div>
 
       {profiles.length === 0 ? (
@@ -128,7 +128,7 @@ function Profils() {
             <span className="mb-6 inline-block" />
           </Link>
           <div className="glass rounded-2xl p-8 md:p-12 text-center shadow-2xl max-w-md w-full">
-            <h1 className="text-3xl font-extrabold tracking-tight">Aucun profil pour le moment</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Aucun profil pour le moment</h1>
             <p className="mt-3 text-muted-foreground">
               Crée ton premier profil pour démarrer. Chaque profil garde sa propre liste, ses
               favoris et sa progression.
@@ -145,9 +145,7 @@ function Profils() {
           <Link to="/">
             <span className="mb-10 inline-block" />
           </Link>
-          <h1 className="mt-10 text-5xl font-extrabold tracking-tight sm:text-7xl">
-            Qui regarde ?
-          </h1>
+          <h1 className="mt-10 text-5xl font-bold tracking-tight sm:text-7xl">Qui regarde ?</h1>
           <p className="mt-4 max-w-md text-muted-foreground sm:text-lg">
             Chaque profil garde sa propre liste, ses favoris et sa progression.
           </p>
@@ -166,7 +164,7 @@ function Profils() {
                       navigate({ to: "/" });
                     }}
                     aria-label={`Continuer en tant que ${p.name}`}
-                    className="relative grid aspect-square w-full place-items-center rounded-3xl text-6xl font-extrabold text-foreground shadow-2xl transition duration-300 hover:-translate-y-1 hover:ring-4 hover:ring-ring"
+                    className="relative grid aspect-square w-full place-items-center rounded-3xl text-6xl font-bold text-foreground shadow-2xl transition duration-300 hover:-translate-y-1 hover:ring-4 hover:ring-ring"
                   >
                     <div className="absolute inset-0 rounded-3xl overflow-hidden">
                       {avatarFor(p)}

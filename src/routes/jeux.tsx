@@ -62,7 +62,7 @@ function Jeux() {
           return (
             <article
               key={g.title}
-              className="group glass relative isolate flex min-h-[26rem] flex-col justify-end overflow-hidden rounded-3xl p-7 transition hover:border-ring hover:glow-primary"
+              className="group glass relative isolate flex min-h-[26rem] flex-col justify-end overflow-hidden rounded-3xl p-7 transition hover:border-ring"
             >
               {m?.bannerImage || m?.coverImage.extraLarge ? (
                 <img
@@ -73,10 +73,10 @@ function Jeux() {
                 />
               ) : null}
               <div className="absolute inset-0 -z-10 bg-linear-to-t from-background via-background/70 to-transparent" />
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary text-primary-foreground glow-primary">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary text-primary-foreground">
                 <g.icon className="h-6 w-6" />
               </span>
-              <h2 className="mt-5 text-2xl font-extrabold tracking-tight">{g.title}</h2>
+              <h2 className="mt-5 text-2xl font-bold tracking-tight">{g.title}</h2>
               <p className="mt-2 text-sm text-muted-foreground">{g.text}</p>
               <div className="mt-4 flex gap-4 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
@@ -88,7 +88,7 @@ function Jeux() {
                   {g.time}
                 </span>
               </div>
-              <button className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground transition hover:brightness-110">
+              <button className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground transition hover:bg-primary/90">
                 <Play className="h-4 w-4 fill-current" /> Jouer
               </button>
             </article>

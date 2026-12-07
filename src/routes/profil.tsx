@@ -142,7 +142,7 @@ function ProfilPage() {
           />
         ) : null}
         <div className="absolute inset-0 bg-background/80" />
-        <div className="absolute left-1/2 top-1/6 h-[30rem] w-[48rem] -translate-x-1/2 rounded-full bg-primary/20 blur-[140px]" />
+        <div className="absolute left-1/2 top-1/6 h-[30rem] w-[48rem] -translate-x-1/2 rounded-full bg-primary/10 blur-[140px]" />
         <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-background via-transparent" />
       </div>
 
@@ -183,7 +183,7 @@ function ProfilPage() {
                 className={`h-28 w-28 rounded-2xl flex items-center justify-center bg-background ring-4 ring-background shadow-xl`}
               >
                 <div
-                  className={`h-full w-full rounded-2xl flex items-center justify-center text-xs font-extrabold text-foreground ${activeProfile.accentGradient}`}
+                  className={`h-full w-full rounded-2xl flex items-center justify-center text-xs font-bold text-foreground ${activeProfile.accentGradient}`}
                 >
                   {initials}
                 </div>
@@ -192,9 +192,7 @@ function ProfilPage() {
           </div>
 
           <div className="flex flex-col items-end sm:items-start gap-2">
-            <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-              {activeProfile.name}
-            </h1>
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{activeProfile.name}</h1>
             <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
               <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-primary text-[11px] font-bold">
                 Profil Principal
@@ -249,7 +247,7 @@ function ProfilPage() {
                   <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                     {stat.label}
                   </p>
-                  <p className="text-2xl font-extrabold tabular-nums">{stat.value}</p>
+                  <p className="text-2xl font-bold tabular-nums">{stat.value}</p>
                 </div>
               </div>
             </div>
@@ -280,7 +278,7 @@ function ProfilPage() {
             <>
               <section className="mt-10">
                 <div className="mb-4 flex items-center justify-between gap-4">
-                  <h2 className="text-xl font-extrabold tracking-tight">Reprendre la lecture</h2>
+                  <h2 className="text-xl font-bold tracking-tight">Reprendre la lecture</h2>
                   <Link to="/ma-liste" className="text-sm font-medium text-primary hover:underline">
                     Tout voir →
                   </Link>
@@ -327,7 +325,7 @@ function ProfilPage() {
 
               <section className="mt-10">
                 <div className="mb-4 flex items-center justify-between gap-4">
-                  <h2 className="text-xl font-extrabold tracking-tight">Aperçu de Ma Liste</h2>
+                  <h2 className="text-xl font-bold tracking-tight">Aperçu de Ma Liste</h2>
                   <Link to="/ma-liste" className="text-sm font-medium text-primary hover:underline">
                     Tout voir →
                   </Link>
@@ -376,7 +374,7 @@ function ProfilPage() {
           {activeTab === "ma-liste" && (
             <section className="mt-10">
               <div className="mb-6 flex items-center justify-between gap-4">
-                <h2 className="text-xl font-extrabold tracking-tight">Ma Liste</h2>
+                <h2 className="text-xl font-bold tracking-tight">Ma Liste</h2>
                 <Link to="/ma-liste" className="text-sm font-medium text-primary hover:underline">
                   Gérer la liste complète →
                 </Link>
@@ -424,7 +422,7 @@ function ProfilPage() {
           {activeTab === "personnalisation" && (
             <section className="mt-10 space-y-8">
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6">
-                <h2 className="text-xl font-extrabold tracking-tight mb-6">Identité du profil</h2>
+                <h2 className="text-xl font-bold tracking-tight mb-6">Identité du profil</h2>
                 <div className="grid gap-4 sm:grid-cols-2 items-end">
                   <div className="space-y-2">
                     <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -475,7 +473,7 @@ function ProfilPage() {
                       </div>
                     ) : (
                       <div
-                        className={`h-32 w-32 rounded-2xl flex items-center justify-center border border-white/10 ${activeProfile.accentGradient} text-xs font-extrabold`}
+                        className={`h-32 w-32 rounded-2xl flex items-center justify-center border border-white/10 ${activeProfile.accentGradient} text-xs font-bold`}
                       >
                         {initials}
                       </div>

@@ -30,7 +30,7 @@ function Podium({ media, rank }: { media: Media; rank: number }) {
       params={{ id: String(media.id) }}
       search={{ season: undefined, episode: undefined }}
       className={cn(
-        "group relative isolate flex min-h-80 flex-col justify-end overflow-hidden rounded-2xl ring-1 ring-line transition hover:ring-ring hover:glow-primary",
+        "group relative isolate flex min-h-80 flex-col justify-end overflow-hidden rounded-2xl ring-1 ring-line transition hover:ring-ring",
         rank === 1 && "md:row-span-2 md:min-h-[34rem]",
       )}
     >
@@ -47,12 +47,12 @@ function Podium({ media, rank }: { media: Media; rank: number }) {
           className="hidden h-32 w-22 shrink-0 rounded-lg object-cover ring-1 ring-line sm:block"
         />
         <div className="min-w-0">
-          <span className="inline-block rounded-full bg-primary px-3 py-1 text-sm font-extrabold text-primary-foreground glow-primary">
+          <span className="inline-block rounded-full bg-primary px-3 py-1 text-sm font-bold text-primary-foreground">
             #{rank}
           </span>
           <h2
             className={cn(
-              "mt-3 font-extrabold tracking-tight",
+              "mt-3 font-bold tracking-tight",
               rank === 1 ? "text-3xl sm:text-4xl" : "text-xl",
             )}
           >

@@ -34,7 +34,7 @@ export function Pagination({
           className={cn(
             btn,
             p === page
-              ? "bg-primary text-primary-foreground glow-primary"
+              ? "bg-primary text-primary-foreground"
               : "glass text-muted-foreground hover:text-foreground",
           )}
         >

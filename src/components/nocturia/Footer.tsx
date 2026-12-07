@@ -5,7 +5,7 @@ import { Logo } from "./Logo";
 export function Footer() {
   return (
     <footer className="relative z-20 mx-auto mt-24 max-w-[1400px] px-5 pb-8 sm:px-10">
-      <div className="glass flex flex-col gap-6 rounded-3xl px-5 py-6 text-xs text-muted-foreground sm:px-7 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-6 border-t border-line pt-8 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between lg:gap-6">
         <div className="flex items-center gap-4">
           <Logo />
           <span className="hidden h-5 w-px bg-line sm:block" />

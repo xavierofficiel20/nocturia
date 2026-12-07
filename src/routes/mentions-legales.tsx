@@ -114,7 +114,7 @@ function MentionsLegales() {
               </p>
               <a
                 href="mailto:nocturia.contact.professionel@gmail.com"
-                className="mt-4 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:brightness-110"
+                className="mt-4 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
               >
                 nocturia.contact.professionel@gmail.com
               </a>

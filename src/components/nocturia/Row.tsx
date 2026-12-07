@@ -19,27 +19,27 @@ export function Row({ title, to, loading, children }: Props) {
   return (
     <section className="mx-auto max-w-[1400px] px-5 sm:px-10">
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>
+        <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{title}</h2>
         <div className="flex shrink-0 items-center gap-2">
           {to ? (
             <Link
               to={to}
-              className="mr-1 text-xs text-muted-foreground transition hover:text-foreground"
+              className="mr-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
             >
-              Tout voir
+              Tout voir →
             </Link>
           ) : null}
           <button
             onClick={() => scroll(-1)}
             aria-label="Précédent"
-            className="glass grid h-8 w-8 place-items-center rounded-full transition hover:border-ring"
+            className="glass grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition hover:text-foreground"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
           <button
             onClick={() => scroll(1)}
             aria-label="Suivant"
-            className="glass grid h-8 w-8 place-items-center rounded-full transition hover:border-ring"
+            className="glass grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition hover:text-foreground"
           >
             <ChevronRight className="h-4 w-4" />
           </button>

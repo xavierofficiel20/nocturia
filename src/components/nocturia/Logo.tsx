@@ -13,7 +13,7 @@ export function Logo({ className, size = "md" }: { className?: string; size?: "m
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 font-extrabold tracking-tight",
+        "inline-flex items-center gap-2 font-bold tracking-tight",
         size === "lg" ? "text-3xl" : "text-[15px]",
         className,
       )}
