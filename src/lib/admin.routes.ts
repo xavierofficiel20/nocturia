@@ -118,23 +118,15 @@ async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
 async function handleHealth(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
-  const supabaseUrl = process.env["VITE_SUPABASE_URL"] ?? "";
-  const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
 
-  const [anilist, discord, supabase, heiwa] = await Promise.all([
+  // Seuls les vrais services HTTP sont sondés ici. La base de données est mesurée à part.
+  const [anilist, discord, heiwa] = await Promise.all([
     ping("https://graphql.anilist.co", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: "{ Media(id:1){ id } }" }),
     }),
     ping("https://discord.com/api/v10/gateway"),
-    supabaseUrl && anonKey
-      ? ping(
-          `${supabaseUrl}/rest/v1/users?select=discord_id&limit=1`,
-          { headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` } },
-          5000,
-        )
-      : Promise.resolve({ ok: false, status: 0, latency: 0 }),
     ping("https://heiwastream.fr/", undefined, 6000).then((result) => ({
       ...result,
       // Le lecteur embarque des iframes : une réponse HTTP (même 404/403) prouve que le domaine répond.
@@ -143,10 +135,9 @@ async function handleHealth(request: Request) {
   ]);
 
   const services = [
-    { key: "anilist", name: "AniList (catalogue & fiches)", ...anilist },
-    { key: "supabase", name: "Supabase (comptes & données)", ...supabase },
-    { key: "discord", name: "Discord (connexion OAuth)", ...discord },
-    { key: "heiwa", name: "HeiwaStream (lecteur vidéo)", ...heiwa },
+    { key: "anilist", name: "AniList — catalogue et fiches", ...anilist },
+    { key: "discord", name: "Discord — connexion OAuth", ...discord },
+    { key: "heiwa", name: "HeiwaStream — lecteur vidéo", ...heiwa },
   ];
 
   recordSamples(services);
@@ -159,6 +150,13 @@ async function handleHealth(request: Request) {
       stats: summarizeService(service.key),
       history: (HEALTH_HISTORY[service.key] ?? []).map((sample) => sample.latency),
     })),
+    // Supabase est une base de données PostgreSQL, pas une API publique : on mesure sa réponse à part.
+    database: {
+      name: "Supabase — PostgreSQL",
+      ...(await measureDatabase()),
+      stats: summarizeService("database"),
+      history: (HEALTH_HISTORY["database"] ?? []).map((sample) => sample.latency),
+    },
     allUp: services.every((service) => service.ok),
     server: {
       uptimeSeconds: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
