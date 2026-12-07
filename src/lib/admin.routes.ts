@@ -115,6 +115,22 @@ async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
   }
 }
 
+// Mesure la base PostgreSQL (Supabase) : ce n'est pas une API du site, mais on surveille sa réponse.
+async function measureDatabase() {
+  const url = process.env["VITE_SUPABASE_URL"] ?? "";
+  const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
+  if (!url || !anonKey) {
+    return { ok: false, status: 0, latency: 0, configured: false };
+  }
+  const result = await ping(
+    `${url}/rest/v1/profiles?select=id&limit=1`,
+    { headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` } },
+    5000,
+  );
+  recordSamples([{ key: "database", latency: result.latency, ok: result.ok }]);
+  return { ...result, configured: true };
+}
+
 async function handleHealth(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
