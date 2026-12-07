@@ -63,6 +63,69 @@ async function requireAdmin(request: Request) {
   return { caller, response: null };
 }
 
+// Sonde de santé : vérifie chaque service externe utilisé par le site et mesure sa latence réelle.
+async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = performance.now();
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    return {
+      ok: response.ok,
+      status: response.status,
+      latency: Math.round(performance.now() - started),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      latency: Math.round(performance.now() - started),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleHealth() {
+  const supabaseUrl = process.env["VITE_SUPABASE_URL"] ?? "";
+  const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
+
+  const [anilist, discord, supabase, heiwa] = await Promise.all([
+    ping("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "{ Media(id:1){ id } }" }),
+    }),
+    ping("https://discord.com/api/v10/gateway"),
+    supabaseUrl && anonKey
+      ? ping(
+          `${supabaseUrl}/rest/v1/users?select=discord_id&limit=1`,
+          { headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` } },
+          5000,
+        )
+      : Promise.resolve({ ok: false, status: 0, latency: 0 }),
+    ping("https://heiwastream.fr/", undefined, 6000).then((result) => ({
+      ...result,
+      // Le lecteur embarque des iframes : une réponse HTTP (même 404/403) prouve que le domaine répond.
+      ok: result.status > 0,
+    })),
+  ]);
+
+  const services = [
+    { key: "anilist", name: "AniList (catalogue & fiches)", ...anilist },
+    { key: "supabase", name: "Supabase (comptes & données)", ...supabase },
+    { key: "discord", name: "Discord (connexion OAuth)", ...discord },
+    { key: "heiwa", name: "HeiwaStream (lecteur vidéo)", ...heiwa },
+  ];
+
+  return json({
+    ok: true,
+    checkedAt: new Date().toISOString(),
+    services,
+    allUp: services.every((service) => service.ok),
+  });
+}
+
 async function handleSiteStatus(request: Request) {
   if (request.method === "GET") {
     const supabase = getSupabaseServer();
@@ -391,6 +454,7 @@ async function handleSiteStatusUpdate(request: Request) {
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path === "/api/site/status") return handleSiteStatus(request);
+  if (path === "/api/admin/health" && request.method === "GET") return handleHealth();
   if (!path.startsWith("/api/admin/")) return null;
   if (path === "/api/admin/site-status") {
     if (request.method === "PUT") return handleSiteStatusUpdate(request);

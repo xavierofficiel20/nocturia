@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Ban, Copy, DoorOpen, Loader2, Search, Shield, X } from "lucide-react";
+import {
+  Activity,
+  Ban,
+  Copy,
+  DoorOpen,
+  HeartPulse,
+  Loader2,
+  RefreshCw,
+  Search,
+  Shield,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/admin")({
@@ -50,8 +61,14 @@ function AdminPage() {
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "founder" | "staff" | "user" | "banned">("all");
-  const [tab, setTab] = useState<"users" | "site">("users");
+  const [tab, setTab] = useState<"users" | "site" | "health">("users");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [health, setHealth] = useState<{
+    checkedAt: string;
+    allUp: boolean;
+    services: Array<{ key: string; name: string; ok: boolean; status: number; latency: number }>;
+  } | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
   const [details, setDetails] = useState<AdminDetails | null>(null);
   const [drawerTab, setDrawerTab] = useState<"history" | "profiles" | "list">("history");
   const [siteStatus, setSiteStatus] = useState<{
@@ -238,7 +255,29 @@ function AdminPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(siteStatus),
     });
+    showToast("success", "Statut du site enregistré");
   };
+
+  const runHealthCheck = async () => {
+    setHealthLoading(true);
+    try {
+      const payload = await fetch("/api/admin/health", {
+        credentials: "include",
+        cache: "no-store",
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+      if (payload?.ok) setHealth(payload);
+      else showToast("error", "Sonde de santé indisponible");
+    } finally {
+      setHealthLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user?.canAccessAdmin) void runHealthCheck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.canAccessAdmin]);
 
   const staffCount = users.filter(
     (account) => account.role === "staff" || account.role === "founder",
@@ -250,7 +289,7 @@ function AdminPage() {
   ).length;
 
   return (
-    <div className="mx-auto max-w-[1500px] px-5 pb-16 pt-28 sm:px-10">
+    <div className="nx-aurora mx-auto max-w-[1500px] px-5 pb-16 pt-28 sm:px-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <span
@@ -262,7 +301,7 @@ function AdminPage() {
           >
             {roleLabel(user.role ?? "user")}
           </span>
-          <h1 className="mt-3 text-3xl font-bold">Panel Admin</h1>
+          <h1 className="nx-gradient-text mt-3 text-3xl font-extrabold">Panel Admin</h1>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
@@ -273,38 +312,35 @@ function AdminPage() {
           ].map(([label, value]) => (
             <div
               key={label}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
+              className="nx-glow-card rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
             >
-              <p className="text-[10px] uppercase text-muted-foreground">{label}</p>
-              <p className="mt-1 font-bold">{value}</p>
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+              <p className="mt-1 font-mono text-base font-bold">{value}</p>
             </div>
           ))}
         </div>
       </div>
 
       <div className="mt-8 flex gap-2 border-b border-white/10">
-        <button
-          onClick={() => setTab("users")}
-          className={
-            tab === "users"
-              ? "border-b-2 border-primary px-4 py-3 text-sm font-bold"
-              : "px-4 py-3 text-sm text-muted-foreground"
-          }
-        >
-          Utilisateurs
-        </button>
-        {user.permissions?.canLockSite ? (
+        {(
+          [
+            ["users", "Utilisateurs"],
+            ["health", "Santé des services"],
+            ...(user.permissions?.canLockSite ? [["site", "Contrôle du site"]] : []),
+          ] as const
+        ).map(([value, label]) => (
           <button
-            onClick={() => setTab("site")}
+            key={value}
+            onClick={() => setTab(value as typeof tab)}
             className={
-              tab === "site"
+              tab === value
                 ? "border-b-2 border-primary px-4 py-3 text-sm font-bold"
-                : "px-4 py-3 text-sm text-muted-foreground"
+                : "px-4 py-3 text-sm text-muted-foreground transition-colors hover:text-foreground"
             }
           >
-            Contrôle du site
+            {label}
           </button>
-        ) : null}
+        ))}
       </div>
 
       {tab === "users" ? (
@@ -497,6 +533,116 @@ function AdminPage() {
                 )}
               </tbody>
             </table>
+          </div>
+        </section>
+      ) : tab === "health" ? (
+        <section className="mt-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {health
+                ? `Dernier test : ${new Date(health.checkedAt).toLocaleTimeString("fr-FR")} · ${
+                    health.allUp ? "tout répond" : "au moins un service en difficulté"
+                  }`
+                : "Test des services en cours…"}
+            </p>
+            <button
+              onClick={() => void runHealthCheck()}
+              disabled={healthLoading}
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-bold transition-colors hover:bg-white/10 disabled:opacity-60"
+            >
+              {healthLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Relancer le test
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(health?.services ?? []).map((service) => {
+              const level = !service.ok
+                ? "down"
+                : service.latency > 1200
+                  ? "slow"
+                  : "up";
+              return (
+                <div
+                  key={service.key}
+                  className="nx-glow-card rounded-2xl border border-white/10 bg-[#111216] p-5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={
+                          level === "up"
+                            ? "nx-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-400 text-emerald-400"
+                            : level === "slow"
+                              ? "nx-pulse-dot h-2.5 w-2.5 rounded-full bg-amber-400 text-amber-400"
+                              : "h-2.5 w-2.5 rounded-full bg-red-500"
+                        }
+                      />
+                      <p className="text-sm font-bold">{service.name}</p>
+                    </div>
+                    <HeartPulse
+                      className={
+                        level === "up"
+                          ? "h-4 w-4 text-emerald-300"
+                          : level === "slow"
+                            ? "h-4 w-4 text-amber-300"
+                            : "h-4 w-4 text-red-400"
+                      }
+                    />
+                  </div>
+                  <div className="mt-4 flex items-end justify-between">
+                    <p className="font-mono text-2xl font-bold">
+                      {service.ok || service.status > 0 ? `${service.latency}` : "—"}
+                      <span className="ml-1 text-xs text-muted-foreground">ms</span>
+                    </p>
+                    <span
+                      className={
+                        level === "up"
+                          ? "rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300"
+                          : level === "slow"
+                            ? "rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-300"
+                            : "rounded-full bg-red-500/10 px-3 py-1 text-xs font-bold text-red-300"
+                      }
+                    >
+                      {level === "up"
+                        ? "Opérationnel"
+                        : level === "slow"
+                          ? "Latence élevée"
+                          : service.status
+                            ? `Erreur HTTP ${service.status}`
+                            : "Hors service"}
+                    </span>
+                  </div>
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className={
+                        level === "up"
+                          ? "h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400"
+                          : level === "slow"
+                            ? "h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400"
+                            : "h-full rounded-full bg-red-500/70"
+                      }
+                      style={{
+                        width: `${Math.max(6, Math.min(100, 100 - (service.latency / 30)))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+            {!health && !healthLoading ? (
+              <p className="col-span-2 rounded-2xl border border-white/10 p-6 text-center text-sm text-muted-foreground">
+                Impossible de joindre la sonde de santé.
+              </p>
+            ) : null}
+          </div>
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs text-muted-foreground">
+            <Activity className="h-3.5 w-3.5 shrink-0 text-primary" />
+            La latence mesure le temps réel de réponse depuis le serveur&nbsp;: vert sous 1,2 s,
+            orange au-delà, rouge si le service ne répond pas.
           </div>
         </section>
       ) : (
