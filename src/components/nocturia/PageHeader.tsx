@@ -11,12 +11,14 @@ export function PageHeader({
 }) {
   return (
     <header className="relative mx-auto max-w-[1400px] px-5 pb-8 pt-32 sm:px-10">
-      <p className="relative text-[11px] font-semibold uppercase tracking-[0.25em] text-primary">
+      <p className="nx-eyebrow relative text-primary">
         {eyebrow}
       </p>
-      <h1 className="relative mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+      <h1 className="nx-title-rule relative mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+        {title}
+      </h1>
       {children ? (
-        <div className="relative mt-3 max-w-2xl text-muted-foreground">{children}</div>
+        <div className="nx-lede relative mt-4 max-w-2xl">{children}</div>
       ) : null}
     </header>
   );
