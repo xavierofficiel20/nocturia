@@ -38,11 +38,10 @@ export function InfoBannerOverlay() {
               {!expanded ? (
                 <>
                   <p className="line-clamp-2 mb-3">
-                    <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia a été créé avec
-                    un objectif simple : vous offrir une plateforme de streaming d'animés moderne,
-                    propre et entièrement gratuite, sans abonnement ni frais cachés. Pour maintenir
-                    cette gratuité totale, l'ensemble du site repose exclusivement sur des services,
-                    hébergements et APIs gratuits.
+                    <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia est mené par une
+                    seule personne : un lecteur d'animés clair, gratuit, sans abonnement ni frais
+                    cachés. Tout repose sur des services et hébergements gratuits, ce qui permet de
+                    garder l'accès libre.
                   </p>
                   <button
                     onClick={() => setExpanded(true)}
@@ -55,24 +54,20 @@ export function InfoBannerOverlay() {
                 <>
                   <div className="max-h-[70vh] overflow-y-auto pr-2">
                     <p className="mb-3">
-                      <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia a été créé
-                      avec un objectif simple : vous offrir une plateforme de streaming d'animés
-                      moderne, propre et entièrement gratuite, sans abonnement ni frais cachés. Pour
-                      maintenir cette gratuité totale, l'ensemble du site repose exclusivement sur
-                      des services, hébergements et APIs gratuits.
+                      <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia est mené par
+                      une seule personne : un lecteur d'animés clair, gratuit, sans abonnement ni
+                      frais cachés. Tout repose sur des services et hébergements gratuits, ce qui
+                      permet de garder l'accès libre.
                     </p>
                     <p className="mb-3">
-                      <strong>Ce que cela implique au quotidien</strong> L'utilisation de solutions
-                      gratuites peut parfois entraîner de légers temps de chargement, des limites
-                      temporaires ou de petites perturbations techniques lors des pics d'affluence.
-                      Nous travaillons activement chaque jour pour optimiser la plateforme, corriger
-                      les bugs rapidement et améliorer votre expérience de visionnage.
+                      <strong>Ce que cela implique au quotidien</strong> Les services gratuits ont
+                      leurs limites : chargements parfois plus longs, quotas temporaires ou coupures
+                      aux heures de pointe. Les bugs sont corrigés au fil des signalements et le
+                      lecteur est ajusté régulièrement.
                     </p>
                     <p className="mb-3">
-                      <strong>Bientôt disponible sur Google</strong> Nous sommes actuellement en
-                      cours de référencement : très prochainement, Nocturia sera officiellement
-                      indexé sur Google afin que vous puissiez retrouver le site encore plus
-                      facilement depuis vos recherches.
+                      <strong>Bientôt disponible sur Google</strong> Le référencement est en cours :
+                      le site apparaîtra bientôt dans les résultats de recherche.
                     </p>
                     <p className="mb-0">
                       <strong>Merci pour votre soutien !</strong> Nous sommes vraiment contents que
