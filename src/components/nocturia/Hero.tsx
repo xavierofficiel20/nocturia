@@ -111,10 +111,10 @@ export function Hero({ media }: { media: Media | undefined }) {
       <div className="relative z-20 mx-auto w-full max-w-[1400px] px-5 pb-24 sm:px-10 sm:pb-28">
         {media ? (
           <div className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary">
+            <p className="nx-eyebrow text-primary">
               À la une
             </p>
-            <h1 className="mt-3 text-4xl font-bold leading-[1.02] tracking-tight text-balance sm:text-6xl">
+            <h1 className="nx-title-rule mt-3 text-4xl font-bold leading-[1.02] tracking-tight text-balance sm:text-6xl">
               {title}
             </h1>
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
@@ -139,7 +139,7 @@ export function Hero({ media }: { media: Media | undefined }) {
                 to="/anime/$id"
                 params={{ id: String(media.id) }}
                 search={{ season: undefined, episode: undefined }}
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+                className="nx-gradient-btn inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-primary-foreground transition hover:brightness-110"
               >
                 <Play className="h-4 w-4 fill-current" /> Regarder
               </Link>
