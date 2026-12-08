@@ -261,3 +261,92 @@ export const MODEL_FALLBACKS: Record<DirectProviderId, string[]> = {
     "meta/llama-3.1-8b-instruct",
   ],
 };
+
+/** Identifiants qui ne sont pas des modèles de conversation. */
+const NON_CHAT_MODEL =
+  /(embed|rerank|retriev|guard|safety|moderation|parse|ocr|asr|whisper|tts|audio|diffusion|image|vision|vlm|-vl-|-vl$|clip|deplot|kosmos|reward|bge-|nemoretriever)/i;
+
+export function isChatModelId(id: string): boolean {
+  return typeof id === "string" && id.length > 0 && !NON_CHAT_MODEL.test(id);
+}
+
+/** Familles de modèles NVIDIA classées par intérêt pour Nocturia. */
+const NVIDIA_PRIORITY = [
+  /nemotron/i,
+  /llama-3\.3/i,
+  /llama-4/i,
+  /llama-3\.1/i,
+  /qwen/i,
+  /mistral/i,
+  /deepseek/i,
+  /gpt-oss/i,
+  /gemma/i,
+  /mixtral/i,
+  /phi/i,
+];
+
+/** Trie les identifiants NVIDIA : les familles utiles d'abord. */
+export function rankNvidiaModels(ids: string[]): string[] {
+  return ids
+    .map((id, index) => {
+      const rank = NVIDIA_PRIORITY.findIndex((pattern) => pattern.test(id));
+      return { id, index, rank: rank === -1 ? NVIDIA_PRIORITY.length : rank };
+    })
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.id);
+}
+
+/** Transforme `meta/llama-3.3-70b-instruct` en libellé lisible. */
+export function humanizeModelId(id: string): string {
+  const base = id.split("/").pop() ?? id;
+  return base
+    .replace(/[-_]+/g, " ")
+    .replace(/\b([a-z])/g, (match) => match.toUpperCase())
+    .replace(/\b(b|bw|instruct|chat)$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Liste des modèles réellement servis par le fournisseur (réponse `/v1/models`).
+ * Les identifiants connus gardent leurs libellés soignés.
+ */
+export function liveModels(provider: DirectProviderId, ids: string[]): AiModelInfo[] {
+  const chat = provider === "nvidia" ? rankNvidiaModels(ids.filter(isChatModelId)) : ids.filter(isChatModelId);
+  return chat.map((id) => {
+    const curated = AI_MODELS.find((model) => model.id === id);
+    if (curated) return curated;
+    return {
+      id,
+      label: humanizeModelId(id),
+      provider,
+      blurb: provider === "nvidia" ? "Hébergé par NVIDIA Build" : "Servi par Groq",
+      tools: true,
+      reasoning: /(reason|think|r1|qwq|oss|nemotron|deepseek)/i.test(id),
+      fast: /(instant|8b|mini|small|flash|lightning)/i.test(id),
+    };
+  });
+}
+
+/**
+ * Chaîne d'essais pour un fournisseur : le modèle voulu, puis les modèles
+ * vivants, puis les identifiants connus. Un modèle retiré (410 Gone) est
+ * ainsi évité d'emblée quand la liste réelle est disponible.
+ */
+export function candidateModels(
+  provider: DirectProviderId,
+  preferred: string,
+  liveIds: string[],
+): string[] {
+  const chat = provider === "nvidia" ? rankNvidiaModels(liveIds.filter(isChatModelId)) : liveIds.filter(isChatModelId);
+  const curated = MODEL_FALLBACKS[provider];
+  const first =
+    chat.length === 0 || chat.includes(preferred)
+      ? preferred
+      : (curated.find((model) => chat.includes(model)) ?? chat[0]!);
+  const rest = provider === "nvidia" ? [...chat, ...curated] : [...curated, ...chat];
+  return [first, ...rest].filter(
+    (model, index, list) =>
+      typeof model === "string" && model.length > 0 && list.indexOf(model) === index,
+  );
+}
