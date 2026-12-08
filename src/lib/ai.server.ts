@@ -1,0 +1,823 @@
+/**
+ * Nocturia — moteur de l'assistant IA.
+ *
+ * Tout est exécuté côté serveur : la clé Groq ne quitte jamais le serveur.
+ * L'assistant dispose d'outils qui couvrent réellement le site :
+ *  - catalogue AniList complet (recherche, fiche, tendances, saison)
+ *  - recherche web (DuckDuckGo + Wikipédia)
+ *  - données du compte connecté (profil, historique, liste, paramètres)
+ */
+import { getSessionFromRequest } from "./auth.server";
+import { getSupabaseServer } from "./supabase.server";
+
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+export const AI_MODEL = "llama-3.3-70b-versatile";
+
+export function getGroqKey(): string | undefined {
+  const env = (typeof process !== "undefined" ? process.env : {}) as Record<string, string | undefined>;
+  return env.GROQ_API_KEY || env.VITE_GROQ_API_KEY || env.GROQ_KEY || undefined;
+}
+
+/* ------------------------------------------------------------------ AniList */
+
+const ANILIST_ENDPOINT = "https://graphql.anilist.co";
+
+const MEDIA_FIELDS = `
+  id
+  title { romaji english native }
+  coverImage { large extraLarge color }
+  bannerImage
+  description(asHtml: false)
+  averageScore
+  meanScore
+  popularity
+  favourites
+  genres
+  episodes
+  duration
+  format
+  status
+  season
+  seasonYear
+  siteUrl
+  isAdult
+  nextAiringEpisode { episode timeUntilAiring }
+  studios(isMain: true) { nodes { name } }
+`;
+
+async function anilistQuery<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const response = await fetch(ANILIST_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error(`AniList a répondu ${response.status}`);
+  const payload = (await response.json()) as { data?: T; errors?: { message?: string }[] };
+  if (payload.errors?.length) throw new Error(payload.errors[0]?.message ?? "Erreur AniList");
+  if (!payload.data) throw new Error("Réponse AniList vide");
+  return payload.data;
+}
+
+export interface AiAnime {
+  id: number;
+  title: string;
+  titleNative?: string | null;
+  cover?: string | null;
+  banner?: string | null;
+  description?: string | null;
+  score?: number | null;
+  genres: string[];
+  episodes?: number | null;
+  duration?: number | null;
+  format?: string | null;
+  status?: string | null;
+  year?: number | null;
+  season?: string | null;
+  studio?: string | null;
+  siteUrl?: string | null;
+  nextEpisode?: { episode: number; hoursUntil: number } | null;
+}
+
+interface RawMedia {
+  id: number;
+  title?: { romaji?: string | null; english?: string | null; native?: string | null };
+  coverImage?: { large?: string | null; extraLarge?: string | null };
+  bannerImage?: string | null;
+  description?: string | null;
+  averageScore?: number | null;
+  popularity?: number | null;
+  favourites?: number | null;
+  genres?: string[] | null;
+  episodes?: number | null;
+  duration?: number | null;
+  format?: string | null;
+  status?: string | null;
+  season?: string | null;
+  seasonYear?: number | null;
+  siteUrl?: string | null;
+  nextAiringEpisode?: { episode?: number; timeUntilAiring?: number } | null;
+  studios?: { nodes?: { name?: string | null }[] | null } | null;
+}
+
+function stripHtml(value?: string | null): string | null {
+  if (!value) return null;
+  return value
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function toAnime(media: RawMedia): AiAnime {
+  const hours = media.nextAiringEpisode?.timeUntilAiring
+    ? Math.max(0, Math.round(media.nextAiringEpisode.timeUntilAiring / 3600))
+    : null;
+  return {
+    id: media.id,
+    title: media.title?.english || media.title?.romaji || media.title?.native || `Anime #${media.id}`,
+    titleNative: media.title?.native ?? null,
+    cover: media.coverImage?.extraLarge ?? media.coverImage?.large ?? null,
+    banner: media.bannerImage ?? null,
+    description: stripHtml(media.description),
+    score: media.averageScore ?? null,
+    genres: (media.genres ?? []).filter(Boolean),
+    episodes: media.episodes ?? null,
+    duration: media.duration ?? null,
+    format: media.format ?? null,
+    status: media.status ?? null,
+    year: media.seasonYear ?? null,
+    season: media.season ?? null,
+    studio: media.studios?.nodes?.[0]?.name ?? null,
+    siteUrl: media.siteUrl ?? null,
+    nextEpisode:
+      media.nextAiringEpisode?.episode && hours != null
+        ? { episode: media.nextAiringEpisode.episode, hoursUntil: hours }
+        : null,
+  };
+}
+
+const SORTS = new Set([
+  "POPULARITY_DESC",
+  "TRENDING_DESC",
+  "SCORE_DESC",
+  "START_DATE_DESC",
+  "FAVOURITES_DESC",
+  "TITLE_ROMAJI",
+]);
+const FORMATS = new Set(["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"]);
+const SEASONS = new Set(["WINTER", "SPRING", "SUMMER", "FALL"]);
+
+async function searchAnime(args: {
+  query?: string;
+  genre?: string;
+  year?: number;
+  format?: string;
+  season?: string;
+  sort?: string;
+  limit?: number;
+}): Promise<AiAnime[]> {
+  const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 20);
+  const sort = args.sort && SORTS.has(args.sort) ? args.sort : args.query ? "SEARCH_MATCH" : "POPULARITY_DESC";
+  const variables: Record<string, unknown> = {
+    page: 1,
+    perPage: limit,
+    sort: [sort],
+    type: "ANIME",
+  };
+  if (args.query) variables.search = args.query;
+  if (args.genre) variables.genre = args.genre;
+  if (args.year && Number.isFinite(args.year)) variables.seasonYear = Math.trunc(args.year);
+  if (args.format && FORMATS.has(args.format)) variables.format = args.format;
+  if (args.season && SEASONS.has(args.season)) variables.season = args.season;
+
+  const data = await anilistQuery<{ Page?: { media?: RawMedia[] } }>(
+    `query ($page: Int, $perPage: Int, $type: MediaType, $search: String, $genre: String,
+            $seasonYear: Int, $format: MediaFormat, $season: MediaSeason, $sort: [MediaSort]) {
+       Page(page: $page, perPage: $perPage) {
+         media(type: $type, search: $search, genre: $genre, seasonYear: $seasonYear,
+               format: $format, season: $season, sort: $sort, isAdult: false) {
+           ${MEDIA_FIELDS}
+         }
+       }
+     }`,
+    variables,
+  );
+  return (data.Page?.media ?? []).map(toAnime);
+}
+
+async function getAnimeDetails(id: number): Promise<{
+  anime: AiAnime;
+  characters: string[];
+  recommendations: AiAnime[];
+} | null> {
+  const data = await anilistQuery<{
+    Media?: RawMedia & {
+      characters?: { nodes?: { name?: { full?: string | null } | null }[] | null } | null;
+      recommendations?: { nodes?: { mediaRecommendation?: RawMedia | null }[] | null } | null;
+    };
+  }>(
+    `query ($id: Int) {
+       Media(id: $id, type: ANIME) {
+         ${MEDIA_FIELDS}
+         characters(perPage: 6, sort: [ROLE, RELEVANCE, ID]) {
+           nodes { name { full } }
+         }
+         recommendations(perPage: 6, sort: [RATING_DESC, ID]) {
+           nodes { mediaRecommendation { ${MEDIA_FIELDS} } }
+         }
+       }
+     }`,
+    { id: Math.trunc(id) },
+  );
+  const media = data.Media;
+  if (!media) return null;
+  return {
+    anime: toAnime(media),
+    characters: (media.characters?.nodes ?? [])
+      .map((node) => node?.name?.full ?? "")
+      .filter(Boolean),
+    recommendations: (media.recommendations?.nodes ?? [])
+      .map((node) => node?.mediaRecommendation)
+      .filter((item): item is RawMedia => Boolean(item))
+      .map(toAnime),
+  };
+}
+
+async function animeByIds(ids: number[]): Promise<Map<number, AiAnime>> {
+  const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))].slice(0, 30);
+  if (unique.length === 0) return new Map();
+  const data = await anilistQuery<{ Page?: { media?: RawMedia[] } }>(
+    `query ($ids: [Int]) {
+       Page(page: 1, perPage: 30) {
+         media(id_in: $ids, type: ANIME) { ${MEDIA_FIELDS} }
+       }
+     }`,
+    { ids: unique },
+  );
+  const map = new Map<number, AiAnime>();
+  for (const media of data.Page?.media ?? []) map.set(media.id, toAnime(media));
+  return map;
+}
+
+/* -------------------------------------------------------------- Recherche web */
+
+export interface WebResult {
+  title: string;
+  url: string;
+  snippet: string;
+  source: string;
+}
+
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ");
+}
+
+async function duckDuckGo(query: string): Promise<WebResult[]> {
+  const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1&t=nocturia`;
+  const response = await fetch(url, {
+    headers: { "User-Agent": "Nocturia/1.0 (+assistant)" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`DuckDuckGo ${response.status}`);
+  const payload = (await response.json()) as {
+    AbstractText?: string;
+    AbstractURL?: string;
+    Heading?: string;
+    RelatedTopics?: { Text?: string; FirstURL?: string; Topics?: { Text?: string; FirstURL?: string }[] }[];
+  };
+  const results: WebResult[] = [];
+  if (payload.AbstractText && payload.AbstractURL) {
+    results.push({
+      title: payload.Heading || query,
+      url: payload.AbstractURL,
+      snippet: payload.AbstractText,
+      source: "DuckDuckGo",
+    });
+  }
+  const topics = (payload.RelatedTopics ?? []).flatMap((topic) =>
+    topic.Topics?.length ? topic.Topics : [topic],
+  );
+  for (const topic of topics.slice(0, 6)) {
+    if (!topic?.Text || !topic.FirstURL) continue;
+    results.push({
+      title: decodeEntities(topic.Text).split(" - ")[0]?.slice(0, 110) ?? query,
+      url: topic.FirstURL,
+      snippet: decodeEntities(topic.Text).slice(0, 320),
+      source: "DuckDuckGo",
+    });
+  }
+  return results;
+}
+
+async function wikipedia(query: string, language: "fr" | "en"): Promise<WebResult[]> {
+  const url = `https://${language}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+    query,
+  )}&srlimit=4&format=json&origin=*`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`Wikipédia ${response.status}`);
+  const payload = (await response.json()) as {
+    query?: { search?: { title?: string; snippet?: string }[] };
+  };
+  return (payload.query?.search ?? []).map((item) => ({
+    title: item.title ?? query,
+    url: `https://${language}.wikipedia.org/wiki/${encodeURIComponent((item.title ?? query).replace(/ /g, "_"))}`,
+    snippet: decodeEntities((item.snippet ?? "").replace(/<[^>]+>/g, "")).slice(0, 320),
+    source: `Wikipédia ${language.toUpperCase()}`,
+  }));
+}
+
+async function webSearch(query: string): Promise<WebResult[]> {
+  const settled = await Promise.allSettled([duckDuckGo(query), wikipedia(query, "fr")]);
+  const results: WebResult[] = [];
+  for (const item of settled) if (item.status === "fulfilled") results.push(...item.value);
+  if (results.length === 0) {
+    const fallback = await Promise.allSettled([wikipedia(query, "en")]);
+    for (const item of fallback) if (item.status === "fulfilled") results.push(...item.value);
+  }
+  const seen = new Set<string>();
+  return results.filter((result) => {
+    if (seen.has(result.url)) return false;
+    seen.add(result.url);
+    return true;
+  }).slice(0, 8);
+}
+
+/* ------------------------------------------------------------ Données du compte */
+
+export interface AccountSnapshot {
+  authenticated: boolean;
+  username?: string | null;
+  globalName?: string | null;
+  discordId?: string | null;
+  avatar?: string | null;
+  theme?: string | null;
+  preferredLanguage?: string | null;
+  autoplay?: boolean | null;
+  activeProfile?: string | null;
+  profiles?: string[];
+  stats?: {
+    historyEntries: number;
+    completed: number;
+    planned: number;
+    watching: number;
+    paused: number;
+    dropped: number;
+    episodesWatched: number;
+    minutesWatched: number;
+  };
+  recentHistory?: { title: string; anilistId: number; episode: number | null; watchedAt: string | null }[];
+  list?: { title: string; anilistId: number; status: string; score: number | null }[];
+}
+
+type Row = Record<string, unknown>;
+
+function pickString(row: Row, keys: string[]): string | null {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return null;
+}
+
+function pickNumber(row: Row, keys: string[]): number | null {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+      return Number(value);
+    }
+  }
+  return null;
+}
+
+function rowAnilistId(row: Row): number | null {
+  return pickNumber(row, ["anilist_id", "anilistId", "media_id", "mediaId", "anime_id", "animeId"]);
+}
+
+export async function loadAccountSnapshot(request: Request): Promise<AccountSnapshot> {
+  const session = getSessionFromRequest(request);
+  if (!session) return { authenticated: false };
+  const snapshot: AccountSnapshot = {
+    authenticated: true,
+    username: session.username,
+    globalName: session.globalName ?? null,
+    discordId: session.discordId,
+    avatar: session.avatar ?? null,
+  };
+  try {
+    const supabase = getSupabaseServer();
+    const [settingsResult, profilesResult, historyResult, listResult] = await Promise.all([
+      supabase.from("user_settings").select("*").eq("user_id", session.discordId).maybeSingle(),
+      supabase.from("profiles").select("*").eq("user_id", session.discordId),
+      supabase
+        .from("watch_history")
+        .select("*")
+        .eq("user_id", session.discordId)
+        .order("updated_at", { ascending: false })
+        .limit(40),
+      supabase.from("watch_list").select("*").eq("user_id", session.discordId).limit(200),
+    ]);
+
+    const settings = settingsResult.data as Row | null;
+    if (settings) {
+      snapshot.theme = pickString(settings, ["theme"]);
+      snapshot.preferredLanguage = pickString(settings, ["preferred_language"]);
+      snapshot.autoplay = typeof settings.autoplay === "boolean" ? settings.autoplay : null;
+      const activeId = pickString(settings, ["active_profile_id"]);
+      const profiles = (profilesResult.data ?? []) as Row[];
+      snapshot.activeProfile =
+        profiles.find((profile) => pickString(profile, ["id"]) === activeId) != null
+          ? pickString(
+              profiles.find((profile) => pickString(profile, ["id"]) === activeId) as Row,
+              ["name", "display_name"],
+            )
+          : null;
+      snapshot.profiles = profiles
+        .map((profile) => pickString(profile, ["name", "display_name"]))
+        .filter((name): name is string => Boolean(name));
+    }
+
+    const history = (historyResult.data ?? []) as Row[];
+    const list = (listResult.data ?? []) as Row[];
+    const historyIds = history.map(rowAnilistId).filter((id): id is number => id != null);
+    const listIds = list.map(rowAnilistId).filter((id): id is number => id != null);
+    const media = await animeByIds([...historyIds, ...listIds]).catch(() => new Map<number, AiAnime>());
+
+    const countByStatus = (status: string) =>
+      list.filter((row) => (pickString(row, ["status"]) ?? "").toLowerCase() === status).length;
+
+    const episodesWatched = history.reduce(
+      (total, row) => total + (pickNumber(row, ["episode", "progress", "episodes_watched"]) ?? 0),
+      0,
+    );
+    const minutesWatched = history.reduce(
+      (total, row) => total + (pickNumber(row, ["minutes_watched", "watch_time"]) ?? 0),
+      0,
+    );
+
+    snapshot.stats = {
+      historyEntries: history.length,
+      completed: countByStatus("completed"),
+      planned: countByStatus("planned"),
+      watching: countByStatus("watching") || countByStatus("current"),
+      paused: countByStatus("paused") || countByStatus("on_hold"),
+      dropped: countByStatus("dropped"),
+      episodesWatched,
+      minutesWatched,
+    };
+
+    snapshot.recentHistory = history.slice(0, 12).map((row) => {
+      const anilistId = rowAnilistId(row) ?? 0;
+      return {
+        anilistId,
+        title: media.get(anilistId)?.title ?? `Anime #${anilistId}`,
+        episode: pickNumber(row, ["episode", "progress", "episodes_watched"]),
+        watchedAt: pickString(row, ["updated_at", "created_at", "watched_at"]),
+      };
+    });
+
+    snapshot.list = list.slice(0, 40).map((row) => {
+      const anilistId = rowAnilistId(row) ?? 0;
+      return {
+        anilistId,
+        title: media.get(anilistId)?.title ?? `Anime #${anilistId}`,
+        status: pickString(row, ["status"]) ?? "inconnu",
+        score: pickNumber(row, ["score", "rating"]),
+      };
+    });
+  } catch (error) {
+    console.error("[AI] Snapshot du compte indisponible:", error);
+  }
+  return snapshot;
+}
+
+/* ------------------------------------------------------------------ Outils */
+
+export const TOOL_LABELS: Record<string, string> = {
+  search_catalogue: "Recherche dans le catalogue",
+  anime_details: "Fiche détaillée",
+  trending: "Tendances et saison",
+  web_search: "Recherche sur internet",
+  my_account: "Compte et historique",
+};
+
+const TOOLS = [
+  {
+    type: "function" as const,
+    function: {
+      name: "search_catalogue",
+      description:
+        "Recherche des animés dans le catalogue complet du site (AniList). Utilise-le dès qu'on parle d'un titre, d'un genre, d'une année.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Titre ou mots-clés recherchés" },
+          genre: { type: "string", description: "Genre exact, ex. Action, Romance, Isekai" },
+          year: { type: "number", description: "Année de diffusion" },
+          format: { type: "string", enum: ["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"] },
+          sort: {
+            type: "string",
+            enum: ["POPULARITY_DESC", "TRENDING_DESC", "SCORE_DESC", "START_DATE_DESC", "FAVOURITES_DESC"],
+          },
+          limit: { type: "number", description: "Nombre de résultats (1-20)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "anime_details",
+      description:
+        "Renvoie la fiche complète d'un animé (synopsis, genres, score, studio, personnages, recommandations similaires).",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "number", description: "Identifiant AniList de l'animé" } },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "trending",
+      description: "Liste les animés les plus populaires ou les sorties de la saison en cours.",
+      parameters: {
+        type: "object",
+        properties: {
+          season: { type: "string", enum: ["WINTER", "SPRING", "SUMMER", "FALL"] },
+          year: { type: "number" },
+          limit: { type: "number" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "web_search",
+      description:
+        "Recherche sur internet (DuckDuckGo et Wikipédia). À utiliser pour l'actualité, les dates de sortie, les studios, les annonces.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "my_account",
+      description:
+        "Donne les données du compte connecté : profil actif, paramètres, historique des derniers épisodes vus, liste de suivi et statistiques.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+];
+
+/* ------------------------------------------------------------------ Prompt */
+
+function buildSystemPrompt(account: AccountSnapshot): string {
+  const lines = [
+    "Tu es Nocturia IA, l'assistant intégré au site Nocturia (streaming et catalogue d'animés francophone).",
+    "Tu réponds toujours en français, avec un ton naturel, direct et chaleureux — jamais robotique.",
+    "Tu ne dis jamais que tu es un modèle de langage ni quel modèle tu utilises. Tu es simplement Nocturia IA.",
+    "",
+    "Règles :",
+    "- Utilise les outils pour vérifier les faits. N'invente jamais un titre, une date ou un score.",
+    "- Pour toute question sur un animé, appelle search_catalogue ou anime_details avant de répondre.",
+    "- Pour l'actualité, les annonces ou les dates de sortie, appelle web_search.",
+    "- Pour des conseils personnalisés, appelle my_account pour connaître les goûts de l'utilisateur.",
+    "- Quand tu cites un animé, écris son titre exact et son identifiant sous la forme [anime:<id>] pour que l'interface affiche une carte.",
+    "- Reste concis : 3 à 6 phrases, ou une courte liste. Pas de préambule inutile.",
+    "- N'invente pas de liens de streaming.",
+  ];
+  if (account.authenticated) {
+    lines.push("", "Utilisateur connecté :");
+    lines.push(`- Pseudo Discord : ${account.globalName ?? account.username ?? "inconnu"}`);
+    if (account.activeProfile) lines.push(`- Profil actif : ${account.activeProfile}`);
+    if (account.profiles?.length) lines.push(`- Profils : ${account.profiles.join(", ")}`);
+    if (account.theme) lines.push(`- Thème d'interface : ${account.theme}`);
+    if (account.preferredLanguage) lines.push(`- Langue préférée : ${account.preferredLanguage}`);
+    if (account.stats) {
+      const s = account.stats;
+      lines.push(
+        `- Statistiques : ${s.historyEntries} animés dans l'historique, ${s.episodesWatched} épisodes vus, ` +
+          `${s.completed} terminés, ${s.watching} en cours, ${s.planned} prévus.`,
+      );
+    }
+    if (account.recentHistory?.length) {
+      lines.push(
+        `- Derniers animés regardés : ${account.recentHistory
+          .slice(0, 6)
+          .map((item) => `${item.title}${item.episode ? ` (ép. ${item.episode})` : ""}`)
+          .join(", ")}`,
+      );
+    }
+    if (account.list?.length) {
+      lines.push(
+        `- Liste de suivi : ${account.list
+          .slice(0, 10)
+          .map((item) => `${item.title} [${item.status}]`)
+          .join(", ")}`,
+      );
+    }
+  } else {
+    lines.push(
+      "",
+      "L'utilisateur n'est pas connecté : tu n'as pas accès à son historique. Propose-lui de se connecter pour des conseils personnalisés.",
+    );
+  }
+  return lines.join("\n");
+}
+
+/* ------------------------------------------------------------------ Boucle agent */
+
+export interface AiEvent {
+  type: "step" | "text" | "anime" | "sources" | "error" | "done";
+  [key: string]: unknown;
+}
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+interface GroqMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  tool_call_id?: string;
+}
+
+interface GroqResponse {
+  choices?: {
+    message?: {
+      role?: string;
+      content?: string | null;
+      tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+    };
+  }[];
+  error?: { message?: string };
+}
+
+async function callGroq(messages: GroqMessage[], key: string): Promise<GroqResponse> {
+  const response = await fetch(GROQ_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: AI_MODEL,
+      messages,
+      tools: TOOLS,
+      tool_choice: "auto",
+      temperature: 0.6,
+      max_tokens: 1100,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const payload = (await response.json().catch(() => ({}))) as GroqResponse;
+  if (!response.ok) {
+    const detail = payload.error?.message ?? `HTTP ${response.status}`;
+    throw new Error(detail);
+  }
+  return payload;
+}
+
+function summarizeToolResult(name: string, result: unknown): string {
+  if (Array.isArray(result)) {
+    if (name === "web_search") return `${result.length} source(s) trouvée(s)`;
+    return `${result.length} animé(s) trouvé(s)`;
+  }
+  if (result && typeof result === "object") {
+    const record = result as Record<string, unknown>;
+    if (name === "my_account") {
+      return record.authenticated ? "Compte connecté lu" : "Aucune session active";
+    }
+    if (record.anime) return "Fiche chargée";
+  }
+  return "Terminé";
+}
+
+export interface AgentResult {
+  text: string;
+  steps: { name: string; label: string; status: "done" | "error"; summary: string }[];
+  anime: AiAnime[];
+  sources: WebResult[];
+}
+
+export async function runAgent(
+  request: Request,
+  history: ChatMessage[],
+  emit: (event: AiEvent) => void,
+): Promise<void> {
+  const key = getGroqKey();
+  if (!key) {
+    emit({
+      type: "error",
+      message:
+        "La clé Groq n'est pas configurée. Ajoute GROQ_API_KEY dans les variables d'environnement pour activer l'assistant.",
+    });
+    emit({ type: "done" });
+    return;
+  }
+
+  const account = await loadAccountSnapshot(request);
+  const messages: GroqMessage[] = [
+    { role: "system", content: buildSystemPrompt(account) },
+    ...history.slice(-16).map((message) => ({
+      role: message.role,
+      content: message.content.slice(0, 4000),
+    })),
+  ];
+
+  const collectedAnime = new Map<number, AiAnime>();
+  const collectedSources: WebResult[] = [];
+
+  for (let turn = 0; turn < 4; turn += 1) {
+    const response = await callGroq(messages, key);
+    const message = response.choices?.[0]?.message;
+    if (!message) {
+      emit({ type: "error", message: "Réponse vide du service IA." });
+      break;
+    }
+
+    const toolCalls = message.tool_calls ?? [];
+    if (toolCalls.length === 0) {
+      const text = (message.content ?? "").trim();
+      if (text) emit({ type: "text", text });
+      break;
+    }
+
+    messages.push({
+      role: "assistant",
+      content: message.content ?? null,
+      tool_calls: toolCalls,
+    });
+
+    for (const call of toolCalls) {
+      const name = call.function.name;
+      const label = TOOL_LABELS[name] ?? name;
+      emit({ type: "step", name, label, status: "running", summary: "" });
+      let args: Record<string, unknown> = {};
+      try {
+        args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+      } catch {
+        args = {};
+      }
+
+      let result: unknown;
+      try {
+        if (name === "search_catalogue") {
+          result = await searchAnime(args as Parameters<typeof searchAnime>[0]);
+        } else if (name === "anime_details") {
+          result = await getAnimeDetails(Number(args.id));
+        } else if (name === "trending") {
+          result = await searchAnime({
+            sort: "TRENDING_DESC",
+            season: args.season as string | undefined,
+            year: args.year as number | undefined,
+            limit: (args.limit as number | undefined) ?? 10,
+          });
+        } else if (name === "web_search") {
+          result = await webSearch(String(args.query ?? ""));
+        } else if (name === "my_account") {
+          result = account;
+        } else {
+          result = { error: "Outil inconnu" };
+        }
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        emit({ type: "step", name, label, status: "error", summary: detail });
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify({ error: detail }),
+        });
+        continue;
+      }
+
+      if (Array.isArray(result) && name !== "web_search") {
+        for (const anime of result as AiAnime[]) collectedAnime.set(anime.id, anime);
+        emit({ type: "anime", items: result as AiAnime[] });
+      } else if (name === "web_search") {
+        const sources = result as WebResult[];
+        collectedSources.push(...sources);
+        emit({ type: "sources", items: sources });
+      } else if (name === "anime_details" && result) {
+        const details = result as { anime: AiAnime; recommendations: AiAnime[] };
+        collectedAnime.set(details.anime.id, details.anime);
+        const recommended = details.recommendations.filter((item) => !collectedAnime.has(item.id));
+        for (const item of recommended) collectedAnime.set(item.id, item);
+        emit({ type: "anime", items: [details.anime, ...recommended] });
+      }
+
+      emit({
+        type: "step",
+        name,
+        label,
+        status: "done",
+        summary: summarizeToolResult(name, result),
+      });
+
+      messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: JSON.stringify(result).slice(0, 6000),
+      });
+    }
+  }
+
+  emit({
+    type: "done",
+    animeIds: [...collectedAnime.keys()],
+    sourceCount: collectedSources.length,
+  });
+}
