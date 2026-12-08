@@ -12,7 +12,7 @@ import { getSupabaseServer } from "./supabase.server";
 import {
   AUTO_GROQ_MODEL,
   AUTO_NVIDIA_MODEL,
-  MODEL_FALLBACKS,
+  candidateModels,
   otherProvider,
   resolvePlan,
   type AiPlan,
@@ -24,6 +24,7 @@ import {
   getProviderKey,
   isModelUnavailableError,
   isQuotaError,
+  listProviderModels,
   providerLabel,
   type ProviderMessage,
   type ProviderResponse,
