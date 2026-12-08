@@ -856,6 +856,14 @@ export async function runAgent(
     turns: history.length,
     available,
   });
+  // Le catalogue des fournisseurs bouge souvent (NVIDIA retire des modèles :
+  // 410 Gone). On retient d'emblée un modèle réellement servi pour éviter un
+  // essai perdu et un badge « bascule » trompeur.
+  const liveIds = await listProviderModels(plan.provider).catch(() => [] as string[]);
+  if (liveIds.length > 0) {
+    const resolved = candidateModels(plan.provider, plan.model, liveIds)[0];
+    if (resolved && resolved !== plan.model) plan = { ...plan, model: resolved };
+  }
   const announced = { provider: plan.provider, model: plan.model };
   emit({
     type: "meta",
