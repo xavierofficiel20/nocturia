@@ -15,6 +15,7 @@ import { Route as CatalogueRouteImport } from './routes/catalogue'
 import { Route as CguRouteImport } from './routes/cgu'
 import { Route as CommunauteRouteImport } from './routes/communaute'
 import { Route as ConnexionRouteImport } from './routes/connexion'
+import { Route as IaRouteImport } from './routes/ia'
 import { Route as JeuxRouteImport } from './routes/jeux'
 import { Route as MaListeRouteImport } from './routes/ma-liste'
 import { Route as MentionsLegalesRouteImport } from './routes/mentions-legales'
@@ -53,6 +54,11 @@ const CommunauteRoute = CommunauteRouteImport.update({
 const ConnexionRoute = ConnexionRouteImport.update({
   id: '/connexion',
   path: '/connexion',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IaRoute = IaRouteImport.update({
+  id: '/ia',
+  path: '/ia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JeuxRoute = JeuxRouteImport.update({
@@ -108,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/cgu': typeof CguRoute
   '/communaute': typeof CommunauteRoute
   '/connexion': typeof ConnexionRoute
+  '/ia': typeof IaRoute
   '/jeux': typeof JeuxRoute
   '/ma-liste': typeof MaListeRoute
   '/mentions-legales': typeof MentionsLegalesRoute
@@ -125,6 +132,7 @@ export interface FileRoutesByTo {
   '/cgu': typeof CguRoute
   '/communaute': typeof CommunauteRoute
   '/connexion': typeof ConnexionRoute
+  '/ia': typeof IaRoute
   '/jeux': typeof JeuxRoute
   '/ma-liste': typeof MaListeRoute
   '/mentions-legales': typeof MentionsLegalesRoute
@@ -143,6 +151,7 @@ export interface FileRoutesById {
   '/cgu': typeof CguRoute
   '/communaute': typeof CommunauteRoute
   '/connexion': typeof ConnexionRoute
+  '/ia': typeof IaRoute
   '/jeux': typeof JeuxRoute
   '/ma-liste': typeof MaListeRoute
   '/mentions-legales': typeof MentionsLegalesRoute
@@ -162,6 +171,7 @@ export interface FileRouteTypes {
     | '/cgu'
     | '/communaute'
     | '/connexion'
+    | '/ia'
     | '/jeux'
     | '/ma-liste'
     | '/mentions-legales'
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/cgu'
     | '/communaute'
     | '/connexion'
+    | '/ia'
     | '/jeux'
     | '/ma-liste'
     | '/mentions-legales'
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/cgu'
     | '/communaute'
     | '/connexion'
+    | '/ia'
     | '/jeux'
     | '/ma-liste'
     | '/mentions-legales'
@@ -214,6 +226,7 @@ export interface RootRouteChildren {
   CguRoute: typeof CguRoute
   CommunauteRoute: typeof CommunauteRoute
   ConnexionRoute: typeof ConnexionRoute
+  IaRoute: typeof IaRoute
   JeuxRoute: typeof JeuxRoute
   MaListeRoute: typeof MaListeRoute
   MentionsLegalesRoute: typeof MentionsLegalesRoute
@@ -267,6 +280,13 @@ declare module '@tanstack/react-router' {
       path: '/connexion'
       fullPath: '/connexion'
       preLoaderRoute: typeof ConnexionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ia': {
+      id: '/ia'
+      path: '/ia'
+      fullPath: '/ia'
+      preLoaderRoute: typeof IaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/jeux': {
@@ -342,6 +362,7 @@ const rootRouteChildren: RootRouteChildren = {
   CguRoute: CguRoute,
   CommunauteRoute: CommunauteRoute,
   ConnexionRoute: ConnexionRoute,
+  IaRoute: IaRoute,
   JeuxRoute: JeuxRoute,
   MaListeRoute: MaListeRoute,
   MentionsLegalesRoute: MentionsLegalesRoute,
