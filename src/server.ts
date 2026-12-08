@@ -8,6 +8,7 @@ import { handleProfilesRoutes } from "./lib/profiles.routes";
 import { handleSettingsRoutes } from "./lib/settings.routes";
 import { handleDiscordStats } from "./lib/discord.routes";
 import { handleAdminRoutes } from "./lib/admin.routes";
+import { handleAiRoutes } from "./lib/ai.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -85,7 +86,11 @@ export default {
       const discordStatsResponse = await handleDiscordStats(request);
       if (discordStatsResponse) return discordStatsResponse;
 
-      // 6. API publiques/admin et verrouillage global
+      // 6. Assistant IA (chat en streaming + état du service)
+      const aiResponse = await handleAiRoutes(request);
+      if (aiResponse) return aiResponse;
+
+      // 7. API publiques/admin et verrouillage global
       const adminResponse = await handleAdminRoutes(request);
       if (adminResponse) return adminResponse;
 
