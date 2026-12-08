@@ -27,6 +27,7 @@ const LINKS = [
   { to: "/populaires", label: "Populaires" },
   { to: "/jeux", label: "Jeux" },
   { to: "/communaute", label: "Communauté" },
+  { to: "/ia", label: "IA" },
   { to: "/parametres", label: "Paramètres" },
 ] as const;
 
