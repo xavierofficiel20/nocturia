@@ -18,6 +18,16 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { BorderBeam } from "@/components/ui/border-beam";
+import {
+  AI_MODELS,
+  DEFAULT_PROVIDER,
+  DEFAULT_REASONING,
+  PROVIDER_OPTIONS,
+  REASONING_LEVELS,
+  modelsForProvider,
+  type ProviderId,
+  type ReasoningLevel,
+} from "@/lib/ai.catalog";
 
 export const Route = createFileRoute("/ia")({
   head: () => ({
@@ -68,6 +78,14 @@ interface Step {
   summary: string;
 }
 
+interface AssistantMeta {
+  provider: string;
+  providerLabel: string;
+  model: string;
+  reasoning: string;
+  reason: string;
+}
+
 interface Message {
   id: string;
   role: "user" | "assistant";
@@ -76,9 +94,61 @@ interface Message {
   anime?: AiAnime[];
   sources?: WebResult[];
   error?: string;
+  meta?: AssistantMeta;
+}
+
+interface AiStatus {
+  configured: boolean;
+  authenticated: boolean;
+  providers?: { groq: boolean; nvidia: boolean; available: string[] };
+  defaults?: { provider: ProviderId; reasoning: ReasoningLevel };
+}
+
+interface AiSettings {
+  provider: ProviderId;
+  model: string;
+  reasoning: ReasoningLevel;
 }
 
 const STORAGE_KEY = "nocturia.ai.conversation";
+const SETTINGS_KEY = "nocturia.ai.settings";
+
+const DEFAULT_SETTINGS: AiSettings = {
+  provider: DEFAULT_PROVIDER,
+  model: "",
+  reasoning: DEFAULT_REASONING,
+};
+
+function loadSettings(): AiSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AiSettings>;
+    const provider: ProviderId =
+      parsed.provider === "groq" || parsed.provider === "nvidia" || parsed.provider === "auto"
+        ? parsed.provider
+        : DEFAULT_SETTINGS.provider;
+    const reasoning: ReasoningLevel =
+      parsed.reasoning === "off" ||
+      parsed.reasoning === "low" ||
+      parsed.reasoning === "medium" ||
+      parsed.reasoning === "high"
+        ? parsed.reasoning
+        : DEFAULT_SETTINGS.reasoning;
+    return { provider, reasoning, model: typeof parsed.model === "string" ? parsed.model : "" };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function providerSummary(status: AiStatus): string {
+  const groq = status.providers?.groq ?? false;
+  const nvidia = status.providers?.nvidia ?? false;
+  if (groq && nvidia) return "Groq + NVIDIA Build connectés";
+  if (nvidia) return "NVIDIA Build connecté";
+  if (groq) return "Groq connecté";
+  return "Aucun fournisseur configuré";
+}
 
 const SUGGESTIONS = [
   "Trouve-moi un animé sombre et psychologique en 12 épisodes",
@@ -274,7 +344,8 @@ function AssistantIa() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ configured: boolean; authenticated: boolean } | null>(null);
+  const [status, setStatus] = useState<AiStatus | null>(null);
+  const [settings, setSettings] = useState<AiSettings>(DEFAULT_SETTINGS);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -298,10 +369,28 @@ function AssistantIa() {
   }, [messages]);
 
   useEffect(() => {
+    setSettings(loadSettings());
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [settings]);
+
+  useEffect(() => {
     void fetch("/api/ai/status", { credentials: "same-origin", cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { configured?: boolean; authenticated?: boolean } | null) => {
-        if (payload) setStatus({ configured: Boolean(payload.configured), authenticated: Boolean(payload.authenticated) });
+      .then((payload: AiStatus | null) => {
+        if (!payload) return;
+        setStatus({
+          configured: Boolean(payload.configured),
+          authenticated: Boolean(payload.authenticated),
+          ...(payload.providers ? { providers: payload.providers } : {}),
+          ...(payload.defaults ? { defaults: payload.defaults } : {}),
+        });
       })
       .catch(() => setStatus(null));
   }, []);
@@ -348,6 +437,9 @@ function AssistantIa() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             messages: history.map((message) => ({ role: message.role, content: message.content })),
+            provider: settings.provider,
+            model: settings.model || undefined,
+            reasoning: settings.reasoning,
           }),
           signal: controller.signal,
         });
@@ -364,7 +456,16 @@ function AssistantIa() {
 
         const handleEvent = (event: Record<string, unknown>) => {
           const type = String(event["type"] ?? "");
-          if (type === "step") {
+          if (type === "meta") {
+            const meta: AssistantMeta = {
+              provider: String(event["provider"] ?? ""),
+              providerLabel: String(event["providerLabel"] ?? ""),
+              model: String(event["model"] ?? ""),
+              reasoning: String(event["reasoning"] ?? ""),
+              reason: String(event["reason"] ?? ""),
+            };
+            patchLastAssistant((message) => ({ ...message, meta }));
+          } else if (type === "step") {
             const step: Step = {
               key: newId(),
               name: String(event["name"] ?? ""),
@@ -447,7 +548,7 @@ function AssistantIa() {
         inputRef.current?.focus();
       }
     },
-    [busy, messages, patchLastAssistant],
+    [busy, messages, patchLastAssistant, settings],
   );
 
   const reset = () => {
@@ -463,6 +564,11 @@ function AssistantIa() {
   };
 
   const empty = messages.length === 0;
+
+  const availableModels = useMemo(() => {
+    if (settings.provider === "auto") return AI_MODELS;
+    return modelsForProvider(settings.provider === "groq" ? "groq" : "nvidia");
+  }, [settings.provider]);
 
   return (
     <div>
@@ -482,8 +588,8 @@ function AssistantIa() {
             {status == null
               ? "Connexion à l'assistant…"
               : status.configured
-                ? "Groq connecté · catalogue, web et compte"
-                : "Clé Groq manquante (GROQ_API_KEY)"}
+                ? `${providerSummary(status)} · catalogue, web et compte`
+                : "Aucune clé IA (GROQ_API_KEY / NVIDIA_API_KEY)"}
             {status?.authenticated ? <span className="text-primary">· session active</span> : null}
           </div>
           {!empty ? (
@@ -538,6 +644,26 @@ function AssistantIa() {
                       <ThinkingOrb active={busy && !message.content && !message.error} />
                       <div className="min-w-0 flex-1">
                         <ToolTimeline steps={message.steps ?? []} />
+
+                        {message.meta ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+                            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5">
+                              {message.meta.providerLabel || message.meta.provider}
+                            </span>
+                            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 normal-case tracking-normal">
+                              {message.meta.model}
+                            </span>
+                            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5">
+                              {message.meta.reason === "auto-petite"
+                                ? "auto · petite requête"
+                                : message.meta.reason === "auto-volumineuse"
+                                  ? "auto · requête lourde"
+                                  : message.meta.reason === "repli"
+                                    ? "bascule automatique"
+                                    : "choix manuel"}
+                            </span>
+                          </div>
+                        ) : null}
 
                         {message.content ? (
                           <div className="mt-3">
@@ -600,19 +726,74 @@ function AssistantIa() {
                 }}
                 className="flex flex-col gap-1.5 p-2"
               >
-                <div className="flex items-center gap-1.5 px-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 px-0.5">
                   <span className="nx-chip" title="Contexte envoyé avec la question">
                     <AtSign className="h-3.5 w-3.5" />
                     <span className="sr-only">Contexte</span>
                   </span>
-                  <span className="nx-chip" title="Mode agent : catalogue, fiches, tendances, web et compte">
-                    Agent
-                    <ChevronRight className="h-3 w-3" />
-                  </span>
-                  <span className="nx-chip" title="Le modèle est choisi automatiquement côté serveur">
-                    Auto
-                    <ChevronRight className="h-3 w-3" />
-                  </span>
+                  <label className="nx-chip cursor-pointer" title="Fournisseur IA : Auto bascule entre Groq et NVIDIA">
+                    <Bot className="h-3.5 w-3.5" />
+                    <select
+                      value={settings.provider}
+                      onChange={(event) =>
+                        setSettings((current) => ({
+                          ...current,
+                          provider: event.target.value as ProviderId,
+                        }))
+                      }
+                      className="cursor-pointer appearance-none bg-transparent text-xs font-semibold text-foreground focus:outline-none"
+                      aria-label="Fournisseur IA"
+                    >
+                      {PROVIDER_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id} className="bg-[#12121a]">
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronRight className="h-3 w-3 rotate-90 opacity-60" />
+                  </label>
+                  <label className="nx-chip cursor-pointer" title="Modèle utilisé">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <select
+                      value={settings.model}
+                      onChange={(event) =>
+                        setSettings((current) => ({ ...current, model: event.target.value }))
+                      }
+                      className="max-w-[190px] cursor-pointer appearance-none truncate bg-transparent text-xs font-semibold text-foreground focus:outline-none"
+                      aria-label="Modèle IA"
+                    >
+                      <option value="" className="bg-[#12121a]">
+                        Automatique
+                      </option>
+                      {availableModels.map((model) => (
+                        <option key={model.id} value={model.id} className="bg-[#12121a]">
+                          {model.label} · {model.provider === "groq" ? "Groq" : "NVIDIA"}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronRight className="h-3 w-3 rotate-90 opacity-60" />
+                  </label>
+                  <label className="nx-chip cursor-pointer" title="Niveau de réflexion du modèle">
+                    <Loader2 className="h-3.5 w-3.5" />
+                    <select
+                      value={settings.reasoning}
+                      onChange={(event) =>
+                        setSettings((current) => ({
+                          ...current,
+                          reasoning: event.target.value as ReasoningLevel,
+                        }))
+                      }
+                      className="cursor-pointer appearance-none bg-transparent text-xs font-semibold text-foreground focus:outline-none"
+                      aria-label="Niveau de réflexion"
+                    >
+                      {REASONING_LEVELS.map((level) => (
+                        <option key={level.id} value={level.id} className="bg-[#12121a]">
+                          {level.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronRight className="h-3 w-3 rotate-90 opacity-60" />
+                  </label>
                 </div>
                 <div className="flex items-end gap-2">
               <textarea
@@ -663,8 +844,9 @@ function AssistantIa() {
           <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-400/25 bg-amber-400/5 px-4 py-3 text-xs text-amber-200">
             <Wand2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              Ajoute la variable d'environnement <code className="font-mono">GROQ_API_KEY</code> dans
-              Settings → Environment variables, puis redéploie pour activer l'assistant.
+              Ajoute <code className="font-mono">GROQ_API_KEY</code> et/ou{" "}
+              <code className="font-mono">NVIDIA_API_KEY</code> dans Settings → Environment variables,
+              puis redéploie pour activer l'assistant.
             </span>
           </div>
         ) : null}
