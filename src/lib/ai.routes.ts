@@ -77,10 +77,11 @@ async function handleChat(request: Request): Promise<Response> {
   }
 
   const history = parseHistory(body);
-  if (history.length === 0 || history[history.length - 1].role !== "user") {
+  const lastMessage = history[history.length - 1];
+  if (!lastMessage || lastMessage.role !== "user") {
     return json({ ok: false, error: "Aucun message utilisateur" }, 400);
   }
-  if (history[history.length - 1].content.length > 4000) {
+  if (lastMessage.content.length > 4000) {
     return json({ ok: false, error: "Message trop long (4000 caractères max)" }, 413);
   }
 
