@@ -76,6 +76,7 @@ export interface ProviderResponse {
     };
   }[];
   error?: { message?: string };
+  detail?: string;
 }
 
 export interface ProviderCallInput {
@@ -94,8 +95,12 @@ export interface ProviderCallResult {
 }
 
 const QUOTA_ERROR = /(429|rate limit|rate_limit|too many requests|quota|credits|402)/i;
+/**
+ * Modèle inutilisable chez ce fournisseur. NVIDIA répond 410 Gone avec une date
+ * de fin de vie quand un modèle est retiré : c'est le cas le plus fréquent.
+ */
 const MODEL_UNAVAILABLE =
-  /(decommission|de-commission|not found|does not exist|no longer supported|unsupported model|invalid model|model_not_found|not supported|404)/i;
+  /(410|decommission|de-commission|not found|does not exist|no longer supported|unsupported model|invalid model|model_not_found|not supported|404|end of life|end-of-life|\beol\b|retired|deprecat)/i;
 
 /** Quota / limite de débit : inutile d'insister, il faut changer de fournisseur. */
 export function isQuotaError(message: string): boolean {
@@ -108,9 +113,42 @@ export function isModelUnavailableError(message: string): boolean {
 }
 
 /**
- * Appelle un modèle précis. Le niveau de réflexion ajuste la longueur de
- * réponse, la température et, si le modèle le gère, `reasoning_effort`.
+ * Liste des modèles réellement servis par le fournisseur.
+ *
+ * Indispensable pour NVIDIA : le catalogue change souvent et un modèle retiré
+ * répond 410 Gone. On interroge donc `GET /v1/models` (cache 10 min) pour ne
+ * proposer et n'essayer que des identifiants encore vivants.
  */
+const modelsCache = new Map<DirectProviderId, { at: number; ids: string[] }>();
+const MODELS_TTL_MS = 10 * 60 * 1000;
+
+export async function listProviderModels(
+  provider: DirectProviderId,
+  timeoutMs = 12_000,
+): Promise<string[]> {
+  const cached = modelsCache.get(provider);
+  if (cached && Date.now() - cached.at < MODELS_TTL_MS) return cached.ids;
+
+  const key = getProviderKey(provider);
+  if (!key) return cached?.ids ?? [];
+
+  const url = PROVIDER_URLS[provider].replace(/\/chat\/completions$/, "/models");
+  try {
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return cached?.ids ?? [];
+    const payload = (await response.json()) as { data?: { id?: unknown }[] };
+    const ids = (payload.data ?? [])
+      .map((entry) => entry?.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (ids.length > 0) modelsCache.set(provider, { at: Date.now(), ids });
+    return ids;
+  } catch {
+    return cached?.ids ?? [];
+  }
+}
 export async function callProviderModel(input: ProviderCallInput): Promise<ProviderCallResult> {
   const key = getProviderKey(input.provider);
   if (!key) {
@@ -143,8 +181,14 @@ export async function callProviderModel(input: ProviderCallInput): Promise<Provi
       body: JSON.stringify(payloadBody),
       signal: AbortSignal.timeout(input.timeoutMs ?? 45_000),
     });
-    const payload = (await response.json().catch(() => ({}))) as ProviderResponse;
-    return { response, payload };
+    const raw = await response.text().catch(() => "");
+    let payload: ProviderResponse = {};
+    try {
+      payload = JSON.parse(raw) as ProviderResponse;
+    } catch {
+      payload = {};
+    }
+    return { response, payload, raw };
   };
 
   let result = await send(body);
@@ -155,8 +199,14 @@ export async function callProviderModel(input: ProviderCallInput): Promise<Provi
   }
 
   if (!result.response.ok) {
-    const detail = result.payload.error?.message ?? `HTTP ${result.response.status}`;
-    throw new Error(`${PROVIDER_LABELS[input.provider]} ${result.response.status}: ${detail}`);
+    const detail =
+      result.payload.error?.message ??
+      result.payload.detail ??
+      (result.raw ? result.raw.replace(/\s+/g, " ").slice(0, 220) : "") ??
+      `HTTP ${result.response.status}`;
+    throw new Error(
+      `${PROVIDER_LABELS[input.provider]} ${result.response.status}: ${detail || `HTTP ${result.response.status}`}`,
+    );
   }
 
   return { payload: result.payload, provider: input.provider, model: input.model };
