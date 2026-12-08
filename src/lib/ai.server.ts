@@ -653,6 +653,7 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     "- Pour toute question sur un animé, appelle search_catalogue ou anime_details avant de répondre.",
     "- Pour l'actualité, les annonces ou les dates de sortie, appelle web_search.",
     "- Pour des conseils personnalisés, appelle my_account pour connaître les goûts de l'utilisateur.",
+    "- Dès que l'utilisateur parle de « mes animés », « mon historique », « ma liste » ou « mes goûts », appelle my_account AVANT de répondre : tu as réellement accès à ses données, ne dis jamais le contraire.",
     "- Quand tu cites un animé, écris son titre exact et son identifiant sous la forme [anime:<id>] pour que l'interface affiche une carte.",
     "- Reste concis : 3 à 6 phrases, ou une courte liste. Pas de préambule inutile.",
     "- N'invente pas de liens de streaming.",
@@ -668,7 +669,8 @@ function buildSystemPrompt(account: AccountSnapshot): string {
       const s = account.stats;
       lines.push(
         `- Statistiques : ${s.historyEntries} animés dans l'historique, ${s.episodesWatched} épisodes vus, ` +
-          `${s.completed} terminés, ${s.watching} en cours, ${s.planned} prévus.`,
+          `${s.completed} terminés, ${s.watching} en cours, ${s.planned} prévus, ${s.favorites} favoris, ` +
+          `${s.minutesWatched} minutes visionnées.`,
       );
     }
     if (account.recentHistory?.length) {
@@ -682,8 +684,16 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     if (account.list?.length) {
       lines.push(
         `- Liste de suivi : ${account.list
-          .slice(0, 10)
+          .slice(0, 12)
           .map((item) => `${item.title} [${item.status}]`)
+          .join(", ")}`,
+      );
+    }
+    if (account.favorites?.length) {
+      lines.push(
+        `- Favoris : ${account.favorites
+          .slice(0, 10)
+          .map((item) => item.title)
           .join(", ")}`,
       );
     }
