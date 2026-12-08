@@ -590,3 +590,47 @@ h3,
     animation: none;
   }
 }
+
+/* --- Assistant IA : orbe de réflexion --------------------------------- */
+.nx-orb-core {
+  background: conic-gradient(
+    from 0deg,
+    var(--accent-light, var(--primary)),
+    var(--accent-deep, var(--primary)),
+    var(--primary),
+    var(--accent-light, var(--primary))
+  );
+  filter: blur(5px);
+  opacity: 0.5;
+  animation: nx-orb-spin 7s linear infinite;
+}
+.nx-orb-live {
+  opacity: 0.95;
+  animation-duration: 2.4s;
+}
+.nx-orb-ring {
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  animation: nx-orb-pulse 3s ease-in-out infinite;
+}
+@keyframes nx-orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes nx-orb-pulse {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.8;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-orb-core,
+  .nx-orb-ring {
+    animation: none;
+  }
+}
