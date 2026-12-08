@@ -2,8 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
+  AtSign,
   BookOpen,
   Bot,
+  ChevronRight,
   CircleAlert,
   Globe,
   Loader2,
@@ -15,6 +17,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
+import { BorderBeam } from "@/components/ui/border-beam";
 
 export const Route = createFileRoute("/ia")({
   head: () => ({
@@ -583,13 +586,35 @@ function AssistantIa() {
           </div>
 
           <div className="relative border-t border-white/10 bg-background/40 p-4 sm:p-5">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void send(input);
-              }}
-              className="flex items-end gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-2 transition focus-within:border-primary/40"
+            <BorderBeam
+              size="md"
+              colorVariant="colorful"
+              radius={18}
+              duration={7}
+              className="bg-white/[0.04] backdrop-blur"
             >
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void send(input);
+                }}
+                className="flex flex-col gap-1.5 p-2"
+              >
+                <div className="flex items-center gap-1.5 px-0.5">
+                  <span className="nx-chip" title="Contexte envoyé avec la question">
+                    <AtSign className="h-3.5 w-3.5" />
+                    <span className="sr-only">Contexte</span>
+                  </span>
+                  <span className="nx-chip" title="Mode agent : catalogue, fiches, tendances, web et compte">
+                    Agent
+                    <ChevronRight className="h-3 w-3" />
+                  </span>
+                  <span className="nx-chip" title="Le modèle est choisi automatiquement côté serveur">
+                    Auto
+                    <ChevronRight className="h-3 w-3" />
+                  </span>
+                </div>
+                <div className="flex items-end gap-2">
               <textarea
                 ref={inputRef}
                 value={input}
@@ -623,7 +648,9 @@ function AssistantIa() {
                   <ArrowUp className="h-4 w-4" strokeWidth={2.6} />
                 </button>
               )}
-            </form>
+                </div>
+              </form>
+            </BorderBeam>
             <p className="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground/80">
               <Bot className="h-3 w-3" />
               Mémoire limitée à cette conversation · les réponses peuvent contenir des erreurs
