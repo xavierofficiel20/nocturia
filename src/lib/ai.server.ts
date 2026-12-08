@@ -360,14 +360,32 @@ export interface AccountSnapshot {
     watching: number;
     paused: number;
     dropped: number;
+    favorites: number;
     episodesWatched: number;
     minutesWatched: number;
   };
-  recentHistory?: { title: string; anilistId: number; episode: number | null; watchedAt: string | null }[];
-  list?: { title: string; anilistId: number; status: string; score: number | null }[];
+  recentHistory?: {
+    title: string;
+    anilistId: number;
+    episode: number | null;
+    season: number | null;
+    watchedAt: string | null;
+  }[];
+  list?: {
+    title: string;
+    anilistId: number;
+    status: string;
+    score: number | null;
+    favorite: boolean;
+  }[];
+  favorites?: { title: string; anilistId: number }[];
+  /** Diagnostic technique (aucune donnée personnelle) pour vérifier l'accès aux données. */
+  diagnostics?: { profileIds: number; tables: Record<string, string> };
 }
 
 type Row = Record<string, unknown>;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function pickString(row: Row, keys: string[]): string | null {
   for (const key of keys) {
@@ -388,10 +406,35 @@ function pickNumber(row: Row, keys: string[]): number | null {
   return null;
 }
 
-function rowAnilistId(row: Row): number | null {
-  return pickNumber(row, ["anilist_id", "anilistId", "media_id", "mediaId", "anime_id", "animeId"]);
+function pickBoolean(row: Row, keys: string[]): boolean {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string" && value.toLowerCase() === "true") return true;
+    if (typeof value === "number" && value === 1) return true;
+  }
+  return false;
 }
 
+function rowAnilistId(row: Row): number | null {
+  return pickNumber(row, [
+    "anime_id",
+    "anilist_id",
+    "animeId",
+    "anilistId",
+    "media_id",
+    "mediaId",
+  ]);
+}
+
+/**
+ * Charge l'historique et la liste du compte connecté.
+ *
+ * Important : `watch_history` et `watch_list` sont rattachés à un PROFIL
+ * (`profile_id`), pas directement au compte (`user_id`). On résout donc les
+ * profils du compte Discord puis on interroge par `profile_id` — avec repli sur
+ * `user_id` pour les éventuelles lignes historiques.
+ */
 export async function loadAccountSnapshot(request: Request): Promise<AccountSnapshot> {
   const session = getSessionFromRequest(request);
   if (!session) return { authenticated: false };
@@ -402,89 +445,112 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
     discordId: session.discordId,
     avatar: session.avatar ?? null,
   };
+  const tables: Record<string, string> = {};
   try {
     const supabase = getSupabaseServer();
-    const [settingsResult, profilesResult, historyResult, listResult] = await Promise.all([
+    const [settingsResult, profilesResult] = await Promise.all([
       supabase.from("user_settings").select("*").eq("user_id", session.discordId).maybeSingle(),
       supabase.from("profiles").select("*").eq("user_id", session.discordId),
-      supabase
-        .from("watch_history")
-        .select("*")
-        .eq("user_id", session.discordId)
-        .order("updated_at", { ascending: false })
-        .limit(40),
-      supabase.from("watch_list").select("*").eq("user_id", session.discordId).limit(200),
     ]);
+    if (settingsResult.error) tables["user_settings"] = settingsResult.error.message;
+    if (profilesResult.error) tables["profiles"] = profilesResult.error.message;
 
-    const settings = settingsResult.data as Row | null;
+    const settings = (settingsResult.data ?? null) as Row | null;
+    const profiles = (profilesResult.data ?? []) as Row[];
+    const profileIds = profiles
+      .map((profile) => pickString(profile, ["id"]))
+      .filter((id): id is string => id != null && UUID_RE.test(id));
+
     if (settings) {
       snapshot.theme = pickString(settings, ["theme"]);
-      snapshot.preferredLanguage = pickString(settings, ["preferred_language"]);
-      snapshot.autoplay = typeof settings["autoplay"] === "boolean" ? settings["autoplay"] : null;
-      const activeId = pickString(settings, ["active_profile_id"]);
-      const profiles = (profilesResult.data ?? []) as Row[];
-      snapshot.activeProfile =
-        profiles.find((profile) => pickString(profile, ["id"]) === activeId) != null
-          ? pickString(
-              profiles.find((profile) => pickString(profile, ["id"]) === activeId) as Row,
-              ["name", "display_name"],
-            )
-          : null;
-      snapshot.profiles = profiles
-        .map((profile) => pickString(profile, ["name", "display_name"]))
-        .filter((name): name is string => Boolean(name));
+      snapshot.preferredLanguage = pickString(settings, ["preferred_language", "language"]);
+      snapshot.autoplay = pickBoolean(settings, ["autoplay"]);
     }
+    const activeId = settings ? pickString(settings, ["active_profile_id"]) : null;
+    const activeProfile = profiles.find((profile) => pickString(profile, ["id"]) === activeId) ?? profiles[0];
+    snapshot.activeProfile = activeProfile
+      ? pickString(activeProfile, ["name", "display_name"])
+      : null;
+    snapshot.profiles = profiles
+      .map((profile) => pickString(profile, ["name", "display_name"]))
+      .filter((name): name is string => Boolean(name));
 
-    const history = (historyResult.data ?? []) as Row[];
-    const list = (listResult.data ?? []) as Row[];
-    const historyIds = history.map(rowAnilistId).filter((id): id is number => id != null);
-    const listIds = list.map(rowAnilistId).filter((id): id is number => id != null);
-    const media = await animeByIds([...historyIds, ...listIds]).catch(() => new Map<number, AiAnime>());
+    const scopedRows = async (table: string, limit: number): Promise<Row[]> => {
+      const run = (byProfile: boolean) => {
+        const query = supabase.from(table).select("*").limit(limit);
+        const filtered =
+          byProfile && profileIds.length > 0
+            ? query.in("profile_id", profileIds)
+            : query.eq("user_id", session.discordId);
+        return filtered.order("updated_at", { ascending: false });
+      };
+      let result = await run(profileIds.length > 0);
+      if (result.error && profileIds.length > 0) result = await run(false);
+      if (result.error) tables[table] = result.error.message;
+      return (result.data ?? []) as Row[];
+    };
 
-    const countByStatus = (status: string) =>
-      list.filter((row) => (pickString(row, ["status"]) ?? "").toLowerCase() === status).length;
+    const [history, list] = await Promise.all([
+      scopedRows("watch_history", 80),
+      scopedRows("watch_list", 300),
+    ]);
+    snapshot.diagnostics = { profileIds: profileIds.length, tables };
+
+    const titleOfRow = (row: Row) =>
+      pickString(row, ["title", "anime_title", "name"]) ??
+      `Anime #${rowAnilistId(row) ?? 0}`;
+    const statusOf = (row: Row) => (pickString(row, ["status"]) ?? "plan_to_watch").toLowerCase();
+    const countByStatus = (statuses: string[]) =>
+      list.filter((row) => statuses.includes(statusOf(row))).length;
+    const isFavorite = (row: Row) => pickBoolean(row, ["is_favorite", "favorite"]);
 
     const episodesWatched = history.reduce(
       (total, row) => total + (pickNumber(row, ["episode", "progress", "episodes_watched"]) ?? 0),
       0,
     );
-    const minutesWatched = history.reduce(
-      (total, row) => total + (pickNumber(row, ["minutes_watched", "watch_time"]) ?? 0),
+    const secondsWatched = history.reduce(
+      (total, row) => total + (pickNumber(row, ["progress_seconds", "watched_seconds"]) ?? 0),
       0,
     );
 
     snapshot.stats = {
       historyEntries: history.length,
-      completed: countByStatus("completed"),
-      planned: countByStatus("planned"),
-      watching: countByStatus("watching") || countByStatus("current"),
-      paused: countByStatus("paused") || countByStatus("on_hold"),
-      dropped: countByStatus("dropped"),
+      completed: countByStatus(["completed", "finished"]),
+      planned: countByStatus(["plan_to_watch", "planned", "plan"]),
+      watching: countByStatus(["watching", "current"]),
+      paused: countByStatus(["paused", "on_hold"]),
+      dropped: countByStatus(["dropped"]),
+      favorites: list.filter(isFavorite).length,
       episodesWatched,
-      minutesWatched,
+      minutesWatched: Math.round(secondsWatched / 60),
     };
 
-    snapshot.recentHistory = history.slice(0, 12).map((row) => {
-      const anilistId = rowAnilistId(row) ?? 0;
-      return {
-        anilistId,
-        title: media.get(anilistId)?.title ?? `Anime #${anilistId}`,
-        episode: pickNumber(row, ["episode", "progress", "episodes_watched"]),
-        watchedAt: pickString(row, ["updated_at", "created_at", "watched_at"]),
-      };
-    });
+    snapshot.recentHistory = history.slice(0, 15).map((row) => ({
+      anilistId: rowAnilistId(row) ?? 0,
+      title: titleOfRow(row),
+      episode: pickNumber(row, ["episode", "progress", "episodes_watched"]),
+      season: pickNumber(row, ["season"]),
+      watchedAt: pickString(row, ["updated_at", "watched_at", "created_at"]),
+    }));
 
-    snapshot.list = list.slice(0, 40).map((row) => {
-      const anilistId = rowAnilistId(row) ?? 0;
-      return {
-        anilistId,
-        title: media.get(anilistId)?.title ?? `Anime #${anilistId}`,
-        status: pickString(row, ["status"]) ?? "inconnu",
-        score: pickNumber(row, ["score", "rating"]),
-      };
-    });
+    snapshot.list = list.slice(0, 60).map((row) => ({
+      anilistId: rowAnilistId(row) ?? 0,
+      title: titleOfRow(row),
+      status: statusOf(row),
+      score: pickNumber(row, ["score", "rating"]),
+      favorite: isFavorite(row),
+    }));
+
+    snapshot.favorites = list
+      .filter(isFavorite)
+      .slice(0, 30)
+      .map((row) => ({ anilistId: rowAnilistId(row) ?? 0, title: titleOfRow(row) }));
   } catch (error) {
     console.error("[AI] Snapshot du compte indisponible:", error);
+    snapshot.diagnostics = {
+      profileIds: 0,
+      tables: { global: error instanceof Error ? error.message : String(error) },
+    };
   }
   return snapshot;
 }
