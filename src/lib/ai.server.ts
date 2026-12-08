@@ -9,24 +9,57 @@
  */
 import { getSessionFromRequest } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
+import {
+  AUTO_GROQ_MODEL,
+  AUTO_NVIDIA_MODEL,
+  MODEL_FALLBACKS,
+  otherProvider,
+  resolvePlan,
+  type AiPlan,
+  type DirectProviderId,
+} from "./ai.catalog";
+import {
+  callProviderModel,
+  getAvailableProviders,
+  getProviderKey,
+  isModelUnavailableError,
+  isQuotaError,
+  providerLabel,
+  type ProviderMessage,
+  type ProviderResponse,
+} from "./ai.providers";
 
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 export const AI_MODEL = "llama-3.3-70b-versatile";
 
 /**
- * Groq retire régulièrement des modèles. Si le modèle principal n'existe plus,
- * l'assistant bascule automatiquement sur le premier modèle encore disponible.
+ * Un fournisseur retire régulièrement des modèles. Si le modèle choisi n'existe
+ * plus, l'assistant bascule sur le suivant du catalogue puis, en cas de quota
+ * épuisé, sur l'autre fournisseur (Groq ↔ NVIDIA Build).
  */
-const MODEL_FALLBACKS = ["openai/gpt-oss-120b", "llama-3.1-8b-instant", "qwen/qwen3-32b"];
 let activeModel: string | null = null;
+let activeProvider: DirectProviderId | null = null;
 
 export function getActiveModel(): string {
   return activeModel ?? AI_MODEL;
 }
 
+export function getActiveProvider(): DirectProviderId | null {
+  return activeProvider;
+}
+
 export function getGroqKey(): string | undefined {
-  const env = (typeof process !== "undefined" ? process.env : {}) as Record<string, string | undefined>;
-  return env["GROQ_API_KEY"] || env["VITE_GROQ_API_KEY"] || env["GROQ_KEY"] || undefined;
+  return getProviderKey("groq");
+}
+
+export function getNvidiaKey(): string | undefined {
+  return getProviderKey("nvidia");
+}
+
+/** Choix envoyés par l'interface : fournisseur, modèle et niveau de réflexion. */
+export interface AgentOptions {
+  provider?: unknown;
+  model?: unknown;
+  reasoning?: unknown;
 }
 
 /* ------------------------------------------------------------------ AniList */
@@ -709,7 +742,7 @@ function buildSystemPrompt(account: AccountSnapshot): string {
 /* ------------------------------------------------------------------ Boucle agent */
 
 export interface AiEvent {
-  type: "step" | "text" | "anime" | "sources" | "error" | "done";
+  type: "meta" | "step" | "text" | "anime" | "sources" | "error" | "done";
   [key: string]: unknown;
 }
 
@@ -718,73 +751,59 @@ interface ChatMessage {
   content: string;
 }
 
-interface GroqMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
-  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
-  tool_call_id?: string;
+type GroqMessage = ProviderMessage;
+type GroqResponse = ProviderResponse;
+
+interface CallOutcome {
+  payload: ProviderResponse;
+  plan: AiPlan;
 }
 
-interface GroqResponse {
-  choices?: {
-    message?: {
-      role?: string;
-      content?: string | null;
-      tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
-    };
-  }[];
-  error?: { message?: string };
-}
-
-async function callGroq(
-  messages: GroqMessage[],
-  key: string,
-  model: string = getActiveModel(),
-): Promise<GroqResponse> {
-  const response = await fetch(GROQ_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model,
-      messages,
-      tools: TOOLS,
-      tool_choice: "auto",
-      temperature: 0.6,
-      max_tokens: 1100,
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  const payload = (await response.json().catch(() => ({}))) as GroqResponse;
-  if (!response.ok) {
-    const detail = payload.error?.message ?? `HTTP ${response.status}`;
-    throw new Error(`Groq ${response.status}: ${detail}`);
-  }
-  return payload;
-}
-
-const MODEL_UNAVAILABLE =
-  /decommission|de-commission|not found|does not exist|no longer supported|unsupported model|invalid model|model_not_found|not supported/i;
-
-async function callGroqWithFallback(
-  messages: GroqMessage[],
-  key: string,
-): Promise<GroqResponse> {
-  const candidates = [activeModel, AI_MODEL, ...MODEL_FALLBACKS].filter(
-    (model): model is string => typeof model === "string" && model.length > 0,
-  );
+/**
+ * Appelle le plan retenu, puis bascule sur le modèle suivant du même
+ * fournisseur (modèle retiré) ou sur l'autre fournisseur (quota épuisé).
+ */
+async function callModel(messages: GroqMessage[], plan: AiPlan): Promise<CallOutcome> {
+  const available = getAvailableProviders();
+  const order: DirectProviderId[] = [plan.provider, otherProvider(plan.provider)];
   let lastError: unknown = null;
-  for (const model of [...new Set(candidates)]) {
-    try {
-      const payload = await callGroq(messages, key, model);
-      activeModel = model;
-      return payload;
-    } catch (error) {
-      lastError = error;
-      const message = error instanceof Error ? error.message : String(error);
-      if (!MODEL_UNAVAILABLE.test(message)) throw error;
+
+  for (const provider of order) {
+    if (!available.includes(provider)) continue;
+    const preferred =
+      provider === plan.provider
+        ? plan.model
+        : provider === "groq"
+          ? AUTO_GROQ_MODEL
+          : AUTO_NVIDIA_MODEL;
+    const candidates = [preferred, ...MODEL_FALLBACKS[provider]].filter(
+      (model, index, list) =>
+        typeof model === "string" && model.length > 0 && list.indexOf(model) === index,
+    );
+
+    for (const model of candidates) {
+      try {
+        const result = await callProviderModel({
+          provider,
+          model,
+          reasoning: plan.reasoning,
+          messages,
+          tools: TOOLS,
+        });
+        activeModel = result.model;
+        activeProvider = provider;
+        return { payload: result.payload, plan: { ...plan, provider, model: result.model } };
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        if (isQuotaError(message)) break;
+        if (isModelUnavailableError(message)) continue;
+        throw error;
+      }
     }
   }
-  throw lastError ?? new Error("Aucun modèle Groq disponible");
+
+  throw lastError ?? new Error("Aucun fournisseur IA disponible.");
 }
 
 function summarizeToolResult(name: string, result: unknown): string {
@@ -813,17 +832,38 @@ export async function runAgent(
   request: Request,
   history: ChatMessage[],
   emit: (event: AiEvent) => void,
+  options: AgentOptions = {},
 ): Promise<void> {
-  const key = getGroqKey();
-  if (!key) {
+  const available = getAvailableProviders();
+  if (available.length === 0) {
     emit({
       type: "error",
       message:
-        "La clé Groq n'est pas configurée. Ajoute GROQ_API_KEY dans les variables d'environnement pour activer l'assistant.",
+        "Aucune clé IA n'est configurée. Ajoute GROQ_API_KEY et/ou NVIDIA_API_KEY dans les variables d'environnement pour activer l'assistant.",
     });
     emit({ type: "done" });
     return;
   }
+
+  const lastUserMessage =
+    [...history].reverse().find((message) => message.role === "user")?.content ?? "";
+  let plan = resolvePlan({
+    provider: options.provider,
+    model: options.model,
+    reasoning: options.reasoning,
+    lastUserMessage,
+    turns: history.length,
+    available,
+  });
+  const announced = { provider: plan.provider, model: plan.model };
+  emit({
+    type: "meta",
+    provider: plan.provider,
+    providerLabel: providerLabel(plan.provider),
+    model: plan.model,
+    reasoning: plan.reasoning,
+    reason: plan.reason,
+  });
 
   const account = await loadAccountSnapshot(request);
   const messages: GroqMessage[] = [
@@ -838,8 +878,19 @@ export async function runAgent(
   const collectedSources: WebResult[] = [];
 
   for (let turn = 0; turn < 4; turn += 1) {
-    const response = await callGroqWithFallback(messages, key);
-    const message = response.choices?.[0]?.message;
+    const outcome = await callModel(messages, plan);
+    plan = outcome.plan;
+    if (turn === 0 && (plan.provider !== announced.provider || plan.model !== announced.model)) {
+      emit({
+        type: "meta",
+        provider: plan.provider,
+        providerLabel: providerLabel(plan.provider),
+        model: plan.model,
+        reasoning: plan.reasoning,
+        reason: "repli",
+      });
+    }
+    const message = outcome.payload.choices?.[0]?.message;
     if (!message) {
       emit({ type: "error", message: "Réponse vide du service IA." });
       break;
