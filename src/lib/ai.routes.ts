@@ -1,5 +1,5 @@
 import { getSessionFromRequest } from "./auth.server";
-import { AI_MODEL, getActiveModel, getGroqKey, runAgent, type AiEvent } from "./ai.server";
+import { AI_MODEL, getActiveModel, getGroqKey, loadAccountSnapshot, runAgent, type AiEvent } from "./ai.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -144,11 +144,21 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
 
   if (path === "/api/ai/status") {
     const session = getSessionFromRequest(request);
+    const account = session ? await loadAccountSnapshot(request) : null;
     return json({
       ok: true,
       configured: Boolean(getGroqKey()),
       model: getActiveModel(),
       authenticated: Boolean(session),
+      account: account
+        ? {
+            profiles: account.profiles?.length ?? 0,
+            historyEntries: account.stats?.historyEntries ?? 0,
+            listEntries: account.list?.length ?? 0,
+            favorites: account.stats?.favorites ?? 0,
+            tables: account.diagnostics?.tables ?? {},
+          }
+        : null,
     });
   }
 
