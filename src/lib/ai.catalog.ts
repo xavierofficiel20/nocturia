@@ -61,17 +61,17 @@ export const AI_MODELS: AiModelInfo[] = [
     fast: false,
   },
   {
-    id: "meta/llama-3.3-70b-instruct",
-    label: "Llama 3.3 70B",
+    id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    label: "Nemotron 3 Nano",
     provider: "nvidia",
     blurb: "Polyvalent, hébergé par NVIDIA",
     tools: true,
-    reasoning: false,
-    fast: false,
+    reasoning: true,
+    fast: true,
   },
   {
-    id: "nvidia/llama-3.3-nemotron-super-49b-v1.5",
-    label: "Nemotron Super 49B",
+    id: "nvidia/nemotron-3-ultra-550b-a55b",
+    label: "Nemotron 3 Ultra",
     provider: "nvidia",
     blurb: "Analyse poussée, recommandations fines",
     tools: true,
@@ -79,17 +79,17 @@ export const AI_MODELS: AiModelInfo[] = [
     fast: false,
   },
   {
-    id: "deepseek-ai/deepseek-r1",
-    label: "DeepSeek R1",
+    id: "mistralai/mistral-large-4-1t-a52b",
+    label: "Mistral Large 4",
     provider: "nvidia",
-    blurb: "Réflexion longue, réponses détaillées",
-    tools: false,
-    reasoning: true,
+    blurb: "Rédaction et synthèse soignées",
+    tools: true,
+    reasoning: false,
     fast: false,
   },
   {
-    id: "meta/llama-3.1-8b-instruct",
-    label: "Llama 3.1 8B",
+    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    label: "Nemotron 3.5 Lightning",
     provider: "nvidia",
     blurb: "Léger, réponses courtes",
     tools: true,
@@ -148,7 +148,7 @@ export const DEFAULT_REASONING: ReasoningLevel = "low";
 
 /** Modèles utilisés quand l'utilisateur laisse le choix automatique. */
 export const AUTO_GROQ_MODEL = "llama-3.3-70b-versatile";
-export const AUTO_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct";
+export const AUTO_NVIDIA_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
 
 /** Seuils du mode Auto : en dessous, on reste sur Groq. */
 export const AUTO_SMALL_MAX_CHARS = 220;
@@ -256,9 +256,10 @@ export function resolvePlan(input: PlanInput): AiPlan {
 export const MODEL_FALLBACKS: Record<DirectProviderId, string[]> = {
   groq: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant", "qwen/qwen3-32b"],
   nvidia: [
-    "meta/llama-3.3-70b-instruct",
-    "nvidia/llama-3.3-nemotron-super-49b-v1.5",
-    "meta/llama-3.1-8b-instruct",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "mistralai/mistral-large-4-1t-a52b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
   ],
 };
 
