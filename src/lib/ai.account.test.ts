@@ -108,11 +108,11 @@ const h = vi.hoisted(() => {
       then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => {
         let rows = tables[table] ?? [];
         if (column === "profile_id" && Array.isArray(values)) {
-          rows = rows.filter((row) => values!.includes(row.profile_id));
+          rows = rows.filter((row) => values!.includes(row["profile_id"]));
         } else if (column === "user_id") {
           if (table === "profiles") {
             // `profiles` a bien une colonne user_id : c'est le point d'entrée.
-            rows = rows.filter((row) => values!.includes(row.user_id));
+            rows = rows.filter((row) => values!.includes(row["user_id"]));
           } else {
             // watch_history / watch_list n'ont pas de user_id : le vrai Supabase
             // renvoie une erreur, et l'ancien code n'obtenait donc jamais de ligne.
