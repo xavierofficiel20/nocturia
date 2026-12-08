@@ -13,6 +13,17 @@ import { getSupabaseServer } from "./supabase.server";
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 export const AI_MODEL = "llama-3.3-70b-versatile";
 
+/**
+ * Groq retire régulièrement des modèles. Si le modèle principal n'existe plus,
+ * l'assistant bascule automatiquement sur le premier modèle encore disponible.
+ */
+const MODEL_FALLBACKS = ["openai/gpt-oss-120b", "llama-3.1-8b-instant", "qwen/qwen3-32b"];
+let activeModel: string | null = null;
+
+export function getActiveModel(): string {
+  return activeModel ?? AI_MODEL;
+}
+
 export function getGroqKey(): string | undefined {
   const env = (typeof process !== "undefined" ? process.env : {}) as Record<string, string | undefined>;
   return env["GROQ_API_KEY"] || env["VITE_GROQ_API_KEY"] || env["GROQ_KEY"] || undefined;
@@ -649,12 +660,16 @@ interface GroqResponse {
   error?: { message?: string };
 }
 
-async function callGroq(messages: GroqMessage[], key: string): Promise<GroqResponse> {
+async function callGroq(
+  messages: GroqMessage[],
+  key: string,
+  model: string = getActiveModel(),
+): Promise<GroqResponse> {
   const response = await fetch(GROQ_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
-      model: AI_MODEL,
+      model,
       messages,
       tools: TOOLS,
       tool_choice: "auto",
@@ -666,9 +681,34 @@ async function callGroq(messages: GroqMessage[], key: string): Promise<GroqRespo
   const payload = (await response.json().catch(() => ({}))) as GroqResponse;
   if (!response.ok) {
     const detail = payload.error?.message ?? `HTTP ${response.status}`;
-    throw new Error(detail);
+    throw new Error(`Groq ${response.status}: ${detail}`);
   }
   return payload;
+}
+
+const MODEL_UNAVAILABLE =
+  /decommission|de-commission|not found|does not exist|no longer supported|unsupported model|invalid model|model_not_found|not supported/i;
+
+async function callGroqWithFallback(
+  messages: GroqMessage[],
+  key: string,
+): Promise<GroqResponse> {
+  const candidates = [activeModel, AI_MODEL, ...MODEL_FALLBACKS].filter(
+    (model): model is string => typeof model === "string" && model.length > 0,
+  );
+  let lastError: unknown = null;
+  for (const model of [...new Set(candidates)]) {
+    try {
+      const payload = await callGroq(messages, key, model);
+      activeModel = model;
+      return payload;
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!MODEL_UNAVAILABLE.test(message)) throw error;
+    }
+  }
+  throw lastError ?? new Error("Aucun modèle Groq disponible");
 }
 
 function summarizeToolResult(name: string, result: unknown): string {
@@ -722,7 +762,7 @@ export async function runAgent(
   const collectedSources: WebResult[] = [];
 
   for (let turn = 0; turn < 4; turn += 1) {
-    const response = await callGroq(messages, key);
+    const response = await callGroqWithFallback(messages, key);
     const message = response.choices?.[0]?.message;
     if (!message) {
       emit({ type: "error", message: "Réponse vide du service IA." });
