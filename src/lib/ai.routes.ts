@@ -5,8 +5,9 @@ import {
   DEFAULT_REASONING,
   PROVIDER_OPTIONS,
   REASONING_LEVELS,
+  mergeModels,
 } from "./ai.catalog";
-import { getAvailableProviders, isProviderConfigured } from "./ai.providers";
+import { getAvailableProviders, isProviderConfigured, listProviderModels } from "./ai.providers";
 import { AI_MODEL, getActiveModel, getGroqKey, loadAccountSnapshot, runAgent, type AiEvent } from "./ai.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
@@ -165,6 +166,12 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
     const session = getSessionFromRequest(request);
     const account = session ? await loadAccountSnapshot(request) : null;
     const available = getAvailableProviders();
+    // Liste réelle des modèles : évite de proposer un modèle retiré (410 Gone).
+    const [groqLive, nvidiaLive] = await Promise.all([
+      isProviderConfigured("groq") ? listProviderModels("groq") : Promise.resolve([] as string[]),
+      isProviderConfigured("nvidia") ? listProviderModels("nvidia") : Promise.resolve([] as string[]),
+    ]);
+    const liveCatalog = [...mergeModels("groq", groqLive), ...mergeModels("nvidia", nvidiaLive)];
     return json({
       ok: true,
       configured: available.length > 0,
@@ -174,7 +181,9 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
         nvidia: isProviderConfigured("nvidia"),
         available,
       },
-      models: AI_MODELS,
+      models: liveCatalog.length > 0 ? liveCatalog : AI_MODELS,
+      nvidiaModels: nvidiaLive.length,
+      groqModels: groqLive.length,
       reasoningLevels: REASONING_LEVELS.map(({ id, label, hint }) => ({ id, label, hint })),
       providerOptions: PROVIDER_OPTIONS,
       defaults: { provider: DEFAULT_PROVIDER, reasoning: DEFAULT_REASONING },
