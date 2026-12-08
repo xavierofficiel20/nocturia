@@ -1,5 +1,5 @@
 import { getSessionFromRequest } from "./auth.server";
-import { AI_MODEL, getGroqKey, runAgent, type AiEvent } from "./ai.server";
+import { AI_MODEL, getActiveModel, getGroqKey, runAgent, type AiEvent } from "./ai.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -102,13 +102,21 @@ async function handleChat(request: Request): Promise<Response> {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         console.error("[AI] Échec de l'assistant:", detail);
-        send({
-          type: "error",
-          message:
-            detail.includes("401") || detail.toLowerCase().includes("invalid api key")
-              ? "La clé Groq est refusée. Vérifie la variable GROQ_API_KEY."
-              : "L'assistant est momentanément indisponible. Réessaie dans un instant.",
-        });
+        const lower = detail.toLowerCase();
+        let message = "L'assistant est momentanément indisponible. Réessaie dans un instant.";
+        if (lower.includes("401") || lower.includes("invalid api key")) {
+          message = "La clé Groq est refusée. Vérifie la variable GROQ_API_KEY.";
+        } else if (lower.includes("429") || lower.includes("rate limit") || lower.includes("quota")) {
+          message =
+            "Groq limite les requêtes (quota ou crédits épuisés). Patiente une minute avant de réessayer.";
+        } else if (lower.includes("403")) {
+          message = "La clé Groq n'a pas accès au modèle demandé (403).";
+        } else if (lower.includes("decommission") || lower.includes("model")) {
+          message = "Le modèle Groq n'est plus disponible. Un autre modèle a été essayé.";
+        } else if (lower.includes("timeout") || lower.includes("aborted")) {
+          message = "Groq met trop de temps à répondre. Réessaie avec une question plus courte.";
+        }
+        send({ type: "error", message, detail: detail.slice(0, 300) });
         send({ type: "done" });
       } finally {
         closed = true;
@@ -139,7 +147,7 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
     return json({
       ok: true,
       configured: Boolean(getGroqKey()),
-      model: AI_MODEL,
+      model: getActiveModel(),
       authenticated: Boolean(session),
     });
   }
