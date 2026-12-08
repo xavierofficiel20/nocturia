@@ -102,13 +102,13 @@ describe("sélection manuelle", () => {
   it("utilise le modèle demandé s'il correspond au fournisseur", () => {
     const plan = resolvePlan({
       provider: "nvidia",
-      model: "deepseek-ai/deepseek-r1",
+      model: "nvidia/nemotron-3-ultra-550b-a55b",
       lastUserMessage: "Bonjour",
       turns: 0,
       available: [...both],
     });
 
-    expect(plan.model).toBe("deepseek-ai/deepseek-r1");
+    expect(plan.model).toBe("nvidia/nemotron-3-ultra-550b-a55b");
   });
 
   it("replie sur un fournisseur configuré si la clé demandée manque", () => {
