@@ -95,9 +95,9 @@ const h = vi.hoisted(() => {
         queries.push({ table, filter: "in", column: col });
         return chain;
       },
-      eq: (col: string) => {
+      eq: (col: string, val: unknown) => {
         column = col;
-        values = undefined;
+        values = [val];
         queries.push({ table, filter: "eq", column: col });
         return chain;
       },
@@ -110,12 +110,17 @@ const h = vi.hoisted(() => {
         if (column === "profile_id" && Array.isArray(values)) {
           rows = rows.filter((row) => values!.includes(row.profile_id));
         } else if (column === "user_id") {
-          // Aucune de ces tables n'a de colonne user_id : le vrai Supabase
-          // renvoie une erreur, et l'ancien code n'obtenait donc jamais de ligne.
-          return Promise.resolve({
-            data: null,
-            error: { message: `column ${table}.user_id does not exist` },
-          }).then(resolve, reject);
+          if (table === "profiles") {
+            // `profiles` a bien une colonne user_id : c'est le point d'entrée.
+            rows = rows.filter((row) => values!.includes(row.user_id));
+          } else {
+            // watch_history / watch_list n'ont pas de user_id : le vrai Supabase
+            // renvoie une erreur, et l'ancien code n'obtenait donc jamais de ligne.
+            return Promise.resolve({
+              data: null,
+              error: { message: `column ${table}.user_id does not exist` },
+            }).then(resolve, reject);
+          }
         }
         return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
       },
