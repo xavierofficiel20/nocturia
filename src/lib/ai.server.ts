@@ -15,7 +15,7 @@ export const AI_MODEL = "llama-3.3-70b-versatile";
 
 export function getGroqKey(): string | undefined {
   const env = (typeof process !== "undefined" ? process.env : {}) as Record<string, string | undefined>;
-  return env.GROQ_API_KEY || env.VITE_GROQ_API_KEY || env.GROQ_KEY || undefined;
+  return env["GROQ_API_KEY"] || env["VITE_GROQ_API_KEY"] || env["GROQ_KEY"] || undefined;
 }
 
 /* ------------------------------------------------------------------ AniList */
@@ -164,12 +164,12 @@ async function searchAnime(args: {
     perPage: limit,
     sort: [sort],
     type: "ANIME",
+    ...(args.query ? { search: args.query } : {}),
+    ...(args.genre ? { genre: args.genre } : {}),
+    ...(args.year && Number.isFinite(args.year) ? { seasonYear: Math.trunc(args.year) } : {}),
+    ...(args.format && FORMATS.has(args.format) ? { format: args.format } : {}),
+    ...(args.season && SEASONS.has(args.season) ? { season: args.season } : {}),
   };
-  if (args.query) variables.search = args.query;
-  if (args.genre) variables.genre = args.genre;
-  if (args.year && Number.isFinite(args.year)) variables.seasonYear = Math.trunc(args.year);
-  if (args.format && FORMATS.has(args.format)) variables.format = args.format;
-  if (args.season && SEASONS.has(args.season)) variables.season = args.season;
 
   const data = await anilistQuery<{ Page?: { media?: RawMedia[] } }>(
     `query ($page: Int, $perPage: Int, $type: MediaType, $search: String, $genre: String,
@@ -409,7 +409,7 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
     if (settings) {
       snapshot.theme = pickString(settings, ["theme"]);
       snapshot.preferredLanguage = pickString(settings, ["preferred_language"]);
-      snapshot.autoplay = typeof settings.autoplay === "boolean" ? settings.autoplay : null;
+      snapshot.autoplay = typeof settings["autoplay"] === "boolean" ? settings["autoplay"] : null;
       const activeId = pickString(settings, ["active_profile_id"]);
       const profiles = (profilesResult.data ?? []) as Row[];
       snapshot.activeProfile =
@@ -679,9 +679,9 @@ function summarizeToolResult(name: string, result: unknown): string {
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
     if (name === "my_account") {
-      return record.authenticated ? "Compte connecté lu" : "Aucune session active";
+      return record["authenticated"] ? "Compte connecté lu" : "Aucune session active";
     }
-    if (record.anime) return "Fiche chargée";
+    if (record["anime"]) return "Fiche chargée";
   }
   return "Terminé";
 }
@@ -756,18 +756,34 @@ export async function runAgent(
       let result: unknown;
       try {
         if (name === "search_catalogue") {
-          result = await searchAnime(args as Parameters<typeof searchAnime>[0]);
+          const query = typeof args["query"] === "string" ? args["query"] : undefined;
+          const genre = typeof args["genre"] === "string" ? args["genre"] : undefined;
+          const year = typeof args["year"] === "number" ? args["year"] : undefined;
+          const format = typeof args["format"] === "string" ? args["format"] : undefined;
+          const sort = typeof args["sort"] === "string" ? args["sort"] : undefined;
+          const limit = typeof args["limit"] === "number" ? args["limit"] : undefined;
+          result = await searchAnime({
+            ...(query ? { query } : {}),
+            ...(genre ? { genre } : {}),
+            ...(year ? { year } : {}),
+            ...(format ? { format } : {}),
+            ...(sort ? { sort } : {}),
+            ...(limit ? { limit } : {}),
+          });
         } else if (name === "anime_details") {
-          result = await getAnimeDetails(Number(args.id));
+          result = await getAnimeDetails(Number(args["id"]));
         } else if (name === "trending") {
+          const season = typeof args["season"] === "string" ? args["season"] : undefined;
+          const year = typeof args["year"] === "number" ? args["year"] : undefined;
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 10;
           result = await searchAnime({
             sort: "TRENDING_DESC",
-            season: args.season as string | undefined,
-            year: args.year as number | undefined,
-            limit: (args.limit as number | undefined) ?? 10,
+            limit,
+            ...(season ? { season } : {}),
+            ...(year ? { year } : {}),
           });
         } else if (name === "web_search") {
-          result = await webSearch(String(args.query ?? ""));
+          result = await webSearch(String(args["query"] ?? ""));
         } else if (name === "my_account") {
           result = account;
         } else {
