@@ -1,4 +1,12 @@
 import { getSessionFromRequest } from "./auth.server";
+import {
+  AI_MODELS,
+  DEFAULT_PROVIDER,
+  DEFAULT_REASONING,
+  PROVIDER_OPTIONS,
+  REASONING_LEVELS,
+} from "./ai.catalog";
+import { getAvailableProviders, isProviderConfigured } from "./ai.providers";
 import { AI_MODEL, getActiveModel, getGroqKey, loadAccountSnapshot, runAgent, type AiEvent } from "./ai.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
@@ -34,6 +42,12 @@ function rateLimited(request: Request): boolean {
 
 interface ChatBody {
   messages?: { role?: unknown; content?: unknown }[];
+  /** "auto" | "groq" | "nvidia" */
+  provider?: unknown;
+  /** Identifiant de modèle du catalogue. */
+  model?: unknown;
+  /** "off" | "low" | "medium" | "high" */
+  reasoning?: unknown;
 }
 
 function parseHistory(body: ChatBody): { role: "user" | "assistant"; content: string }[] {
@@ -98,23 +112,28 @@ async function handleChat(request: Request): Promise<Response> {
         }
       };
       try {
-        await runAgent(request, history, send);
+        await runAgent(request, history, send, {
+          provider: body.provider,
+          model: body.model,
+          reasoning: body.reasoning,
+        });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         console.error("[AI] Échec de l'assistant:", detail);
         const lower = detail.toLowerCase();
         let message = "L'assistant est momentanément indisponible. Réessaie dans un instant.";
         if (lower.includes("401") || lower.includes("invalid api key")) {
-          message = "La clé Groq est refusée. Vérifie la variable GROQ_API_KEY.";
+          message =
+            "La clé IA est refusée. Vérifie GROQ_API_KEY et NVIDIA_API_KEY dans les variables d'environnement.";
         } else if (lower.includes("429") || lower.includes("rate limit") || lower.includes("quota")) {
           message =
-            "Groq limite les requêtes (quota ou crédits épuisés). Patiente une minute avant de réessayer.";
+            "Les fournisseurs IA limitent les requêtes (quota ou crédits épuisés). Patiente une minute, ou choisis un autre fournisseur dans les réglages de l'assistant.";
         } else if (lower.includes("403")) {
-          message = "La clé Groq n'a pas accès au modèle demandé (403).";
+          message = "La clé IA n'a pas accès au modèle demandé (403). Choisis un autre modèle.";
         } else if (lower.includes("decommission") || lower.includes("model")) {
-          message = "Le modèle Groq n'est plus disponible. Un autre modèle a été essayé.";
+          message = "Le modèle demandé n'est plus disponible. Un autre modèle a été essayé.";
         } else if (lower.includes("timeout") || lower.includes("aborted")) {
-          message = "Groq met trop de temps à répondre. Réessaie avec une question plus courte.";
+          message = "Le service IA met trop de temps à répondre. Réessaie avec une question plus courte.";
         }
         send({ type: "error", message, detail: detail.slice(0, 300) });
         send({ type: "done" });
@@ -145,10 +164,20 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   if (path === "/api/ai/status") {
     const session = getSessionFromRequest(request);
     const account = session ? await loadAccountSnapshot(request) : null;
+    const available = getAvailableProviders();
     return json({
       ok: true,
-      configured: Boolean(getGroqKey()),
+      configured: available.length > 0,
       model: getActiveModel(),
+      providers: {
+        groq: isProviderConfigured("groq"),
+        nvidia: isProviderConfigured("nvidia"),
+        available,
+      },
+      models: AI_MODELS,
+      reasoningLevels: REASONING_LEVELS.map(({ id, label, hint }) => ({ id, label, hint })),
+      providerOptions: PROVIDER_OPTIONS,
+      defaults: { provider: DEFAULT_PROVIDER, reasoning: DEFAULT_REASONING },
       authenticated: Boolean(session),
       account: account
         ? {
