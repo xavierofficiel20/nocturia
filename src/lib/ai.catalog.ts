@@ -1,0 +1,263 @@
+/**
+ * Nocturia — catalogue des modèles IA et logique du mode « Auto ».
+ *
+ * Module volontairement pur (aucun secret, aucune dépendance Node) : il est
+ * importé à la fois par le serveur (routage des requêtes) et par l'interface
+ * (sélecteurs de modèle / niveau de réflexion).
+ */
+
+export type ProviderId = "auto" | "groq" | "nvidia";
+export type DirectProviderId = "groq" | "nvidia";
+export type ReasoningLevel = "off" | "low" | "medium" | "high";
+
+export interface AiModelInfo {
+  id: string;
+  label: string;
+  provider: DirectProviderId;
+  blurb: string;
+  /** Le modèle accepte les appels d'outils (recherche, fiche, compte). */
+  tools: boolean;
+  /** Le modèle accepte un paramètre de réflexion. */
+  reasoning: boolean;
+  /** Modèle léger, adapté aux petites questions. */
+  fast: boolean;
+}
+
+export const AI_MODELS: AiModelInfo[] = [
+  {
+    id: "llama-3.3-70b-versatile",
+    label: "Llama 3.3 70B",
+    provider: "groq",
+    blurb: "Polyvalent et très rapide",
+    tools: true,
+    reasoning: false,
+    fast: false,
+  },
+  {
+    id: "openai/gpt-oss-120b",
+    label: "GPT-OSS 120B",
+    provider: "groq",
+    blurb: "Raisonnement, outils, réponses posées",
+    tools: true,
+    reasoning: true,
+    fast: false,
+  },
+  {
+    id: "llama-3.1-8b-instant",
+    label: "Llama 3.1 8B Instant",
+    provider: "groq",
+    blurb: "Ultra rapide, petites questions",
+    tools: true,
+    reasoning: false,
+    fast: true,
+  },
+  {
+    id: "qwen/qwen3-32b",
+    label: "Qwen 3 32B",
+    provider: "groq",
+    blurb: "Bon équilibre analyse / vitesse",
+    tools: true,
+    reasoning: true,
+    fast: false,
+  },
+  {
+    id: "meta/llama-3.3-70b-instruct",
+    label: "Llama 3.3 70B",
+    provider: "nvidia",
+    blurb: "Polyvalent, hébergé par NVIDIA",
+    tools: true,
+    reasoning: false,
+    fast: false,
+  },
+  {
+    id: "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+    label: "Nemotron Super 49B",
+    provider: "nvidia",
+    blurb: "Analyse poussée, recommandations fines",
+    tools: true,
+    reasoning: true,
+    fast: false,
+  },
+  {
+    id: "deepseek-ai/deepseek-r1",
+    label: "DeepSeek R1",
+    provider: "nvidia",
+    blurb: "Réflexion longue, réponses détaillées",
+    tools: false,
+    reasoning: true,
+    fast: false,
+  },
+  {
+    id: "meta/llama-3.1-8b-instruct",
+    label: "Llama 3.1 8B",
+    provider: "nvidia",
+    blurb: "Léger, réponses courtes",
+    tools: true,
+    reasoning: false,
+    fast: true,
+  },
+];
+
+export interface ReasoningOption {
+  id: ReasoningLevel;
+  label: string;
+  hint: string;
+  maxTokens: number;
+  temperature: number;
+}
+
+export const REASONING_LEVELS: ReasoningOption[] = [
+  {
+    id: "off",
+    label: "Direct",
+    hint: "Réponse immédiate, sans détour",
+    maxTokens: 700,
+    temperature: 0.7,
+  },
+  {
+    id: "low",
+    label: "Léger",
+    hint: "Un peu de recul, reste rapide",
+    maxTokens: 1000,
+    temperature: 0.6,
+  },
+  {
+    id: "medium",
+    label: "Standard",
+    hint: "Analyse équilibrée",
+    maxTokens: 1400,
+    temperature: 0.5,
+  },
+  {
+    id: "high",
+    label: "Approfondi",
+    hint: "Analyse poussée, plus lent",
+    maxTokens: 2000,
+    temperature: 0.35,
+  },
+];
+
+export const PROVIDER_OPTIONS: { id: ProviderId; label: string; hint: string }[] = [
+  { id: "auto", label: "Auto", hint: "Groq pour les petites questions, NVIDIA dès que ça devient lourd" },
+  { id: "groq", label: "Groq", hint: "Latence minimale, quota plus serré" },
+  { id: "nvidia", label: "NVIDIA Build", hint: "Quota plus large, modèles d'analyse" },
+];
+
+export const DEFAULT_PROVIDER: ProviderId = "auto";
+export const DEFAULT_REASONING: ReasoningLevel = "low";
+
+/** Modèles utilisés quand l'utilisateur laisse le choix automatique. */
+export const AUTO_GROQ_MODEL = "llama-3.3-70b-versatile";
+export const AUTO_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct";
+
+/** Seuils du mode Auto : en dessous, on reste sur Groq. */
+export const AUTO_SMALL_MAX_CHARS = 220;
+export const AUTO_SMALL_MAX_TURNS = 8;
+
+const HEAVY_INTENT =
+  /(analyse|analyser|compare|comparer|explique|expliquer|r[ée]sume|r[ée]sumer|d[ée]taille|d[ée]tailler|pourquoi|recommand|conseille|classement|palmar[èe]s|top\s*\d+|liste|plan|strat[ée]gie)/i;
+
+export function modelsForProvider(provider: DirectProviderId): AiModelInfo[] {
+  return AI_MODELS.filter((model) => model.provider === provider);
+}
+
+export function findModel(id: string | null | undefined): AiModelInfo | undefined {
+  if (!id) return undefined;
+  return AI_MODELS.find((model) => model.id === id);
+}
+
+export function normalizeProvider(value: unknown): ProviderId {
+  return value === "groq" || value === "nvidia" || value === "auto" ? value : DEFAULT_PROVIDER;
+}
+
+export function normalizeReasoning(value: unknown): ReasoningLevel {
+  return value === "off" || value === "low" || value === "medium" || value === "high"
+    ? value
+    : DEFAULT_REASONING;
+}
+
+export function reasoningProfile(level: ReasoningLevel): ReasoningOption {
+  return REASONING_LEVELS.find((option) => option.id === level) ?? REASONING_LEVELS[1]!;
+}
+
+export function otherProvider(provider: DirectProviderId): DirectProviderId {
+  return provider === "groq" ? "nvidia" : "groq";
+}
+
+/**
+ * Une « petite requête » : question courte, conversation courte et pas
+ * d'intention lourde (analyse, comparaison, recommandation…).
+ */
+export function isAutoSmallRequest(lastUserMessage: string, turns: number): boolean {
+  const text = lastUserMessage.trim();
+  if (text.length === 0) return true;
+  if (text.length > AUTO_SMALL_MAX_CHARS) return false;
+  if (turns > AUTO_SMALL_MAX_TURNS) return false;
+  return !HEAVY_INTENT.test(text);
+}
+
+export type PlanReason = "manuel" | "auto-petite" | "auto-volumineuse" | "repli";
+
+export interface AiPlan {
+  provider: DirectProviderId;
+  model: string;
+  reasoning: ReasoningLevel;
+  reason: PlanReason;
+  requestedProvider: ProviderId;
+}
+
+export interface PlanInput {
+  provider?: unknown;
+  model?: unknown;
+  reasoning?: unknown;
+  lastUserMessage: string;
+  turns: number;
+  /** Fournisseurs réellement configurés (clé présente). */
+  available: DirectProviderId[];
+}
+
+/**
+ * Choisit le fournisseur et le modèle :
+ *  - mode manuel : le fournisseur demandé (repli si sa clé manque) ;
+ *  - mode Auto : Groq pour une petite requête, NVIDIA dès que la demande
+ *    devient volumineuse — et bascule d'un fournisseur à l'autre si besoin.
+ */
+export function resolvePlan(input: PlanInput): AiPlan {
+  const requested = normalizeProvider(input.provider);
+  const reasoning = normalizeReasoning(input.reasoning);
+  const available: DirectProviderId[] =
+    input.available.length > 0 ? input.available : ["groq"];
+
+  let provider: DirectProviderId;
+  let reason: PlanReason;
+
+  if (requested === "auto") {
+    const small = isAutoSmallRequest(input.lastUserMessage, input.turns);
+    const preferred: DirectProviderId = small ? "groq" : "nvidia";
+    provider = available.includes(preferred) ? preferred : available[0]!;
+    reason = small ? "auto-petite" : "auto-volumineuse";
+  } else {
+    provider = requested;
+    reason = "manuel";
+    if (!available.includes(provider)) {
+      provider = available[0]!;
+      reason = "repli";
+    }
+  }
+
+  const explicit = findModel(typeof input.model === "string" ? input.model : undefined);
+  const fallbackModel = provider === "groq" ? AUTO_GROQ_MODEL : AUTO_NVIDIA_MODEL;
+  const model = explicit && explicit.provider === provider ? explicit.id : fallbackModel;
+
+  return { provider, model, reasoning, reason, requestedProvider: requested };
+}
+
+/** Ordre des modèles à essayer chez un même fournisseur. */
+export const MODEL_FALLBACKS: Record<DirectProviderId, string[]> = {
+  groq: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant", "qwen/qwen3-32b"],
+  nvidia: [
+    "meta/llama-3.3-70b-instruct",
+    "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+    "meta/llama-3.1-8b-instruct",
+  ],
+};
