@@ -312,8 +312,9 @@ function AssistantIa() {
     setMessages((current) => {
       const next = [...current];
       for (let index = next.length - 1; index >= 0; index -= 1) {
-        if (next[index].role === "assistant") {
-          next[index] = patch(next[index]);
+        const candidate = next[index];
+        if (candidate && candidate.role === "assistant") {
+          next[index] = patch(candidate);
           break;
         }
       }
@@ -359,30 +360,32 @@ function AssistantIa() {
         let text = "";
 
         const handleEvent = (event: Record<string, unknown>) => {
-          const type = String(event.type ?? "");
+          const type = String(event["type"] ?? "");
           if (type === "step") {
             const step: Step = {
               key: newId(),
-              name: String(event.name ?? ""),
-              label: String(event.label ?? ""),
-              status: event.status === "error" ? "error" : event.status === "done" ? "done" : "running",
-              summary: String(event.summary ?? ""),
+              name: String(event["name"] ?? ""),
+              label: String(event["label"] ?? ""),
+              status:
+                event["status"] === "error" ? "error" : event["status"] === "done" ? "done" : "running",
+              summary: String(event["summary"] ?? ""),
             };
             patchLastAssistant((message) => {
               const steps = [...(message.steps ?? [])];
               const runningIndex = steps.findIndex(
                 (item) => item.name === step.name && item.status === "running",
               );
+              const existing = runningIndex >= 0 ? steps[runningIndex] : undefined;
               if (step.status === "running") steps.push(step);
-              else if (runningIndex >= 0) steps[runningIndex] = { ...step, key: steps[runningIndex].key };
+              else if (existing) steps[runningIndex] = { ...step, key: existing.key };
               else steps.push(step);
               return { ...message, steps };
             });
           } else if (type === "text") {
-            text = String(event.text ?? "");
+            text = String(event["text"] ?? "");
             patchLastAssistant((message) => ({ ...message, content: text }));
           } else if (type === "anime") {
-            const items = (event.items ?? []) as AiAnime[];
+            const items = (event["items"] ?? []) as AiAnime[];
             patchLastAssistant((message) => {
               const merged = new Map<number, AiAnime>();
               for (const item of message.anime ?? []) merged.set(item.id, item);
@@ -390,7 +393,7 @@ function AssistantIa() {
               return { ...message, anime: [...merged.values()] };
             });
           } else if (type === "sources") {
-            const items = (event.items ?? []) as WebResult[];
+            const items = (event["items"] ?? []) as WebResult[];
             patchLastAssistant((message) => {
               const seen = new Set((message.sources ?? []).map((item) => item.url));
               const merged = [...(message.sources ?? [])];
@@ -403,9 +406,9 @@ function AssistantIa() {
               return { ...message, sources: merged };
             });
           } else if (type === "error") {
-            const message = String(event.message ?? "Erreur inconnue");
-            patchLastAssistant((current) => ({ ...current, error: message }));
-            setError(message);
+            const failure = String(event["message"] ?? "Erreur inconnue");
+            patchLastAssistant((current) => ({ ...current, error: failure }));
+            setError(failure);
           }
         };
 
