@@ -329,6 +329,21 @@ export function liveModels(provider: DirectProviderId, ids: string[]): AiModelIn
 }
 
 /**
+ * Catalogue effectif d'un fournisseur : on garde les entrées soignées qui
+ * existent encore, puis on ajoute les modèles vivants non répertoriés.
+ * Si la liste réelle est indisponible, on retombe sur le catalogue statique.
+ */
+export function mergeModels(provider: DirectProviderId, liveIds: string[]): AiModelInfo[] {
+  const curated = AI_MODELS.filter((model) => model.provider === provider);
+  if (liveIds.length === 0) return curated;
+  const live = liveModels(provider, liveIds);
+  const liveIdsSet = new Set(live.map((model) => model.id));
+  const kept = curated.filter((model) => liveIdsSet.has(model.id));
+  const extras = live.filter((model) => !curated.some((entry) => entry.id === model.id));
+  return [...kept, ...extras].slice(0, 12);
+}
+
+/**
  * Chaîne d'essais pour un fournisseur : le modèle voulu, puis les modèles
  * vivants, puis les identifiants connus. Un modèle retiré (410 Gone) est
  * ainsi évité d'emblée quand la liste réelle est disponible.
