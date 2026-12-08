@@ -24,7 +24,7 @@ import {
   DEFAULT_REASONING,
   PROVIDER_OPTIONS,
   REASONING_LEVELS,
-  modelsForProvider,
+  type AiModelInfo,
   type ProviderId,
   type ReasoningLevel,
 } from "@/lib/ai.catalog";
@@ -102,6 +102,8 @@ interface AiStatus {
   authenticated: boolean;
   providers?: { groq: boolean; nvidia: boolean; available: string[] };
   defaults?: { provider: ProviderId; reasoning: ReasoningLevel };
+  /** Catalogue réellement servi par les fournisseurs (modèles retirés exclus). */
+  models?: AiModelInfo[];
 }
 
 interface AiSettings {
@@ -390,6 +392,9 @@ function AssistantIa() {
           authenticated: Boolean(payload.authenticated),
           ...(payload.providers ? { providers: payload.providers } : {}),
           ...(payload.defaults ? { defaults: payload.defaults } : {}),
+          ...(Array.isArray(payload.models) && payload.models.length > 0
+            ? { models: payload.models }
+            : {}),
         });
       })
       .catch(() => setStatus(null));
@@ -566,9 +571,10 @@ function AssistantIa() {
   const empty = messages.length === 0;
 
   const availableModels = useMemo(() => {
-    if (settings.provider === "auto") return AI_MODELS;
-    return modelsForProvider(settings.provider === "groq" ? "groq" : "nvidia");
-  }, [settings.provider]);
+    const catalogue = status?.models?.length ? status.models : AI_MODELS;
+    if (settings.provider === "auto") return catalogue;
+    return catalogue.filter((model) => model.provider === settings.provider);
+  }, [settings.provider, status]);
 
   return (
     <div>
