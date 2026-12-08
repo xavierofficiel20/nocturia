@@ -776,10 +776,10 @@ async function callModel(messages: GroqMessage[], plan: AiPlan): Promise<CallOut
         : provider === "groq"
           ? AUTO_GROQ_MODEL
           : AUTO_NVIDIA_MODEL;
-    const candidates = [preferred, ...MODEL_FALLBACKS[provider]].filter(
-      (model, index, list) =>
-        typeof model === "string" && model.length > 0 && list.indexOf(model) === index,
-    );
+    // Liste réelle des modèles du fournisseur (cache 10 min) : évite de
+    // renvoyer un modèle retiré qui répondrait 410 Gone.
+    const liveIds = await listProviderModels(provider).catch(() => []);
+    const candidates = candidateModels(provider, preferred, liveIds);
 
     for (const model of candidates) {
       try {
