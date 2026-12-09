@@ -5,8 +5,8 @@ import { CardSkeleton } from "./AnimeCard";
 
 interface Props {
   title: string;
-  subtitle?: string;
-  action?: ReactNode;
+  subtitle?: string | undefined;
+  action?: ReactNode | undefined;
   to?: "/catalogue" | "/saison" | "/populaires" | "/ma-liste";
   loading?: boolean;
   children: ReactNode;
