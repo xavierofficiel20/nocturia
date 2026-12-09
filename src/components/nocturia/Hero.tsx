@@ -82,6 +82,7 @@ export function Hero({ media }: { media: Media | undefined }) {
             src={bg}
             alt=""
             fetchPriority="high"
+            decoding="async"
             className={`absolute inset-0 z-0 h-full w-full scale-105 object-cover ${
               videoReady ? "opacity-0" : "opacity-70"
             }`}
