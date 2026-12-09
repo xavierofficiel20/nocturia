@@ -161,6 +161,144 @@ async function handleChat(request: Request): Promise<Response> {
   });
 }
 
+/* ------------------------------------------------- Analyses et recommandations */
+
+/** Limiteur dédié : les analyses partent aussi en arrière-plan, il reste souple. */
+const insightBuckets = new Map<string, { count: number; resetAt: number }>();
+const INSIGHT_WINDOW_MS = 60_000;
+const INSIGHT_MAX_PER_WINDOW = 30;
+
+function insightRateLimited(request: Request): boolean {
+  const session = getSessionFromRequest(request);
+  const forwarded = request.headers.get("x-forwarded-for") ?? "";
+  const key = `insight:${session?.discordId ?? forwarded.split(",")[0]?.trim() ?? "anon"}`;
+  const now = Date.now();
+  const bucket = insightBuckets.get(key);
+  if (!bucket || bucket.resetAt < now) {
+    insightBuckets.set(key, { count: 1, resetAt: now + INSIGHT_WINDOW_MS });
+    return false;
+  }
+  bucket.count += 1;
+  if (insightBuckets.size > 2000) {
+    for (const [entryKey, value] of insightBuckets) if (value.resetAt < now) insightBuckets.delete(entryKey);
+  }
+  return bucket.count > INSIGHT_MAX_PER_WINDOW;
+}
+
+function optionalText(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : null;
+}
+
+function optionalNumber(value: unknown): number | null {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+interface InsightBody {
+  anime?: {
+    animeId?: unknown;
+    title?: unknown;
+    genres?: unknown;
+    synopsis?: unknown;
+    episodes?: unknown;
+    year?: unknown;
+    score?: unknown;
+    studio?: unknown;
+    format?: unknown;
+    status?: unknown;
+  };
+  force?: unknown;
+}
+
+async function handleInsight(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  if (insightRateLimited(request)) {
+    return json({ ok: false, error: "Trop d'analyses demandées. Réessaie dans une minute." }, 429);
+  }
+
+  let body: InsightBody;
+  try {
+    body = (await request.json()) as InsightBody;
+  } catch {
+    return json({ ok: false, error: "Corps de requête invalide" }, 400);
+  }
+
+  const raw = body.anime ?? {};
+  const animeId = optionalNumber(raw.animeId);
+  if (!animeId || !Number.isInteger(animeId) || animeId <= 0) {
+    return json({ ok: false, error: "Identifiant d'animé invalide" }, 400);
+  }
+  const title = optionalText(raw.title, 160);
+  if (!title) return json({ ok: false, error: "Titre manquant" }, 400);
+
+  const genres = Array.isArray(raw.genres)
+    ? raw.genres.filter((genre): genre is string => typeof genre === "string").slice(0, 8)
+    : [];
+
+  const insight = await getAnimeInsight(
+    {
+      animeId,
+      title,
+      genres,
+      synopsis: optionalText(raw.synopsis, 1600),
+      episodes: optionalNumber(raw.episodes),
+      year: optionalNumber(raw.year),
+      score: optionalNumber(raw.score),
+      studio: optionalText(raw.studio, 120),
+      format: optionalText(raw.format, 40),
+      status: optionalText(raw.status, 40),
+    },
+    { force: body.force === true },
+  );
+
+  return json({ ok: true, insight });
+}
+
+interface RecommendationBody {
+  items?: {
+    id?: unknown;
+    title?: unknown;
+    favorite?: unknown;
+    status?: unknown;
+    score?: unknown;
+    episode?: unknown;
+    totalEpisodes?: unknown;
+  }[];
+  force?: unknown;
+}
+
+async function handleRecommendations(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  if (insightRateLimited(request)) {
+    return json({ ok: false, error: "Trop de demandes. Réessaie dans une minute." }, 429);
+  }
+
+  let body: RecommendationBody;
+  try {
+    body = (await request.json()) as RecommendationBody;
+  } catch {
+    return json({ ok: false, error: "Corps de requête invalide" }, 400);
+  }
+
+  const items = (Array.isArray(body.items) ? body.items : [])
+    .slice(0, 60)
+    .map((item) => ({
+      id: optionalNumber(item?.id) ?? 0,
+      title: optionalText(item?.title, 160) ?? "",
+      favorite: item?.favorite === true,
+      status: optionalText(item?.status, 40),
+      score: optionalNumber(item?.score),
+      episode: optionalNumber(item?.episode),
+      totalEpisodes: optionalNumber(item?.totalEpisodes),
+    }))
+    .filter((item) => item.id > 0);
+
+  const result = await getRecommendations(items, { force: body.force === true });
+  return json({ ok: true, ...result });
+}
+
 export async function handleAiRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
 
