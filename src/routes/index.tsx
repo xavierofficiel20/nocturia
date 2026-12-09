@@ -4,6 +4,7 @@ import { homeQuery, episodeCount, type Media } from "@/lib/anilist";
 import { Hero } from "@/components/nocturia/Hero";
 import { Row } from "@/components/nocturia/Row";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
+import { ForYouRow } from "@/components/nocturia/ForYouRow";
 import { X } from "lucide-react";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { useThemePreferences, type HomeBlockId } from "@/lib/theme";
@@ -110,6 +111,8 @@ function Index() {
             )}
           </Row>
         );
+      case "forYou":
+        return <ForYouRow />;
       case "trending":
         return (
           <Row title="Tendances de la semaine" to="/catalogue" loading={isLoading}>
