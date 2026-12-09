@@ -71,6 +71,7 @@ const DENSITY_OPTIONS: { value: GridDensity; label: string; hint: string }[] = [
 const BLOCK_ICONS: Record<HomeBlockId, LucideIcon> = {
   featured: Sparkles,
   resume: MonitorPlay,
+  forYou: Sparkles,
   trending: LayoutDashboard,
   season: Sparkles,
   popular: Sparkles,
