@@ -27,7 +27,14 @@ export type GlassBlur = "light" | "normal" | "intense";
 export type CornerRadius = "square" | "rounded" | "very-rounded";
 export type GridDensity = "compact" | "normal" | "large";
 export type DefaultLanguage = "VOSTFR" | "VF";
-export type HomeBlockId = "featured" | "resume" | "trending" | "season" | "popular" | "top";
+export type HomeBlockId =
+  | "featured"
+  | "resume"
+  | "forYou"
+  | "trending"
+  | "season"
+  | "popular"
+  | "top";
 
 export interface HomeBlockPreference {
   id: HomeBlockId;
@@ -50,6 +57,7 @@ export interface ThemePreferences {
 export const HOME_BLOCK_LABELS: Record<HomeBlockId, string> = {
   featured: "Hero Vedette",
   resume: "Reprendre la lecture",
+  forYou: "Pour vous (recommandations)",
   trending: "Tendances de la semaine",
   season: "Saison en cours",
   popular: "Populaires",
@@ -59,6 +67,7 @@ export const HOME_BLOCK_LABELS: Record<HomeBlockId, string> = {
 export const DEFAULT_HOME_BLOCKS: HomeBlockPreference[] = [
   { id: "featured", visible: true },
   { id: "resume", visible: true },
+  { id: "forYou", visible: true },
   { id: "trending", visible: true },
   { id: "season", visible: true },
   { id: "popular", visible: true },
