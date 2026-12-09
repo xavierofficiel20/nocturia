@@ -9,6 +9,8 @@ import {
 } from "./ai.catalog";
 import { getAvailableProviders, isProviderConfigured, listProviderModels } from "./ai.providers";
 import { AI_MODEL, getActiveModel, getGroqKey, loadAccountSnapshot, runAgent, type AiEvent } from "./ai.server";
+import { getAnimeInsight, getRecommendations } from "./ai.insights.server";
+import type { AnimeInsightInput, TasteItem } from "./ai.insight.types";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -201,6 +203,8 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   }
 
   if (path === "/api/ai/chat") return handleChat(request);
+  if (path === "/api/ai/insight") return handleInsight(request);
+  if (path === "/api/ai/recommendations") return handleRecommendations(request);
 
   return null;
 }
