@@ -13,6 +13,7 @@ import {
   type MediaDetail,
 } from "@/lib/anilist";
 import AnimePlayer from "@/components/nocturia/AnimePlayer";
+import { AnimeAiPanel } from "@/components/nocturia/AnimeAiPanel";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { setTrailerMuted, trailerEmbedUrl, trailerProvider } from "@/lib/trailers";
@@ -65,7 +66,7 @@ function NotFoundAnime() {
     </div>
   );
 }
-const TABS = ["Épisodes", "Personnages", "Recommandations"] as const;
+const TABS = ["Épisodes", "Personnages", "Recommandations", "Analyse IA"] as const;
 type Tab = (typeof TABS)[number];
 function AnimePage() {
   const { id } = Route.useLoaderData();
@@ -97,6 +98,14 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const [showTrailer, setShowTrailer] = useState(false);
   const trailerFrame = useRef<HTMLIFrameElement>(null);
   const playerSectionRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  const handleAnalyzeClick = () => {
+    setTab("Analyse IA");
+    window.requestAnimationFrame(() => {
+      tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
   const scrollToPlayerRef = useRef(false);
   const provider = trailerProvider(media.trailer?.site);
   const trailerUrl = trailerEmbedUrl(media.trailer, preferences.mutedByDefault);
@@ -285,6 +294,13 @@ function AnimeView({ media }: { media: MediaDetail }) {
               >
                 <Heart className={cn("h-4 w-4", fav && "fill-primary text-primary")} />
               </button>
+              <button
+                type="button"
+                onClick={handleAnalyzeClick}
+                className="glass inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition hover:border-ring"
+              >
+                <Sparkles className="h-4 w-4 text-primary" /> Analyse IA
+              </button>
             </div>
           </div>
         </div>
@@ -303,7 +319,8 @@ function AnimeView({ media }: { media: MediaDetail }) {
       <div className="mx-auto max-w-[1400px] px-5 sm:px-10">
         <div
           role="tablist"
-          className="no-scrollbar flex gap-2 overflow-x-auto border-b border-line"
+          ref={tabsRef}
+          className="no-scrollbar flex scroll-mt-24 gap-2 overflow-x-auto border-b border-line"
         >
           {TABS.map((t) => (
             <button
@@ -399,6 +416,9 @@ function AnimeView({ media }: { media: MediaDetail }) {
             )}
           </div>
         ) : null}
+        <div className={cn("pt-8", tab === "Analyse IA" ? "block" : "hidden")}>
+          <AnimeAiPanel media={media} active={tab === "Analyse IA"} />
+        </div>
       </div>
     </div>
   );
