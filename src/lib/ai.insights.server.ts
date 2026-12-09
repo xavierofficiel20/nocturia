@@ -545,10 +545,10 @@ ${candidates
     .filter((entry) => entry.reason)
     .map((entry) => ({ ...entry.item, reason: entry.reason as string }));
 
-  const items = ordered.length > 0 ? ordered : baseItems.slice(0, 10);
+  const picked = ordered.length > 0 ? ordered : baseItems.slice(0, 10);
 
   return {
-    items: items.slice(0, 10),
+    items: picked.slice(0, 10),
     tasteGenres: topGenres,
     anchors,
     personalized: true,
