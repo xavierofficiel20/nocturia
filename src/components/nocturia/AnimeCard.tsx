@@ -43,6 +43,7 @@ export function AnimeCard({
             src={media.coverImage.extraLarge ?? media.coverImage.large ?? ""}
             alt={title}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
         ) : null}
