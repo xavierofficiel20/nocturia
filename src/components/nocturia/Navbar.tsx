@@ -9,6 +9,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   User,
   Users,
   X,
@@ -168,6 +169,13 @@ export function Navbar() {
                   className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-white/10"
                 >
                   <Bookmark className="h-4 w-4 text-primary" /> Ma Liste
+                </Link>
+                <Link
+                  to="/ia"
+                  onClick={() => setDevOpen(false)}
+                  className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-white/10"
+                >
+                  <Sparkles className="h-4 w-4 text-primary" /> Assistant
                 </Link>
                 <Link
                   to="/parametres"
