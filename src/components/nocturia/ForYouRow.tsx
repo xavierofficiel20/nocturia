@@ -7,7 +7,14 @@ import { useProfile } from "@/lib/profiles";
 import { fetchRecommendations } from "@/lib/ai-client";
 import type { RecommendationItem, TasteItem } from "@/lib/ai.insight.types";
 
-type LooseEntry = Record<string, unknown>;
+interface LooseEntry {
+  animeId?: unknown;
+  title?: unknown;
+  isFavorite?: unknown;
+  status?: unknown;
+  episode?: unknown;
+  totalEpisodes?: unknown;
+}
 
 function toNumber(value: unknown): number | null {
   const parsed = Number(value);
