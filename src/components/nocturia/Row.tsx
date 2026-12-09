@@ -5,12 +5,14 @@ import { CardSkeleton } from "./AnimeCard";
 
 interface Props {
   title: string;
+  subtitle?: string;
+  action?: ReactNode;
   to?: "/catalogue" | "/saison" | "/populaires" | "/ma-liste";
   loading?: boolean;
   children: ReactNode;
 }
 
-export function Row({ title, to, loading, children }: Props) {
+export function Row({ title, subtitle, action, to, loading, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const scroll = (dir: 1 | -1) => {
     const el = ref.current;
@@ -18,9 +20,15 @@ export function Row({ title, to, loading, children }: Props) {
   };
   return (
     <section className="mx-auto max-w-[1400px] px-5 sm:px-10">
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 className="nx-section-title text-lg font-semibold tracking-tight sm:text-xl">{title}</h2>
+      <div className="mb-4 flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="nx-section-title text-lg font-semibold tracking-tight sm:text-xl">{title}</h2>
+          {subtitle ? (
+            <p className="mt-1 truncate text-xs text-muted-foreground">{subtitle}</p>
+          ) : null}
+        </div>
         <div className="flex shrink-0 items-center gap-2">
+          {action}
           {to ? (
             <Link
               to={to}
