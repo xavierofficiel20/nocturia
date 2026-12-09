@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // Le menu « Mon espace » dépend du routeur, de la session et des profils : on les
@@ -7,10 +7,14 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({
     to,
     children,
+    activeProps: _activeProps,
+    activeOptions: _activeOptions,
     ...rest
   }: {
     to: string;
     children: React.ReactNode;
+    activeProps?: unknown;
+    activeOptions?: unknown;
     [key: string]: unknown;
   }) => (
     <a href={to} {...rest}>
@@ -49,8 +53,11 @@ describe("Menu « Mon espace »", () => {
     const assistant = screen.getByRole("link", { name: /Assistant/i });
     expect(assistant.getAttribute("href")).toBe("/ia");
 
-    // L'ordre demandé : Ma Liste puis Assistant puis Paramètres.
-    const labels = screen
+    // L'ordre demandé : Ma Liste puis Assistant puis Paramètres, dans le menu seul
+    // (la barre de navigation contient aussi un lien « Paramètres »).
+    const panel = screen.getByText("Mon espace").closest("div");
+    expect(panel).not.toBeNull();
+    const labels = within(panel as HTMLElement)
       .getAllByRole("link")
       .map((node) => node.textContent?.trim())
       .filter((label): label is string => Boolean(label));
