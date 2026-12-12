@@ -13,11 +13,16 @@ import {
   getActiveModel,
   getGroqKey,
   loadAccountSnapshot,
+  mergeAccountWithClientContext,
   runAgent,
   type AiEvent,
 } from "./ai.server";
-import { getAnimeInsight, getRecommendations } from "./ai.insights.server";
-import type { AnimeInsightInput, TasteItem } from "./ai.insight.types";
+import {
+  generateProactiveMessage,
+  getAnimeInsight,
+  getRecommendations,
+} from "./ai.insights.server";
+import type { AnimeInsightInput, ClientUserContext, TasteItem } from "./ai.insight.types";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -81,6 +86,128 @@ interface ChatBody {
   model?: unknown;
   /** "off" | "low" | "medium" | "high" */
   reasoning?: unknown;
+  clientContext?: unknown;
+}
+
+function sanitizeClientContext(raw: unknown): ClientUserContext | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const timeValues = new Set(["matin", "après-midi", "soir", "nuit"]);
+  const rawArcade =
+    obj["arcade"] && typeof obj["arcade"] === "object"
+      ? (obj["arcade"] as Record<string, unknown>)
+      : null;
+
+  const tagsByAnime: Record<string, string[]> = {};
+  if (obj["tagsByAnime"] && typeof obj["tagsByAnime"] === "object") {
+    for (const [key, val] of Object.entries(obj["tagsByAnime"] as Record<string, unknown>).slice(
+      0,
+      80,
+    )) {
+      if (Array.isArray(val)) {
+        const clean = val
+          .filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+          .map((t) => t.trim().slice(0, 40))
+          .slice(0, 8);
+        if (clean.length > 0) tagsByAnime[key.slice(0, 20)] = clean;
+      }
+    }
+  }
+
+  return {
+    profileName: optionalText(obj["profileName"], 80),
+    lastVisitAt: optionalNumber(obj["lastVisitAt"]),
+    daysSinceLastVisit: optionalNumber(obj["daysSinceLastVisit"]),
+    currentPath: optionalText(obj["currentPath"], 120),
+    timeOfDay:
+      typeof obj["timeOfDay"] === "string" && timeValues.has(obj["timeOfDay"])
+        ? (obj["timeOfDay"] as ClientUserContext["timeOfDay"])
+        : undefined,
+    preferredLanguage: optionalText(obj["preferredLanguage"], 20),
+    theme: optionalText(obj["theme"], 40),
+    streakDays: optionalNumber(obj["streakDays"]) ?? undefined,
+    bestStreakDays: optionalNumber(obj["bestStreakDays"]) ?? undefined,
+    yearlyGoalEpisodes: optionalNumber(obj["yearlyGoalEpisodes"]) ?? undefined,
+    arcade: rawArcade
+      ? {
+          totalXp: optionalNumber(rawArcade["totalXp"]) ?? 0,
+          gamesPlayed: optionalNumber(rawArcade["gamesPlayed"]) ?? 0,
+          bestStreak: optionalNumber(rawArcade["bestStreak"]) ?? 0,
+        }
+      : undefined,
+    collections: Array.isArray(obj["collections"])
+      ? obj["collections"]
+          .slice(0, 12)
+          .map((c) => {
+            const rec = (c ?? {}) as Record<string, unknown>;
+            return {
+              name: optionalText(rec["name"], 60) ?? "",
+              count: optionalNumber(rec["count"]) ?? 0,
+            };
+          })
+          .filter((c) => c.name.length > 0)
+      : undefined,
+    recentlyViewed: Array.isArray(obj["recentlyViewed"])
+      ? obj["recentlyViewed"]
+          .slice(0, 12)
+          .map((r) => {
+            const rec = (r ?? {}) as Record<string, unknown>;
+            return {
+              id: optionalNumber(rec["id"]) ?? 0,
+              title: optionalText(rec["title"], 160) ?? "",
+              score: optionalNumber(rec["score"]),
+              year: optionalNumber(rec["year"]),
+            };
+          })
+          .filter((r) => r.id > 0 && r.title.length > 0)
+      : undefined,
+    watchList: Array.isArray(obj["watchList"])
+      ? obj["watchList"]
+          .slice(0, 80)
+          .map((w) => {
+            const rec = (w ?? {}) as Record<string, unknown>;
+            return {
+              animeId: optionalNumber(rec["animeId"]) ?? 0,
+              title: optionalText(rec["title"], 160) ?? "",
+              status: optionalText(rec["status"], 40) ?? "plan_to_watch",
+              isFavorite: rec["isFavorite"] === true,
+              episode: optionalNumber(rec["episode"]) ?? 0,
+              totalEpisodes: optionalNumber(rec["totalEpisodes"]) ?? 0,
+            };
+          })
+          .filter((w) => w.animeId > 0 && w.title.length > 0)
+      : undefined,
+    watchHistory: Array.isArray(obj["watchHistory"])
+      ? obj["watchHistory"]
+          .slice(0, 40)
+          .map((h) => {
+            const rec = (h ?? {}) as Record<string, unknown>;
+            return {
+              animeId: optionalNumber(rec["animeId"]) ?? 0,
+              title: optionalText(rec["title"], 160) ?? "",
+              season: optionalNumber(rec["season"]) ?? 1,
+              episode: optionalNumber(rec["episode"]) ?? 1,
+              totalEpisodes: optionalNumber(rec["totalEpisodes"]) ?? 0,
+              updatedAt: optionalNumber(rec["updatedAt"]) ?? 0,
+            };
+          })
+          .filter((h) => h.animeId > 0 && h.title.length > 0)
+      : undefined,
+    notes: Array.isArray(obj["notes"])
+      ? obj["notes"]
+          .slice(0, 40)
+          .map((n) => {
+            const rec = (n ?? {}) as Record<string, unknown>;
+            return {
+              animeId: optionalNumber(rec["animeId"]) ?? 0,
+              rating: optionalNumber(rec["rating"]),
+              note: optionalText(rec["note"], 240) ?? "",
+            };
+          })
+          .filter((n) => n.animeId > 0)
+      : undefined,
+    tagsByAnime,
+  };
 }
 
 function parseHistory(body: ChatBody): { role: "user" | "assistant"; content: string }[] {
@@ -180,6 +307,7 @@ async function handleChat(request: Request): Promise<Response> {
         await runAgent(request, history, send, {
           provider: "groq",
           reasoning: "low",
+          clientContext: sanitizeClientContext(body.clientContext),
         });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
@@ -366,6 +494,44 @@ async function handleRecommendations(request: Request): Promise<Response> {
   return json({ ok: true, ...result });
 }
 
+interface ProactiveBody {
+  clientContext?: unknown;
+  force?: unknown;
+  excludeAnimeIds?: unknown;
+}
+
+async function handleProactive(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  if (insightRateLimited(request)) {
+    return json({ ok: false, error: "Trop de demandes. Réessaie dans une minute." }, 429);
+  }
+
+  let body: ProactiveBody = {};
+  try {
+    body = (await request.json()) as ProactiveBody;
+  } catch {
+    body = {};
+  }
+
+  const clientContext = sanitizeClientContext(body.clientContext);
+  const excludeAnimeIds = Array.isArray(body.excludeAnimeIds)
+    ? body.excludeAnimeIds
+        .map((id) => optionalNumber(id))
+        .filter((id): id is number => id != null && Number.isInteger(id) && id > 0)
+        .slice(0, 30)
+    : [];
+
+  const rawAccount = await loadAccountSnapshot(request);
+  const mergedAccount = mergeAccountWithClientContext(rawAccount, clientContext);
+
+  const proactive = await generateProactiveMessage(mergedAccount, {
+    force: body.force === true,
+    excludeAnimeIds,
+  });
+
+  return json({ ok: true, proactive });
+}
+
 export async function handleAiRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
 
@@ -403,6 +569,7 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   if (path === "/api/ai/chat") return handleChat(request);
   if (path === "/api/ai/insight") return handleInsight(request);
   if (path === "/api/ai/recommendations") return handleRecommendations(request);
+  if (path === "/api/ai/proactive") return handleProactive(request);
 
   return null;
 }

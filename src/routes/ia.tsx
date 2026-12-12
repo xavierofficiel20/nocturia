@@ -6,6 +6,10 @@ import { AiPromptBox } from "@/components/ui/ai-prompt-box";
 import { AiToolSteps, type AiToolStep } from "@/components/ui/ai-tool-steps";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { useAuth } from "@/lib/auth";
+import { useProfile } from "@/lib/profiles";
+import { useThemePreferences } from "@/lib/theme";
+import { AI_STARTER_PROMPT_KEY, buildClientUserContext } from "@/lib/ai-user-context";
 
 export const Route = createFileRoute("/ia")({
   head: () => ({
@@ -302,6 +306,10 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
 /* ------------------------------------------------------------------ page */
 
 function AssistantIa() {
+  const { user } = useAuth();
+  const { activeProfile, watchList, watchHistory } = useProfile();
+  const { preferences } = useThemePreferences();
+
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -337,6 +345,11 @@ function AssistantIa() {
       if (Number.isFinite(savedUntil) && savedUntil > Date.now()) {
         setCooldownUntil(savedUntil);
         setCooldownRemainingMs(savedUntil - Date.now());
+      }
+      const starterPrompt = sessionStorage.getItem(AI_STARTER_PROMPT_KEY);
+      if (starterPrompt) {
+        sessionStorage.removeItem(AI_STARTER_PROMPT_KEY);
+        setInput(starterPrompt);
       }
     } catch {
       /* stockage indisponible */
@@ -437,12 +450,23 @@ function AssistantIa() {
       let nextCooldown = status.cooldownMs;
 
       try {
+        const clientContext = buildClientUserContext({
+          activeProfile,
+          fallbackName: user?.globalName ?? user?.discordUsername ?? user?.username ?? null,
+          watchList,
+          watchHistory,
+          preferredLanguage: preferences.defaultLanguage,
+          theme: preferences.theme,
+          currentPath: "/ia",
+        });
+
         const response = await fetch("/api/ai/chat", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             messages: history.map((message) => ({ role: message.role, content: message.content })),
+            clientContext,
           }),
           signal: controller.signal,
         });
@@ -553,7 +577,22 @@ function AssistantIa() {
         inputRef.current?.focus();
       }
     },
-    [busy, cooldownRemainingMs, messages, patchLastAssistant, startCooldown, status.cooldownMs],
+    [
+      activeProfile,
+      busy,
+      cooldownRemainingMs,
+      messages,
+      patchLastAssistant,
+      preferences.defaultLanguage,
+      preferences.theme,
+      startCooldown,
+      status.cooldownMs,
+      user?.discordUsername,
+      user?.globalName,
+      user?.username,
+      watchHistory,
+      watchList,
+    ],
   );
 
   const reset = useCallback(() => {

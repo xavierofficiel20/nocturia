@@ -313,7 +313,7 @@ export function GlobalUtilities() {
             transition={{ duration: 0.22, ease: CINEMA_EASE }}
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             aria-label="Remonter en haut de la page"
-            className="fixed bottom-[84px] right-4 z-40 grid h-11 w-11 place-items-center rounded-full border border-white/[0.14] bg-[#12121a]/88 text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl transition-colors hover:border-primary/45 hover:bg-primary/20 active:scale-95 lg:bottom-6 lg:right-6"
+            className="fixed bottom-[134px] right-4 z-40 grid h-10 w-10 place-items-center rounded-full border border-white/[0.14] bg-[#12121a]/88 text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl transition-colors hover:border-primary/45 hover:bg-primary/20 active:scale-95 lg:bottom-[72px] lg:right-6"
           >
             <ArrowUp className="h-4 w-4" />
           </motion.button>

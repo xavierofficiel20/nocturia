@@ -19,9 +19,13 @@ import {
   listProviderModels,
 } from "./ai.providers";
 import { AI_MODELS, type DirectProviderId } from "./ai.catalog";
+import type { AccountSnapshot } from "./ai.server";
 import type {
   AnimeInsight,
   AnimeInsightInput,
+  ProactiveAiMessage,
+  ProactiveAnimeSummary,
+  ProactiveKind,
   RecommendationItem,
   RecommendationResult,
   TasteItem,
@@ -585,4 +589,466 @@ export async function getRecommendations(
   })();
   recoInflight.set(signature, task);
   return task;
+}
+
+/* ----------------------------------------------------- Compagnon IA proactif */
+
+const PROACTIVE_TTL_MS = 10 * 60 * 1000;
+
+interface CachedProactive {
+  at: number;
+  message: ProactiveAiMessage;
+}
+
+const proactiveCache = new Map<string, CachedProactive>();
+
+const PROACTIVE_SYSTEM = `Tu es Nocturia IA, le compagnon attentionné du site Nocturia (streaming et catalogue d'animés en français).
+Tu viens spontanément parler à l'utilisateur avec un commentaire court, naturel et chaleureux (tutoiement).
+Exemples de ton : "Ça faisait longtemps que tu n'étais pas venu !", "Cet animé pourrait vraiment te plaire vu ce que tu aimes", "Tu reprends ta série en cours ce soir ?".
+Règles absolues :
+- français fluide et vivant, jamais robotique, sans jargon technique ni nom de modèle ;
+- 1 à 2 phrases maximum dans "message" (190 caractères max), et un titre court dans "headline" (55 caractères max) ;
+- appuie-toi uniquement sur les données utilisateur et les candidats fournis ;
+- si tu proposes un animé, choisis OBLIGATOIREMENT un identifiant présent dans les candidats fournis ;
+- réponds STRICTEMENT en JSON valide, sans texte autour :
+{"kind":"comeback|recommendation|resume|milestone|discovery","headline":"...","message":"...","animeId":123,"ctaLabel":"...","followUpPrompt":"..."}`;
+
+function toProactiveAnimeSummary(media: AniListMedia): ProactiveAnimeSummary {
+  return {
+    id: media.id,
+    title: media.title.english ?? media.title.romaji ?? media.title.native ?? `Anime #${media.id}`,
+    coverImage: media.coverImage.extraLarge ?? media.coverImage.large ?? null,
+    averageScore: media.averageScore,
+    genres: (media.genres ?? []).slice(0, 3),
+    seasonYear: media.seasonYear,
+    episodes: media.episodes,
+  };
+}
+
+function proactiveSignature(account: AccountSnapshot): string {
+  const userKey = account.discordId ?? account.activeProfile ?? "guest";
+  const absence = account.daysSinceLastVisit ?? account.daysSinceLastLogin ?? 0;
+  const lastWatched = account.recentHistory?.[0]?.anilistId ?? 0;
+  const listCount = account.list?.length ?? 0;
+  const notesCount = account.notes?.length ?? 0;
+  return `${userKey}:${absence}:${lastWatched}:${listCount}:${notesCount}:${account.streakDays ?? 0}`;
+}
+
+function collectTasteItemsFromAccount(account: AccountSnapshot): TasteItem[] {
+  const map = new Map<number, TasteItem>();
+
+  for (const item of account.list ?? []) {
+    if (!item.anilistId) continue;
+    map.set(item.anilistId, {
+      id: item.anilistId,
+      title: item.title,
+      favorite: item.favorite,
+      status: item.status,
+      score: item.score,
+    });
+  }
+
+  for (const item of account.favorites ?? []) {
+    if (!item.anilistId) continue;
+    const prev = map.get(item.anilistId);
+    map.set(item.anilistId, {
+      id: item.anilistId,
+      title: item.title,
+      favorite: true,
+      status: prev?.status ?? "completed",
+      score: prev?.score ?? null,
+    });
+  }
+
+  for (const item of account.recentHistory ?? []) {
+    if (!item.anilistId) continue;
+    if (!map.has(item.anilistId)) {
+      map.set(item.anilistId, {
+        id: item.anilistId,
+        title: item.title,
+        status: "watching",
+        episode: item.episode,
+      });
+    }
+  }
+
+  for (const item of account.recentlyViewed ?? []) {
+    if (!item.id) continue;
+    if (!map.has(item.id)) {
+      map.set(item.id, {
+        id: item.id,
+        title: item.title,
+        status: "planned",
+        score: item.score ? item.score / 10 : null,
+      });
+    }
+  }
+
+  for (const note of account.notes ?? []) {
+    if (!note.animeId) continue;
+    const prev = map.get(note.animeId);
+    if (prev) {
+      if (note.rating != null) prev.score = note.rating;
+    } else {
+      map.set(note.animeId, {
+        id: note.animeId,
+        title: note.title ?? `Anime #${note.animeId}`,
+        score: note.rating,
+        favorite: (note.rating ?? 0) >= 9,
+      });
+    }
+  }
+
+  return [...map.values()].slice(0, 60);
+}
+
+function buildLocalProactiveMessage(params: {
+  kind: ProactiveKind;
+  account: AccountSnapshot;
+  absenceDays: number;
+  picked: AniListMedia | null;
+  resumeTarget: { id: number; title: string; episode?: number | null } | null;
+  anchorTitle: string | null;
+  topGenre: string | null;
+}): ProactiveAiMessage {
+  const { kind, account, absenceDays, picked, resumeTarget, anchorTitle, topGenre } = params;
+  const displayName = account.activeProfile ?? account.globalName ?? account.username ?? null;
+  const greeting = displayName ? `${displayName}, ` : "";
+  const anime = picked ? toProactiveAnimeSummary(picked) : null;
+  const genreLabel = topGenre ? topGenre.toLowerCase() : null;
+
+  let headline = "Une pépite pour ce soir";
+  let message = anime
+    ? `Cet animé pourrait vraiment te plaire : ${anime.title}.`
+    : "Tu cherches quoi regarder ce soir ? Je peux te trouver une série sur mesure.";
+  let ctaLabel = anime ? "Voir la fiche" : "Ouvrir le catalogue";
+  let ctaTo = anime ? `/anime/${anime.id}` : "/catalogue";
+  let followUpPrompt = anime
+    ? `Pourquoi me conseilles-tu ${anime.title} par rapport à mes goûts ?`
+    : "Conseille-moi un animé pour ce soir selon mes goûts.";
+
+  if (kind === "comeback") {
+    headline =
+      absenceDays >= 7 ? "Ça faisait un bail !" : "Ça faisait longtemps qu'on ne t'avait pas vu";
+    message = anime
+      ? `${greeting}content de te revoir après ${absenceDays} jours ! Pendant ton absence, ${anime.title} pourrait bien te plaire.`
+      : `${greeting}ça faisait ${absenceDays} jours ! Envie de reprendre un animé ou de découvrir une nouveauté ?`;
+    followUpPrompt = anime
+      ? `Je reviens après ${absenceDays} jours d'absence : que vaut ${anime.title} et qu'est-ce qui est sorti récemment ?`
+      : `Je reviens après ${absenceDays} jours d'absence, recommande-moi les meilleurs animés du moment.`;
+  } else if (kind === "resume" && resumeTarget) {
+    headline = "Reprendre ta séance ?";
+    const epText = resumeTarget.episode ? ` (épisode ${resumeTarget.episode})` : "";
+    message = `${greeting}tu t'étais arrêté sur ${resumeTarget.title}${epText}. On continue, ou tu préfères tenter autre chose ?`;
+    ctaLabel = "Reprendre la fiche";
+    ctaTo = `/anime/${resumeTarget.id}`;
+    followUpPrompt = `Je regarde ${resumeTarget.title}, conseille-moi la suite ou des animés dans la même ambiance.`;
+  } else if (kind === "milestone") {
+    const streak = account.streakDays ?? 0;
+    const completed = account.stats?.completed ?? 0;
+    const xp = account.arcade?.totalXp ?? 0;
+    headline = streak >= 3 ? `Série de ${streak} jours !` : "Beau parcours sur Nocturia";
+    if (streak >= 3 && anime) {
+      message = `${greeting}${streak} jours d'affilée sur Nocturia ! Pour fêter ça, ${anime.title} colle parfaitement à tes goûts.`;
+    } else if (completed >= 5 && anime) {
+      message = `${greeting}déjà ${completed} animés terminés ! Vu ton historique, ${anime.title} mérite sa place dans ta liste.`;
+    } else if (xp > 0 && anime) {
+      message = `${greeting}${xp} XP en arcade ! Pour faire une pause entre deux parties, jette un œil à ${anime.title}.`;
+    }
+    followUpPrompt = anime
+      ? `Vu mon parcours sur Nocturia, pourquoi ${anime.title} me correspond ?`
+      : "Fais-moi un bilan de mes goûts et recommande-moi ma prochaine série.";
+  } else if (kind === "recommendation" && anime) {
+    headline = "Cet animé pourrait te plaire";
+    if (anchorTitle && genreLabel) {
+      message = `${greeting}comme tu as apprécié ${anchorTitle}, ${anime.title} (${genreLabel}) pourrait vraiment te parler.`;
+    } else if (anchorTitle) {
+      message = `${greeting}dans la lignée de ${anchorTitle}, je pense que ${anime.title} va beaucoup te plaire.`;
+    } else if (genreLabel) {
+      message = `${greeting}vu ton penchant pour le genre ${genreLabel}, ${anime.title} est un excellent choix.`;
+    }
+    followUpPrompt = `Parle-moi de ${anime.title} et propose-moi 2 autres titres similaires à mes goûts.`;
+  } else if (anime) {
+    headline = "À découvrir ce soir";
+    message = `${greeting}cet animé cartonne en ce moment : ${anime.title}. Tu veux voir si c'est ton style ?`;
+    followUpPrompt = `Est-ce que ${anime.title} vaut le coup pour une séance ce soir ?`;
+  }
+
+  return {
+    id: `${kind}-${anime?.id ?? resumeTarget?.id ?? 0}-${Date.now()}`,
+    kind,
+    headline,
+    message,
+    anime,
+    ctaLabel,
+    ctaTo,
+    followUpPrompt,
+    source: "local",
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function generateProactiveMessage(
+  account: AccountSnapshot,
+  options: { force?: boolean; excludeAnimeIds?: number[] } = {},
+): Promise<ProactiveAiMessage> {
+  const excludeIds = new Set(
+    (options.excludeAnimeIds ?? []).filter((id) => Number.isFinite(id) && id > 0),
+  );
+  const sig = proactiveSignature(account);
+
+  if (!options.force && excludeIds.size === 0) {
+    const cached = proactiveCache.get(sig);
+    if (cached && Date.now() - cached.at < PROACTIVE_TTL_MS) {
+      return cached.message;
+    }
+  }
+
+  const tasteItems = collectTasteItemsFromAccount(account);
+  const seenIds = new Set<number>([...tasteItems.map((item) => item.id), ...excludeIds]);
+
+  let candidates: AniListMedia[] = [];
+  let topGenres: string[] = [];
+  let anchors: string[] = [];
+
+  if (tasteItems.length > 0) {
+    const ids = tasteItems.map((item) => item.id).slice(0, 45);
+    const tasteData = await anilistFetch<{ Page: { media: AniListMedia[] } }>(
+      `query ($ids: [Int]) { Page(perPage: 45) { media(id_in: $ids, type: ANIME) { ${CANDIDATE_FIELDS} } } }`,
+      { ids },
+    );
+    const tasteMedia = tasteData?.Page.media ?? [];
+    if (tasteMedia.length > 0) {
+      const affinity = buildAffinity(tasteMedia, tasteItems);
+      topGenres = [...affinity.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([genre]) => genre);
+
+      anchors = [...tasteMedia]
+        .sort((a, b) => {
+          const left = tasteItems.find((item) => item.id === a.id);
+          const right = tasteItems.find((item) => item.id === b.id);
+          const leftScore = (left?.favorite ? 5 : 0) + (left?.score ?? 0);
+          const rightScore = (right?.favorite ? 5 : 0) + (right?.score ?? 0);
+          return rightScore - leftScore;
+        })
+        .slice(0, 3)
+        .map((m) => m.title.english ?? m.title.romaji ?? "")
+        .filter(Boolean);
+
+      const candidateData = await anilistFetch<{ Page: { media: AniListMedia[] } }>(
+        `query ($genres: [String], $exclude: [Int]) {
+          Page(perPage: 30) {
+            media(type: ANIME, isAdult: false, genre_in: $genres, id_not_in: $exclude, sort: POPULARITY_DESC) { ${CANDIDATE_FIELDS} }
+          }
+        }`,
+        {
+          genres: topGenres.length > 0 ? topGenres : undefined,
+          exclude: [...seenIds].slice(0, 80),
+        },
+      );
+
+      candidates = (candidateData?.Page.media ?? [])
+        .filter((media) => !seenIds.has(media.id))
+        .map((media) => ({ media, score: scoreCandidate(media, affinity) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8)
+        .map((entry) => entry.media);
+    }
+  }
+
+  if (candidates.length === 0) {
+    const trendingData = await anilistFetch<{ Page: { media: AniListMedia[] } }>(
+      `query ($exclude: [Int]) {
+        Page(perPage: 16) {
+          media(type: ANIME, isAdult: false, id_not_in: $exclude, sort: TRENDING_DESC) { ${CANDIDATE_FIELDS} }
+        }
+      }`,
+      { exclude: [...seenIds].slice(0, 80) },
+    );
+    candidates = (trendingData?.Page.media ?? []).filter((m) => !excludeIds.has(m.id)).slice(0, 8);
+  }
+
+  const watchingEntry =
+    (account.list ?? []).find(
+      (item) =>
+        (item.status === "watching" || item.status === "current" || item.status === "paused") &&
+        !excludeIds.has(item.anilistId),
+    ) ?? null;
+
+  const recentUnfinished =
+    !watchingEntry && account.recentHistory?.length
+      ? (account.recentHistory.find((entry) => {
+          if (!entry.anilistId || excludeIds.has(entry.anilistId)) return false;
+          const listEntry = (account.list ?? []).find((l) => l.anilistId === entry.anilistId);
+          return !listEntry || listEntry.status !== "completed";
+        }) ?? null)
+      : null;
+
+  const resumeTarget = watchingEntry
+    ? {
+        id: watchingEntry.anilistId,
+        title: watchingEntry.title,
+        episode:
+          account.recentHistory?.find((h) => h.anilistId === watchingEntry.anilistId)?.episode ??
+          null,
+      }
+    : recentUnfinished
+      ? {
+          id: recentUnfinished.anilistId,
+          title: recentUnfinished.title,
+          episode: recentUnfinished.episode,
+        }
+      : null;
+
+  const absenceDays = account.daysSinceLastVisit ?? account.daysSinceLastLogin ?? 0;
+
+  let kind: ProactiveKind = "discovery";
+  if (!options.force && absenceDays >= 2) {
+    kind = "comeback";
+  } else if (!options.force && resumeTarget && (account.recentHistory?.length ?? 0) > 0) {
+    kind = candidates.length > 0 && Math.random() > 0.55 ? "recommendation" : "resume";
+  } else if (candidates.length > 0 && tasteItems.length > 0) {
+    kind = "recommendation";
+  } else if (
+    (account.streakDays ?? 0) >= 3 ||
+    (account.stats?.completed ?? 0) >= 5 ||
+    (account.arcade?.gamesPlayed ?? 0) >= 3
+  ) {
+    kind = "milestone";
+  }
+
+  // Lorsque l'utilisateur demande "Autre idée", on évite de reprendre exactement le premier
+  const picked =
+    options.force && candidates.length > 1
+      ? (candidates[Math.floor(Math.random() * Math.min(candidates.length, 4))] ??
+        candidates[0] ??
+        null)
+      : (candidates[0] ?? null);
+
+  let resumeMedia: AniListMedia | null = null;
+  if (kind === "resume" && resumeTarget) {
+    const res = await anilistFetch<{ Media: AniListMedia | null }>(
+      `query ($id: Int) { Media(id: $id, type: ANIME) { ${CANDIDATE_FIELDS} } }`,
+      { id: resumeTarget.id },
+    );
+    resumeMedia = res?.Media ?? null;
+  }
+
+  const localFallback = buildLocalProactiveMessage({
+    kind,
+    account,
+    absenceDays,
+    picked: kind === "resume" && resumeMedia ? resumeMedia : picked,
+    resumeTarget,
+    anchorTitle: anchors[0] ?? null,
+    topGenre: topGenres[0] ?? null,
+  });
+
+  const userContextLines = [
+    `Angle souhaité : ${kind}`,
+    account.activeProfile || account.globalName || account.username
+      ? `Prénom/pseudo : ${account.activeProfile ?? account.globalName ?? account.username}`
+      : "Prénom/pseudo : visiteur",
+    account.timeOfDay ? `Moment de la journée : ${account.timeOfDay}` : null,
+    absenceDays > 0 ? `Absence depuis la dernière visite : ${absenceDays} jour(s)` : null,
+    account.streakDays ? `Série de visites : ${account.streakDays} jour(s)` : null,
+    account.stats
+      ? `Stats : ${account.stats.completed} terminés, ${account.stats.watching} en cours, ${account.stats.episodesWatched} épisodes vus, ${account.stats.favorites} favoris`
+      : null,
+    account.arcade?.gamesPlayed
+      ? `Mini-jeux : ${account.arcade.totalXp} XP en ${account.arcade.gamesPlayed} parties`
+      : null,
+    anchors.length > 0 ? `Titres appréciés : ${anchors.join(", ")}` : null,
+    topGenres.length > 0 ? `Genres favoris : ${topGenres.join(", ")}` : null,
+    resumeTarget
+      ? `Animé en cours : id ${resumeTarget.id} | ${resumeTarget.title}${resumeTarget.episode ? ` (ép. ${resumeTarget.episode})` : ""}`
+      : null,
+    account.notes?.length
+      ? `Notes perso : ${account.notes
+          .slice(0, 4)
+          .map((n) => `${n.title ?? `#${n.animeId}`} (${n.rating ?? "-"}/10)`)
+          .join(", ")}`
+      : null,
+    candidates.length > 0
+      ? `Candidats vérifiés :\n${candidates
+          .slice(0, 5)
+          .map(
+            (c) =>
+              `- id ${c.id} | ${c.title.english ?? c.title.romaji} | ${(c.genres ?? []).slice(0, 3).join("/")} | note ${c.averageScore ?? "?"}%`,
+          )
+          .join("\n")}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const ai = await callAi(PROACTIVE_SYSTEM, userContextLines, 260);
+  if (!ai) {
+    if (!options.force && excludeIds.size === 0) {
+      proactiveCache.set(sig, { at: Date.now(), message: localFallback });
+    }
+    return localFallback;
+  }
+
+  const parsed = extractJson<{
+    kind?: unknown;
+    headline?: unknown;
+    message?: unknown;
+    animeId?: unknown;
+    ctaLabel?: unknown;
+    followUpPrompt?: unknown;
+  }>(ai.text);
+
+  if (!parsed) {
+    return localFallback;
+  }
+
+  const validKinds: ProactiveKind[] = [
+    "comeback",
+    "recommendation",
+    "resume",
+    "milestone",
+    "discovery",
+  ];
+  const finalKind: ProactiveKind = validKinds.includes(parsed.kind as ProactiveKind)
+    ? (parsed.kind as ProactiveKind)
+    : kind;
+
+  const requestedId = Number(parsed.animeId);
+  const matchedCandidate = candidates.find((c) => c.id === requestedId) ?? null;
+  const matchedResume =
+    resumeMedia && resumeMedia.id === requestedId
+      ? resumeMedia
+      : finalKind === "resume"
+        ? resumeMedia
+        : null;
+  const chosenMedia =
+    matchedResume ?? matchedCandidate ?? (finalKind === "resume" ? resumeMedia : picked) ?? picked;
+
+  const finalAnime = chosenMedia ? toProactiveAnimeSummary(chosenMedia) : localFallback.anime;
+  const finalResult: ProactiveAiMessage = {
+    id: `${finalKind}-${finalAnime?.id ?? 0}-${Date.now()}`,
+    kind: finalKind,
+    headline: cleanLine(parsed.headline, 65) ?? localFallback.headline,
+    message: cleanLine(parsed.message, 220) ?? localFallback.message,
+    anime: finalAnime,
+    ctaLabel:
+      cleanLine(parsed.ctaLabel, 30) ?? (finalAnime ? "Voir la fiche" : localFallback.ctaLabel),
+    ctaTo: finalAnime ? `/anime/${finalAnime.id}` : localFallback.ctaTo,
+    followUpPrompt: cleanLine(parsed.followUpPrompt, 180) ?? localFallback.followUpPrompt,
+    source: "ai",
+    generatedAt: new Date().toISOString(),
+  };
+
+  if (!options.force && excludeIds.size === 0) {
+    proactiveCache.set(sig, { at: Date.now(), message: finalResult });
+    if (proactiveCache.size > 120) {
+      const oldest = [...proactiveCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (oldest) proactiveCache.delete(oldest[0]);
+    }
+  }
+
+  return finalResult;
 }

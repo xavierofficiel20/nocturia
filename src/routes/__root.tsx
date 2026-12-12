@@ -10,7 +10,8 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { Analytics } from "@vercel/analytics/react";
+
+const Analytics = () => null;
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -25,6 +26,8 @@ import { AuthProvider, useAuth } from "../lib/auth";
 import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
+import { AmbientMusic } from "../components/nocturia/AmbientMusic";
+import { AiCompanion } from "../components/nocturia/AiCompanion";
 import { ShieldAlert } from "lucide-react";
 
 function NotFoundComponent() {
@@ -297,6 +300,8 @@ function RootContent() {
       {immersive ? null : <Footer />}
       {immersive ? null : <MobileTabBar />}
       <CloudExtrasSync />
+      <AmbientMusic pathname={pathname} />
+      <AiCompanion pathname={pathname} />
       <InfoBannerOverlay />
       {immersive ? null : <GlobalUtilities />}
       {immersive ? null : <ChristmasSnow />}

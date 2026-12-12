@@ -75,3 +75,78 @@ export interface RecommendationResult {
   provider: DirectProviderId | null;
   model: string | null;
 }
+
+export interface ClientUserContext {
+  profileName?: string | null;
+  lastVisitAt?: number | null;
+  daysSinceLastVisit?: number | null;
+  currentPath?: string | null;
+  timeOfDay?: "matin" | "après-midi" | "soir" | "nuit";
+  preferredLanguage?: string | null;
+  theme?: string | null;
+  streakDays?: number;
+  bestStreakDays?: number;
+  yearlyGoalEpisodes?: number;
+  arcade?: {
+    totalXp: number;
+    gamesPlayed: number;
+    bestStreak: number;
+  };
+  collections?: {
+    name: string;
+    count: number;
+  }[];
+  recentlyViewed?: {
+    id: number;
+    title: string;
+    score?: number | null;
+    year?: number | null;
+  }[];
+  watchList?: {
+    animeId: number;
+    title: string;
+    status: string;
+    isFavorite: boolean;
+    episode: number;
+    totalEpisodes: number;
+  }[];
+  watchHistory?: {
+    animeId: number;
+    title: string;
+    season: number;
+    episode: number;
+    totalEpisodes: number;
+    updatedAt: number;
+  }[];
+  notes?: {
+    animeId: number;
+    rating: number | null;
+    note: string;
+  }[];
+  tagsByAnime?: Record<string, string[]>;
+}
+
+export type ProactiveKind = "comeback" | "recommendation" | "resume" | "milestone" | "discovery";
+
+export interface ProactiveAnimeSummary {
+  id: number;
+  title: string;
+  coverImage: string | null;
+  averageScore: number | null;
+  genres: string[];
+  seasonYear: number | null;
+  episodes: number | null;
+}
+
+export interface ProactiveAiMessage {
+  id: string;
+  kind: ProactiveKind;
+  headline: string;
+  message: string;
+  anime: ProactiveAnimeSummary | null;
+  ctaLabel: string;
+  ctaTo: string;
+  followUpPrompt: string;
+  source: InsightSource;
+  generatedAt: string;
+}

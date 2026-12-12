@@ -9,6 +9,7 @@
  */
 import { getSessionFromRequest } from "./auth.server";
 import { getSupabaseServer } from "./supabase.server";
+import type { ClientUserContext } from "./ai.insight.types";
 import {
   AUTO_GROQ_MODEL,
   AUTO_NVIDIA_MODEL,
@@ -61,6 +62,7 @@ export interface AgentOptions {
   provider?: unknown;
   model?: unknown;
   reasoning?: unknown;
+  clientContext?: ClientUserContext;
 }
 
 /* ------------------------------------------------------------------ AniList */
@@ -421,6 +423,18 @@ export interface AccountSnapshot {
     favorite: boolean;
   }[];
   favorites?: { title: string; anilistId: number }[];
+  daysSinceLastLogin?: number | null;
+  daysSinceLastVisit?: number | null;
+  timeOfDay?: string | null;
+  currentPath?: string | null;
+  streakDays?: number;
+  bestStreakDays?: number;
+  yearlyGoalEpisodes?: number;
+  arcade?: { totalXp: number; gamesPlayed: number; bestStreak: number };
+  collections?: { name: string; count: number }[];
+  recentlyViewed?: { id: number; title: string; score?: number | null; year?: number | null }[];
+  notes?: { animeId: number; title?: string; rating: number | null; note: string }[];
+  tagsByAnime?: Record<string, string[]>;
   /** Diagnostic technique (aucune donnée personnelle) pour vérifier l'accès aux données. */
   diagnostics?: { profileIds: number; tables: Record<string, string> };
 }
@@ -580,6 +594,141 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
       .filter(isFavorite)
       .slice(0, 30)
       .map((row) => ({ anilistId: rowAnilistId(row) ?? 0, title: titleOfRow(row) }));
+
+    // Données complémentaires optionnelles (sans altérer `diagnostics.tables`)
+    try {
+      const [userRowRes, arcadeRes] = await Promise.all([
+        supabase
+          .from("users")
+          .select("last_login_at")
+          .eq("discord_id", session.discordId)
+          .maybeSingle(),
+        supabase
+          .from("arcade_stats")
+          .select("total_xp, games_played, best_streak")
+          .eq("user_id", session.discordId)
+          .maybeSingle(),
+      ]);
+
+      const lastLoginAt = pickString((userRowRes.data ?? {}) as Row, ["last_login_at"]);
+      if (lastLoginAt) {
+        const ts = Date.parse(lastLoginAt);
+        if (Number.isFinite(ts)) {
+          snapshot.daysSinceLastLogin = Math.max(0, Math.floor((Date.now() - ts) / 86_400_000));
+        }
+      }
+
+      if (arcadeRes.data) {
+        const arcadeRow = arcadeRes.data as Row;
+        snapshot.arcade = {
+          totalXp: pickNumber(arcadeRow, ["total_xp"]) ?? 0,
+          gamesPlayed: pickNumber(arcadeRow, ["games_played"]) ?? 0,
+          bestStreak: pickNumber(arcadeRow, ["best_streak"]) ?? 0,
+        };
+      }
+
+      if (profileIds.length > 0) {
+        const [extrasRes, recentRes, notesRes, tagsRes, collectionsRes] = await Promise.all([
+          supabase
+            .from("user_extras")
+            .select("yearly_goal_episodes, streak_days, best_streak_days")
+            .in("profile_id", profileIds)
+            .limit(5),
+          supabase
+            .from("recently_viewed")
+            .select("anime_id, title, score, year")
+            .in("profile_id", profileIds)
+            .order("viewed_at", { ascending: false })
+            .limit(12),
+          supabase
+            .from("anime_notes")
+            .select("anime_id, rating, note")
+            .in("profile_id", profileIds)
+            .limit(40),
+          supabase
+            .from("anime_tags")
+            .select("anime_id, tags")
+            .in("profile_id", profileIds)
+            .limit(60),
+          supabase
+            .from("custom_collections")
+            .select("name, custom_collection_items(anime_id)")
+            .in("profile_id", profileIds)
+            .limit(12),
+        ]);
+
+        const firstExtras = Array.isArray(extrasRes.data)
+          ? ((extrasRes.data[0] ?? null) as Row | null)
+          : null;
+        if (firstExtras) {
+          const streakDays = pickNumber(firstExtras, ["streak_days"]);
+          const bestStreakDays = pickNumber(firstExtras, ["best_streak_days"]);
+          const yearlyGoal = pickNumber(firstExtras, ["yearly_goal_episodes"]);
+          if (streakDays != null) snapshot.streakDays = streakDays;
+          if (bestStreakDays != null) snapshot.bestStreakDays = bestStreakDays;
+          if (yearlyGoal != null) snapshot.yearlyGoalEpisodes = yearlyGoal;
+        }
+
+        if (Array.isArray(recentRes.data) && recentRes.data.length > 0) {
+          snapshot.recentlyViewed = (recentRes.data as Row[])
+            .map((row) => ({
+              id: pickNumber(row, ["anime_id"]) ?? 0,
+              title: pickString(row, ["title"]) ?? "",
+              score: pickNumber(row, ["score"]),
+              year: pickNumber(row, ["year"]),
+            }))
+            .filter((item) => item.id > 0 && item.title);
+        }
+
+        const titleById = new Map<number, string>();
+        for (const item of snapshot.list ?? []) titleById.set(item.anilistId, item.title);
+        for (const item of snapshot.recentHistory ?? []) titleById.set(item.anilistId, item.title);
+        for (const item of snapshot.recentlyViewed ?? []) titleById.set(item.id, item.title);
+
+        if (Array.isArray(notesRes.data) && notesRes.data.length > 0) {
+          snapshot.notes = (notesRes.data as Row[])
+            .map((row) => {
+              const animeId = pickNumber(row, ["anime_id"]) ?? 0;
+              return {
+                animeId,
+                title: titleById.get(animeId),
+                rating: pickNumber(row, ["rating"]),
+                note: pickString(row, ["note"]) ?? "",
+              };
+            })
+            .filter((item) => item.animeId > 0 && (item.rating != null || item.note));
+        }
+
+        if (Array.isArray(tagsRes.data) && tagsRes.data.length > 0) {
+          const tagsByAnime: Record<string, string[]> = {};
+          for (const row of tagsRes.data as Row[]) {
+            const animeId = pickNumber(row, ["anime_id"]);
+            const rawTags = row["tags"];
+            if (animeId && Array.isArray(rawTags)) {
+              const clean = rawTags.filter(
+                (t): t is string => typeof t === "string" && t.length > 0,
+              );
+              if (clean.length > 0) tagsByAnime[String(animeId)] = clean;
+            }
+          }
+          if (Object.keys(tagsByAnime).length > 0) snapshot.tagsByAnime = tagsByAnime;
+        }
+
+        if (Array.isArray(collectionsRes.data) && collectionsRes.data.length > 0) {
+          snapshot.collections = (collectionsRes.data as Row[])
+            .map((row) => {
+              const name = pickString(row, ["name"]) ?? "";
+              const items = Array.isArray(row["custom_collection_items"])
+                ? row["custom_collection_items"]
+                : [];
+              return { name, count: items.length };
+            })
+            .filter((c) => Boolean(c.name));
+        }
+      }
+    } catch {
+      /* tables optionnelles absentes ou ignorées */
+    }
   } catch (error) {
     console.error("[AI] Snapshot du compte indisponible:", error);
     snapshot.diagnostics = {
@@ -588,6 +737,184 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
     };
   }
   return snapshot;
+}
+
+export function mergeAccountWithClientContext(
+  account: AccountSnapshot,
+  clientContext?: ClientUserContext,
+): AccountSnapshot {
+  if (!clientContext) return account;
+
+  const merged: AccountSnapshot = {
+    ...account,
+    activeProfile: account.activeProfile ?? clientContext.profileName ?? null,
+    theme: account.theme ?? clientContext.theme ?? null,
+    preferredLanguage: account.preferredLanguage ?? clientContext.preferredLanguage ?? null,
+    daysSinceLastVisit: clientContext.daysSinceLastVisit ?? account.daysSinceLastLogin ?? null,
+    timeOfDay: clientContext.timeOfDay ?? null,
+    currentPath: clientContext.currentPath ?? null,
+  };
+
+  if (clientContext.streakDays || account.streakDays) {
+    merged.streakDays = Math.max(account.streakDays ?? 0, clientContext.streakDays ?? 0);
+  }
+  if (clientContext.bestStreakDays || account.bestStreakDays) {
+    merged.bestStreakDays = Math.max(
+      account.bestStreakDays ?? 0,
+      clientContext.bestStreakDays ?? 0,
+    );
+  }
+  if (clientContext.yearlyGoalEpisodes || account.yearlyGoalEpisodes) {
+    merged.yearlyGoalEpisodes = clientContext.yearlyGoalEpisodes ?? account.yearlyGoalEpisodes;
+  }
+
+  if (clientContext.arcade || account.arcade) {
+    merged.arcade = {
+      totalXp: Math.max(account.arcade?.totalXp ?? 0, clientContext.arcade?.totalXp ?? 0),
+      gamesPlayed: Math.max(
+        account.arcade?.gamesPlayed ?? 0,
+        clientContext.arcade?.gamesPlayed ?? 0,
+      ),
+      bestStreak: Math.max(account.arcade?.bestStreak ?? 0, clientContext.arcade?.bestStreak ?? 0),
+    };
+  }
+
+  if (clientContext.collections?.length) {
+    const byName = new Map<string, number>();
+    for (const c of account.collections ?? []) byName.set(c.name, c.count);
+    for (const c of clientContext.collections) {
+      if (c.name) byName.set(c.name, Math.max(byName.get(c.name) ?? 0, c.count));
+    }
+    merged.collections = [...byName.entries()].map(([name, count]) => ({ name, count }));
+  }
+
+  if (clientContext.recentlyViewed?.length) {
+    const byId = new Map<
+      number,
+      { id: number; title: string; score?: number | null; year?: number | null }
+    >();
+    for (const item of clientContext.recentlyViewed) {
+      if (item.id > 0 && item.title) byId.set(item.id, item);
+    }
+    for (const item of account.recentlyViewed ?? []) {
+      if (item.id > 0 && item.title && !byId.has(item.id)) byId.set(item.id, item);
+    }
+    merged.recentlyViewed = [...byId.values()].slice(0, 12);
+  }
+
+  if (clientContext.watchHistory?.length) {
+    const byId = new Map<
+      number,
+      {
+        title: string;
+        anilistId: number;
+        episode: number | null;
+        season: number | null;
+        watchedAt: string | null;
+      }
+    >();
+    for (const item of account.recentHistory ?? []) {
+      if (item.anilistId > 0) byId.set(item.anilistId, item);
+    }
+    for (const item of clientContext.watchHistory) {
+      if (item.animeId > 0 && !byId.has(item.animeId)) {
+        byId.set(item.animeId, {
+          anilistId: item.animeId,
+          title: item.title,
+          episode: item.episode,
+          season: item.season,
+          watchedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : null,
+        });
+      }
+    }
+    merged.recentHistory = [...byId.values()].slice(0, 20);
+  }
+
+  if (clientContext.watchList?.length) {
+    const byId = new Map<
+      number,
+      {
+        title: string;
+        anilistId: number;
+        status: string;
+        score: number | null;
+        favorite: boolean;
+      }
+    >();
+    for (const item of account.list ?? []) {
+      if (item.anilistId > 0) byId.set(item.anilistId, item);
+    }
+    for (const item of clientContext.watchList) {
+      if (item.animeId > 0 && !byId.has(item.animeId)) {
+        byId.set(item.animeId, {
+          anilistId: item.animeId,
+          title: item.title,
+          status: item.status,
+          score: null,
+          favorite: item.isFavorite,
+        });
+      }
+    }
+    merged.list = [...byId.values()].slice(0, 80);
+
+    const favMap = new Map<number, string>();
+    for (const f of account.favorites ?? []) favMap.set(f.anilistId, f.title);
+    for (const item of merged.list) {
+      if (item.favorite) favMap.set(item.anilistId, item.title);
+    }
+    merged.favorites = [...favMap.entries()].map(([anilistId, title]) => ({ anilistId, title }));
+
+    if (!merged.stats) {
+      const list = merged.list;
+      const history = merged.recentHistory ?? [];
+      merged.stats = {
+        historyEntries: history.length,
+        completed: list.filter((i) => i.status === "completed").length,
+        planned: list.filter((i) => i.status === "plan_to_watch" || i.status === "planned").length,
+        watching: list.filter((i) => i.status === "watching").length,
+        paused: list.filter((i) => i.status === "paused" || i.status === "on_hold").length,
+        dropped: list.filter((i) => i.status === "dropped").length,
+        favorites: merged.favorites.length,
+        episodesWatched: clientContext.watchList.reduce((sum, i) => sum + (i.episode || 0), 0),
+        minutesWatched: 0,
+      };
+    }
+  }
+
+  const titleLookup = new Map<number, string>();
+  for (const item of merged.list ?? []) titleLookup.set(item.anilistId, item.title);
+  for (const item of merged.recentHistory ?? []) titleLookup.set(item.anilistId, item.title);
+  for (const item of merged.recentlyViewed ?? []) titleLookup.set(item.id, item.title);
+
+  if (clientContext.notes?.length || account.notes?.length) {
+    const notesMap = new Map<
+      number,
+      { animeId: number; title?: string; rating: number | null; note: string }
+    >();
+    for (const n of account.notes ?? []) {
+      notesMap.set(n.animeId, { ...n, title: n.title ?? titleLookup.get(n.animeId) });
+    }
+    for (const n of clientContext.notes ?? []) {
+      if (n.animeId > 0 && (n.rating != null || n.note.trim())) {
+        notesMap.set(n.animeId, {
+          animeId: n.animeId,
+          title: titleLookup.get(n.animeId),
+          rating: n.rating,
+          note: n.note,
+        });
+      }
+    }
+    merged.notes = [...notesMap.values()].slice(0, 40);
+  }
+
+  if (clientContext.tagsByAnime || account.tagsByAnime) {
+    merged.tagsByAnime = {
+      ...(account.tagsByAnime ?? {}),
+      ...(clientContext.tagsByAnime ?? {}),
+    };
+  }
+
+  return merged;
 }
 
 /* ------------------------------------------------------------------ Outils */
@@ -699,13 +1026,48 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     "- Reste concis : 3 à 6 phrases, ou une courte liste. Pas de préambule inutile.",
     "- N'invente pas de liens de streaming.",
   ];
-  if (account.authenticated) {
-    lines.push("", "Utilisateur connecté :");
-    lines.push(`- Pseudo Discord : ${account.globalName ?? account.username ?? "inconnu"}`);
+  const hasUserContext =
+    account.authenticated ||
+    Boolean(
+      account.activeProfile ||
+      account.recentHistory?.length ||
+      account.list?.length ||
+      account.recentlyViewed?.length ||
+      account.notes?.length ||
+      account.arcade?.gamesPlayed,
+    );
+
+  if (hasUserContext) {
+    lines.push(
+      "",
+      account.authenticated ? "Utilisateur connecté :" : "Profil local de l'utilisateur :",
+    );
+    if (account.authenticated) {
+      lines.push(`- Pseudo Discord : ${account.globalName ?? account.username ?? "inconnu"}`);
+    }
     if (account.activeProfile) lines.push(`- Profil actif : ${account.activeProfile}`);
     if (account.profiles?.length) lines.push(`- Profils : ${account.profiles.join(", ")}`);
+    if (account.timeOfDay) lines.push(`- Moment de la journée : ${account.timeOfDay}`);
+    if (account.currentPath) lines.push(`- Page actuelle : ${account.currentPath}`);
+    const absenceDays = account.daysSinceLastVisit ?? account.daysSinceLastLogin;
+    if (typeof absenceDays === "number" && absenceDays > 0) {
+      lines.push(`- Absence depuis la dernière visite : ${absenceDays} jour(s)`);
+    }
     if (account.theme) lines.push(`- Thème d'interface : ${account.theme}`);
     if (account.preferredLanguage) lines.push(`- Langue préférée : ${account.preferredLanguage}`);
+    if (account.streakDays) {
+      lines.push(
+        `- Série de visites : ${account.streakDays} jour(s) (record : ${account.bestStreakDays ?? account.streakDays})`,
+      );
+    }
+    if (account.yearlyGoalEpisodes) {
+      lines.push(`- Objectif annuel : ${account.yearlyGoalEpisodes} épisodes`);
+    }
+    if (account.arcade && account.arcade.gamesPlayed > 0) {
+      lines.push(
+        `- Mini-jeux Nocturia : ${account.arcade.totalXp} XP, ${account.arcade.gamesPlayed} partie(s), meilleure série ${account.arcade.bestStreak}`,
+      );
+    }
     if (account.stats) {
       const s = account.stats;
       lines.push(
@@ -717,7 +1079,7 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     if (account.recentHistory?.length) {
       lines.push(
         `- Derniers animés regardés : ${account.recentHistory
-          .slice(0, 6)
+          .slice(0, 8)
           .map((item) => `${item.title}${item.episode ? ` (ép. ${item.episode})` : ""}`)
           .join(", ")}`,
       );
@@ -725,7 +1087,7 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     if (account.list?.length) {
       lines.push(
         `- Liste de suivi : ${account.list
-          .slice(0, 12)
+          .slice(0, 15)
           .map((item) => `${item.title} [${item.status}]`)
           .join(", ")}`,
       );
@@ -738,10 +1100,45 @@ function buildSystemPrompt(account: AccountSnapshot): string {
           .join(", ")}`,
       );
     }
+    if (account.recentlyViewed?.length) {
+      lines.push(
+        `- Fiches consultées récemment : ${account.recentlyViewed
+          .slice(0, 8)
+          .map((item) => item.title)
+          .join(", ")}`,
+      );
+    }
+    if (account.notes?.length) {
+      lines.push(
+        `- Notes et avis personnels : ${account.notes
+          .slice(0, 10)
+          .map(
+            (n) =>
+              `${n.title ?? `#${n.animeId}`}${n.rating != null ? ` (${n.rating}/10)` : ""}${
+                n.note ? ` : "${n.note.slice(0, 80)}"` : ""
+              }`,
+          )
+          .join(" ; ")}`,
+      );
+    }
+    if (account.collections?.length) {
+      lines.push(
+        `- Collections perso : ${account.collections
+          .map((c) => `${c.name} (${c.count})`)
+          .join(", ")}`,
+      );
+    }
+    if (account.tagsByAnime && Object.keys(account.tagsByAnime).length > 0) {
+      const tagsSummary = Object.entries(account.tagsByAnime)
+        .slice(0, 8)
+        .map(([id, tags]) => `#${id}: ${tags.join("/")}`)
+        .join(", ");
+      lines.push(`- Tags personnels : ${tagsSummary}`);
+    }
   } else {
     lines.push(
       "",
-      "L'utilisateur n'est pas connecté : tu n'as pas accès à son historique. Propose-lui de se connecter pour des conseils personnalisés.",
+      "L'utilisateur n'est pas connecté : tu n'as pas encore d'historique détaillé. Propose-lui de se connecter ou de regarder quelques animés pour des conseils encore plus ciblés.",
     );
   }
   return lines.join("\n");
@@ -869,7 +1266,8 @@ export async function runAgent(
     reason: plan.reason,
   });
 
-  const account = await loadAccountSnapshot(request);
+  const rawAccount = await loadAccountSnapshot(request);
+  const account = mergeAccountWithClientContext(rawAccount, _options.clientContext);
   const messages: GroqMessage[] = [
     { role: "system", content: buildSystemPrompt(account) },
     ...history.slice(-16).map((message) => ({

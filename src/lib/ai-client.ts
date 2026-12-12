@@ -5,6 +5,8 @@
 import type {
   AnimeInsight,
   AnimeInsightInput,
+  ClientUserContext,
+  ProactiveAiMessage,
   RecommendationResult,
   TasteItem,
 } from "./ai.insight.types";
@@ -43,4 +45,17 @@ export async function fetchRecommendations(
     items,
     force: options.force === true,
   });
+}
+
+export async function fetchProactiveMessage(input: {
+  clientContext: ClientUserContext;
+  force?: boolean;
+  excludeAnimeIds?: number[];
+}): Promise<ProactiveAiMessage> {
+  const data = await postJson<{ proactive: ProactiveAiMessage }>("/api/ai/proactive", {
+    clientContext: input.clientContext,
+    force: input.force === true,
+    excludeAnimeIds: input.excludeAnimeIds ?? [],
+  });
+  return data.proactive;
 }
