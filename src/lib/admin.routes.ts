@@ -199,11 +199,12 @@ async function handleStats(request: Request) {
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
+  const client = supabase;
   const countOf = async (
     table: string,
-    apply?: (query: ReturnType<ReturnType<typeof supabase.from>["select"]>) => unknown,
+    apply?: (query: ReturnType<ReturnType<typeof client.from>["select"]>) => unknown,
   ) => {
-    let query = supabase.from(table).select("*", { count: "exact", head: true });
+    let query = client.from(table).select("*", { count: "exact", head: true });
     if (apply) query = apply(query) as typeof query;
     const { count, error } = await query;
     return error ? null : (count ?? 0);

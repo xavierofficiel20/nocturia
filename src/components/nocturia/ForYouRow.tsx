@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Row } from "./Row";
+import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { fetchRecommendations } from "@/lib/ai-client";
 import type { RecommendationItem, TasteItem } from "@/lib/ai.insight.types";
@@ -30,37 +31,37 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
     <Link
       to="/anime/$id"
       params={{ id: String(item.animeId) }}
-      className="group block w-[176px] sm:w-[196px]"
+      className="group block w-[170px] transition-transform duration-200 active:scale-[0.985] sm:w-[200px]"
     >
-      <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-white/[0.1] transition-all duration-300 group-hover:-translate-y-1 group-hover:ring-white/25">
         {item.coverImage ? (
           <img
             src={item.coverImage}
-            alt=""
+            alt={item.title}
+            referrerPolicy="no-referrer"
             loading="lazy"
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
           />
         ) : null}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
-        {item.averageScore ? (
-          <span className="absolute top-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
-            {item.averageScore}%
-          </span>
-        ) : null}
-        <div className="absolute inset-x-0 bottom-0 p-3">
-          <p className="line-clamp-2 text-sm font-semibold leading-tight text-white">{item.title}</p>
-          <p className="mt-1.5 line-clamp-3 text-[11px] leading-snug text-white/75">{item.reason}</p>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 p-3.5">
+          {item.averageScore ? (
+            <p className="mb-1 font-mono text-[10.5px] text-white/80 tabular-nums">
+              {item.averageScore}% d'affinité
+            </p>
+          ) : null}
+          <p className="line-clamp-2 text-sm font-semibold leading-snug text-white">{item.title}</p>
+          <p className="mt-1 line-clamp-3 text-[11.5px] leading-snug text-white/75">
+            {item.reason}
+          </p>
         </div>
       </div>
     </Link>
   );
 }
 
-/**
- * Rangée « Pour vous » : l'IA lit la liste et l'historique du profil actif et
- * propose des animés, avec une raison concrète pour chacun.
- */
 export function ForYouRow() {
+  const { user } = useAuth();
   const { watchList, watchHistory, isCloudReady } = useProfile();
 
   const items = useMemo<TasteItem[]>(() => {
@@ -99,63 +100,47 @@ export function ForYouRow() {
     .map((item) => `${item.id}${item.favorite ? "f" : ""}${item.episode ?? ""}`)
     .join(",");
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const isEligible = Boolean(user) && isCloudReady && items.length > 0;
+
+  const { data, isFetching, refetch } = useQuery({
     queryKey: ["ai", "for-you", signature],
-    enabled: isCloudReady && items.length > 0,
+    enabled: isEligible,
     staleTime: 20 * 60 * 1000,
     retry: 1,
     queryFn: () => fetchRecommendations(items),
   });
 
   const recommendations = data?.items ?? [];
+
+  // Affiché uniquement si connecté à un compte ET qu'il y a des données et recommandations
+  if (!isEligible || recommendations.length === 0) {
+    return null;
+  }
+
   const subtitle = data?.anchors.length
     ? `D'après ${data.anchors.slice(0, 3).join(", ")}`
     : undefined;
 
   return (
     <Row
-      title="Pour vous"
+      title="Sélection personnalisée"
       subtitle={subtitle}
       to="/catalogue"
-      loading={!isCloudReady || isLoading}
       action={
-        items.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="glass mr-1 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-60"
-          >
-            <RefreshCw className={isFetching ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
-            Actualiser
-          </button>
-        ) : undefined
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          disabled={isFetching}
+          className="mr-1 inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-4 text-xs font-medium text-muted-foreground transition hover:border-white/25 hover:text-foreground disabled:opacity-60"
+        >
+          <RefreshCw className={isFetching ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+          Actualiser
+        </button>
       }
     >
-      {items.length === 0 ? (
-        <div className="w-full rounded-2xl border border-line bg-surface/40 p-6 text-sm text-muted-foreground">
-          <p className="flex items-center gap-2 font-medium text-foreground">
-            <Sparkles className="h-4 w-4 text-primary" />
-            Vos suggestions arrivent bientôt
-          </p>
-          <p className="mt-2 max-w-xl">
-            Ajoutez quelques animés à votre liste ou lancez un épisode : les recommandations
-            s'appuient sur ce que vous regardez et sur vos favoris.
-          </p>
-          <Link
-            to="/catalogue"
-            className="mt-3 inline-block text-xs font-semibold text-primary underline underline-offset-4"
-          >
-            Parcourir le catalogue
-          </Link>
-        </div>
-      ) : recommendations.length === 0 && !isLoading ? (
-        <div className="w-full rounded-2xl border border-line bg-surface/40 p-6 text-sm text-muted-foreground">
-          Pas de suggestion pertinente pour l'instant. Lancez « Actualiser » dans un moment.
-        </div>
-      ) : (
-        recommendations.map((item) => <RecommendationCard key={item.animeId} item={item} />)
-      )}
+      {recommendations.map((item) => (
+        <RecommendationCard key={item.animeId} item={item} />
+      ))}
     </Row>
   );
 }

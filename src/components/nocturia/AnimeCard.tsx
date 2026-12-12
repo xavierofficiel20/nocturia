@@ -1,6 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { Star } from "lucide-react";
-import { genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
+import { Check, Film, Play, Plus } from "lucide-react";
+import { episodeCount, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
+import { useThemePreferences } from "@/lib/theme";
+import { useProfile } from "@/lib/profiles";
+import { useAnimeNote } from "@/lib/anime-notes";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -20,8 +23,44 @@ export function AnimeCard({
   resumeSeason,
   resumeEpisode,
 }: Props) {
+  const { preferences } = useThemePreferences();
+  const { activeProfileId, watchList, addToWatchList, removeFromWatchList } = useProfile();
+  const { rating: myRating } = useAnimeNote(media.id);
+
   const score = scoreOf(media);
-  const title = titleOf(media);
+  const title = titleOf(media, preferences.titleFormat);
+  const cover = media.coverImage.extraLarge ?? media.coverImage.large ?? null;
+  const inList = watchList.some((entry) => Number(entry.animeId) === Number(media.id));
+  const showQuickAdd = Boolean(preferences.quickListButton && activeProfileId && !progress);
+
+  const metaItems = progress
+    ? [progress.label, progress.sub]
+    : [
+        genreLabel(media.genres[0]),
+        media.seasonYear,
+        preferences.showCardScores && score ? `${score}` : null,
+        myRating ? `Moi ${myRating}/10` : null,
+      ].filter(Boolean);
+
+  const handleQuickToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!activeProfileId) return;
+    if (inList) {
+      void removeFromWatchList(media.id);
+    } else {
+      void addToWatchList({
+        animeId: media.id,
+        title,
+        coverImage: cover,
+        status: "À voir",
+        episode: 0,
+        totalEpisodes: episodeCount(media),
+        language: preferences.defaultLanguage,
+      });
+    }
+  };
+
   return (
     <Link
       to="/anime/$id"
@@ -31,55 +70,89 @@ export function AnimeCard({
           ? { season: resumeSeason, episode: resumeEpisode }
           : { season: undefined, episode: undefined }
       }
-      className={cn("group block min-w-0 outline-hidden", className)}
+      className={cn(
+        "group block min-w-0 outline-hidden transition-transform duration-200 active:scale-[0.985]",
+        progress && "nx-privacy-blur",
+        className,
+      )}
     >
       <div
         className={cn(
-          "relative aspect-[2/3] overflow-hidden rounded-xl bg-surface ring-1 ring-line transition duration-300 group-hover:ring-primary/45 group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          "relative aspect-[2/3] overflow-hidden rounded-2xl bg-surface ring-1 ring-white/[0.09] transition-all duration-300 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          preferences.hoverPreview && "group-hover:-translate-y-1 group-hover:ring-white/25",
         )}
       >
-        {media.coverImage.extraLarge || media.coverImage.large ? (
+        {cover ? (
           <img
-            src={media.coverImage.extraLarge ?? media.coverImage.large ?? ""}
+            src={cover}
             alt={title}
+            referrerPolicy="no-referrer"
             loading="lazy"
             decoding="async"
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            className={cn(
+              "h-full w-full object-cover transition-transform duration-500 ease-out",
+              preferences.hoverPreview && "group-hover:scale-[1.045]",
+            )}
           />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-surface p-4 text-center">
+            <Film className="h-5 w-5 text-muted-foreground/60" />
+            <span className="line-clamp-2 text-xs font-medium text-muted-foreground">{title}</span>
+          </div>
+        )}
+
+        {/* Scrim cinéma mesuré + révélation douce au survol sur desktop */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-70 transition-opacity duration-300 group-hover:opacity-90" />
+
+        {preferences.hoverPreview ? (
+          <div className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-black/25 opacity-0 backdrop-blur-[2px] transition-all duration-300 group-hover:opacity-100 lg:flex">
+            <span className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/60 text-white backdrop-blur-md transition-transform duration-300 group-hover:scale-100">
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            </span>
+          </div>
         ) : null}
-        <div className="absolute inset-0 bg-linear-to-t from-background/70 via-transparent to-transparent" />
-        <div className="absolute left-2 top-2 flex gap-1.5">
-          {rank ? (
-            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">
-              #{rank}
-            </span>
-          ) : null}
-          {progress ? (
-            <span className="glass rounded-full px-2 py-0.5 text-[11px] font-semibold">
-              {progress.label}
-            </span>
-          ) : score ? (
-            <span
-              className={cn(
-                "glass inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-              )}
-            >
-              <Star className="h-3 w-3 fill-primary text-primary" />
-              {score}
-            </span>
-          ) : null}
-        </div>
+
+        {/* Bouton rapide + / ✓ Ma Liste */}
+        {showQuickAdd ? (
+          <button
+            type="button"
+            onClick={handleQuickToggle}
+            aria-label={inList ? `Retirer ${title} de ma liste` : `Ajouter ${title} à ma liste`}
+            aria-pressed={inList}
+            className={cn(
+              "absolute right-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full border backdrop-blur-md transition-all duration-150 active:scale-90",
+              inList
+                ? "border-primary/60 bg-primary text-primary-foreground opacity-100"
+                : "border-white/20 bg-black/60 text-white opacity-90 hover:border-primary/60 hover:bg-primary/80 lg:opacity-0 lg:group-hover:opacity-100",
+            )}
+          >
+            {inList ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+          </button>
+        ) : null}
+
+        {/* Numéro d'index éditorial discret (sans pilule) */}
+        {rank ? (
+          <span className="pointer-events-none absolute bottom-2.5 left-3 font-mono text-2xl font-semibold leading-none tracking-tight text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] tabular-nums">
+            {String(rank).padStart(2, "0")}
+          </span>
+        ) : null}
+
+        {/* Ligne de progression cinéma fine */}
         {progress ? (
-          <div className="absolute inset-x-0 bottom-0 h-1 bg-foreground/15">
-            <div className="nx-gradient-bar h-full" style={{ width: `${progress.pct}%` }} />
+          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+            <div
+              className="h-full bg-primary transition-all duration-300"
+              style={{ width: `${Math.min(100, Math.max(4, progress.pct))}%` }}
+            />
           </div>
         ) : null}
       </div>
-      <p className="mt-2 truncate text-[13px] font-medium leading-snug">{title}</p>
-      <p className="truncate text-xs text-muted-foreground">
-        {progress
-          ? progress.sub
-          : [genreLabel(media.genres[0]), media.seasonYear].filter(Boolean).join(" · ")}
+
+      <p className="mt-2.5 truncate text-[13.5px] font-semibold leading-snug text-foreground/95 transition-colors group-hover:text-white">
+        {title}
+      </p>
+      <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+        {metaItems.join(" · ")}
       </p>
     </Link>
   );
@@ -88,9 +161,9 @@ export function AnimeCard({
 export function CardSkeleton() {
   return (
     <div className="min-w-0">
-      <div className="aspect-[2/3] animate-pulse rounded-xl bg-surface ring-1 ring-line" />
-      <div className="mt-2.5 h-3.5 w-3/4 animate-pulse rounded bg-muted" />
-      <div className="mt-1.5 h-3 w-1/2 animate-pulse rounded bg-muted" />
+      <div className="aspect-[2/3] animate-pulse rounded-2xl border border-white/[0.06] bg-surface" />
+      <div className="mt-2.5 h-3.5 w-3/4 animate-pulse rounded bg-white/[0.08]" />
+      <div className="mt-1.5 h-3 w-1/2 animate-pulse rounded bg-white/[0.05]" />
     </div>
   );
 }

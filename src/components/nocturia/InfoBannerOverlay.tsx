@@ -38,10 +38,10 @@ export function InfoBannerOverlay() {
               {!expanded ? (
                 <>
                   <p className="line-clamp-2 mb-3">
-                    <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia est mené par une
-                    seule personne : un lecteur d'animés clair, gratuit, sans abonnement ni frais
-                    cachés. Tout repose sur des services et hébergements gratuits, ce qui permet de
-                    garder l'accès libre.
+                    <strong>Un projet indépendant et 100 % gratuit</strong> Nocturia est mené par
+                    une seule personne : un lecteur d'animés clair, gratuit, sans abonnement ni
+                    frais cachés. Tout repose sur des services et hébergements gratuits, ce qui
+                    permet de garder l'accès libre.
                   </p>
                   <button
                     onClick={() => setExpanded(true)}

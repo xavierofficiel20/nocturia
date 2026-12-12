@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Camera, Image as ImageIcon } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -10,13 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
-import { ProfileMediaPicker } from "@/components/profiles/ProfileMediaPicker";
-import { useProfile } from "@/lib/profiles";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import type { NocturiaProfile } from "@/lib/profiles";
-import type { PickerResult } from "@/components/profiles/ProfileMediaPicker";
+import { ProfileMediaPicker, type PickerResult } from "@/components/profiles/ProfileMediaPicker";
+import { useProfile, type NocturiaProfile } from "@/lib/profiles";
+import { useAuth } from "@/lib/auth";
+import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { cn } from "@/lib/utils";
 
 interface Props {
   open: boolean;
@@ -25,13 +24,10 @@ interface Props {
   onSave: () => void;
 }
 
-const DEFAULT_AVATAR_GRADIENT = "bg-gradient-to-br from-primary via-chart-4 to-chart-5";
-const DEFAULT_BANNER_GRADIENT = "bg-gradient-to-br from-[#16171d] via-primary/25 to-[#16171d]";
+const DEFAULT_AVATAR_GRADIENT = "bg-gradient-to-br from-primary via-purple-600 to-indigo-900";
 
-export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
-  const { createProfile, updateProfile, selectProfile } = useProfile();
-  const isCreate = !profile;
-  const [draft, setDraft] = useState({
+function buildDraft(profile: NocturiaProfile | undefined) {
+  return {
     name: profile?.name ?? "",
     bio: profile?.bio ?? "",
     avatarSource: (profile?.avatarSource ?? "initial") as "discord" | "anilist" | "initial",
@@ -41,16 +37,33 @@ export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
     bannerUrl: profile?.bannerUrl ?? null,
     bannerAnimeTitle: profile?.bannerAnimeTitle ?? null,
     accentGradient: profile?.accentGradient ?? DEFAULT_AVATAR_GRADIENT,
-  });
+  };
+}
+
+export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
+  const { createProfile, updateProfile, selectProfile } = useProfile();
+  const { user } = useAuth();
+  const isCreate = !profile;
+  const [draft, setDraft] = useState(() => buildDraft(profile));
+  const [saving, setSaving] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [bannerPickerOpen, setBannerPickerOpen] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setDraft(buildDraft(profile));
+    }
+  }, [open, profile]);
 
   const handleAvatarSelect = useCallback((result: PickerResult) => {
     setDraft((d) => ({
       ...d,
       avatarSource: result.avatarSource ?? d.avatarSource,
-      avatarUrl: result.avatarUrl ?? d.avatarUrl,
-      avatarCharacterName: result.avatarCharacterName ?? d.avatarCharacterName,
+      avatarUrl: result.avatarUrl !== undefined ? result.avatarUrl : d.avatarUrl,
+      avatarCharacterName:
+        result.avatarCharacterName !== undefined
+          ? result.avatarCharacterName
+          : d.avatarCharacterName,
       accentGradient: result.accentGradient ?? d.accentGradient,
     }));
   }, []);
@@ -59,139 +72,215 @@ export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
     setDraft((d) => ({
       ...d,
       bannerSource: result.bannerSource ?? d.bannerSource,
-      bannerUrl: result.bannerUrl ?? d.bannerUrl,
-      bannerAnimeTitle: result.bannerAnimeTitle ?? d.bannerAnimeTitle,
+      bannerUrl: result.bannerUrl !== undefined ? result.bannerUrl : d.bannerUrl,
+      bannerAnimeTitle:
+        result.bannerAnimeTitle !== undefined ? result.bannerAnimeTitle : d.bannerAnimeTitle,
       accentGradient: result.accentGradient ?? d.accentGradient,
     }));
   }, []);
 
   const handleSave = async () => {
-    if (isCreate) {
-      const newId = await createProfile({
-        name: draft.name,
-        bio: draft.bio,
-        avatarSource: draft.avatarSource,
-        avatarUrl: draft.avatarUrl,
-        avatarCharacterName: draft.avatarCharacterName,
-        bannerSource: draft.bannerSource,
-        bannerUrl: draft.bannerUrl,
-        bannerAnimeTitle: draft.bannerAnimeTitle,
-        accentGradient: draft.accentGradient,
-      });
-      if (newId) selectProfile(newId);
-    } else if (profile) {
-      await updateProfile(profile.id, {
-        name: draft.name,
-        bio: draft.bio,
-        avatarSource: draft.avatarSource,
-        avatarUrl: draft.avatarUrl,
-        avatarCharacterName: draft.avatarCharacterName,
-        bannerSource: draft.bannerSource,
-        bannerUrl: draft.bannerUrl,
-        bannerAnimeTitle: draft.bannerAnimeTitle,
-        accentGradient: draft.accentGradient,
-      });
+    if (!draft.name.trim() || saving) return;
+    setSaving(true);
+    try {
+      if (isCreate) {
+        const newId = await createProfile({
+          name: draft.name.trim(),
+          bio: draft.bio.trim(),
+          avatarSource: draft.avatarSource,
+          avatarUrl: draft.avatarUrl,
+          avatarCharacterName: draft.avatarCharacterName,
+          bannerSource: draft.bannerSource,
+          bannerUrl: draft.bannerUrl,
+          bannerAnimeTitle: draft.bannerAnimeTitle,
+          accentGradient: draft.accentGradient,
+        });
+        if (newId) selectProfile(newId);
+      } else if (profile) {
+        await updateProfile(profile.id, {
+          name: draft.name.trim(),
+          bio: draft.bio.trim(),
+          avatarSource: draft.avatarSource,
+          avatarUrl: draft.avatarUrl,
+          avatarCharacterName: draft.avatarCharacterName,
+          bannerSource: draft.bannerSource,
+          bannerUrl: draft.bannerUrl,
+          bannerAnimeTitle: draft.bannerAnimeTitle,
+          accentGradient: draft.accentGradient,
+        });
+      }
+      onSave();
+      onClose();
+    } finally {
+      setSaving(false);
     }
-    onSave();
-    onClose();
   };
 
+  const previewAvatar =
+    draft.avatarSource === "anilist"
+      ? draft.avatarUrl
+      : draft.avatarSource === "discord"
+        ? (buildDiscordAvatarUrl(user?.discordId, draft.avatarUrl ?? user?.avatar, 256) ??
+          user?.discordAvatarUrl ??
+          null)
+        : null;
+  const previewBanner = draft.bannerSource === "anilist" ? draft.bannerUrl : null;
+  const initial = draft.name.trim().charAt(0).toUpperCase() || "?";
+
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[640px] p-6 sm:p-8 max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl border border-white/[0.1] bg-[#0e0e14]/95 p-6 backdrop-blur-2xl sm:max-w-[580px] sm:p-7">
         <DialogHeader>
-          <DialogTitle>{isCreate ? "Créer ton profil" : "Modifier le profil"}</DialogTitle>
-          <DialogDescription>
+          <DialogTitle className="font-serif text-2xl font-medium tracking-tight text-foreground">
+            {isCreate ? "Créer un profil" : "Modifier le profil"}
+          </DialogTitle>
+          <DialogDescription className="text-sm text-muted-foreground">
             {isCreate
-              ? "Choisis un pseudo, une photo et une bannière. Ce profil gardera sa propre liste et sa propre progression."
-              : "Modifie l'identité et les médias de ce profil."}
+              ? "Choisis un pseudo, une photo et une bannière. Ce profil aura sa propre liste."
+              : "Personnalise l'identité, l'avatar et la bannière de ce profil."}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-            <div className="space-y-2">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Pseudo
-              </label>
-              <Input
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                maxLength={30}
-                placeholder="ex. Luna"
+
+        {/* Aperçu en direct de la carte profil */}
+        <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-background/70">
+          <div className="relative h-28 w-full">
+            {previewBanner ? (
+              <img
+                src={previewBanner}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
               />
-            </div>
-            <div className="space-y-2">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Bio
-              </label>
-              <Textarea
-                value={draft.bio}
-                onChange={(e) => setDraft({ ...draft, bio: e.target.value })}
-                maxLength={300}
-                rows={3}
-                className="w-full"
-                placeholder="Une petite phrase sur toi…"
+            ) : (
+              <div
+                className={cn(
+                  "h-full w-full",
+                  draft.bannerSource === "gradient" && draft.accentGradient
+                    ? draft.accentGradient
+                    : "bg-gradient-to-br from-[#16171d] via-primary/25 to-[#0d0d13]",
+                )}
               />
-            </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-background/90 via-transparent to-black/20" />
+            <button
+              type="button"
+              onClick={() => setBannerPickerOpen(true)}
+              className="absolute right-3 top-3 inline-flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-3 text-[11px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/75"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span>Bannière</span>
+            </button>
           </div>
 
-          <div className="grid gap-6 sm:grid-cols-2">
-            <div className="glass rounded-2xl p-6 border flex flex-col items-center">
-              <h3 className="font-semibold mb-4">Photo de profil</h3>
-              <div className="mb-4 relative">
-                {draft.avatarSource === "anilist" && draft.avatarUrl ? (
-                  <img
-                    src={draft.avatarUrl}
-                    alt=""
-                    className="h-32 w-32 rounded-2xl object-cover border border-line"
-                  />
-                ) : draft.avatarSource === "discord" ? (
-                  <div className="h-32 w-32 rounded-2xl flex items-center justify-center bg-discord/10 border border-line text-discord">
-                    <DiscordIcon className="h-14 w-14" />
-                  </div>
-                ) : (
-                  <div
-                    className={`h-32 w-32 rounded-2xl flex items-center justify-center border border-line ${draft.accentGradient} text-xs font-bold`}
-                  >
-                    {draft.name.trim().charAt(0).toUpperCase() || "?"}
-                  </div>
-                )}
-              </div>
-              <Button
-                variant="outline"
-                onClick={() => setAvatarPickerOpen(true)}
-                className="w-full whitespace-normal text-center px-3 py-2 text-xs sm:text-sm"
-              >
-                Choisir un avatar
-              </Button>
-            </div>
+          <div className="relative -mt-10 flex items-end gap-4 px-4 pb-4">
+            <button
+              type="button"
+              onClick={() => setAvatarPickerOpen(true)}
+              aria-label="Choisir un avatar"
+              className="group relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-surface ring-4 ring-background shadow-xl"
+            >
+              {previewAvatar ? (
+                <img
+                  src={previewAvatar}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : draft.avatarSource === "discord" ? (
+                <div className="flex h-full w-full items-center justify-center bg-discord/20 text-discord">
+                  <DiscordIcon className="h-9 w-9" />
+                </div>
+              ) : (
+                <div
+                  className={cn(
+                    "flex h-full w-full items-center justify-center font-serif text-3xl font-medium text-white",
+                    draft.accentGradient,
+                  )}
+                >
+                  {initial}
+                </div>
+              )}
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
+                <Camera className="h-4 w-4 text-white" />
+              </span>
+            </button>
 
-            <div className="glass rounded-2xl p-6 border flex flex-col items-center">
-              <h3 className="font-semibold mb-4">Bannière de profil</h3>
-              <div className="mb-4 w-full h-32 rounded-xl overflow-hidden border border-line bg-surface">
-                {draft.bannerSource === "anilist" && draft.bannerUrl ? (
-                  <img src={draft.bannerUrl} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="h-full w-full {draft.accentGradient}" />
-                )}
-              </div>
-              <Button
-                variant="outline"
-                onClick={() => setBannerPickerOpen(true)}
-                className="w-full whitespace-normal text-center px-3 py-2 text-xs sm:text-sm"
-              >
-                Choisir une bannière
-              </Button>
+            <div className="min-w-0 pb-0.5">
+              <p className="truncate font-serif text-xl font-medium text-foreground">
+                {draft.name.trim() || "Nouveau profil"}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {draft.bio.trim() || "Aucune bio pour l'instant"}
+              </p>
             </div>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+
+        {/* Champs d'édition */}
+        <div className="space-y-4">
+          <label className="block space-y-2">
+            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+              Pseudo
+            </span>
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              maxLength={30}
+              placeholder="ex. Luna"
+              className="h-12 w-full rounded-2xl border border-white/[0.1] bg-background/70 px-4 text-sm text-foreground outline-hidden transition-colors focus:border-primary"
+            />
+          </label>
+
+          <label className="block space-y-2">
+            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+              Bio (optionnel)
+            </span>
+            <textarea
+              value={draft.bio}
+              onChange={(e) => setDraft({ ...draft, bio: e.target.value })}
+              maxLength={300}
+              rows={2}
+              placeholder="Une petite phrase sur toi ou tes genres préférés…"
+              className="w-full resize-none rounded-2xl border border-white/[0.1] bg-background/70 px-4 py-3 text-sm text-foreground outline-hidden transition-colors focus:border-primary"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setAvatarPickerOpen(true)}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-primary/14"
+            >
+              <Camera className="h-3.5 w-3.5 text-primary" />
+              <span>Choisir un avatar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBannerPickerOpen(true)}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-primary/14"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-primary" />
+              <span>Choisir une bannière</span>
+            </button>
+          </div>
+        </div>
+
+        <DialogFooter className="mt-2 flex-row gap-2.5 sm:justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 flex-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-5 text-sm font-medium text-foreground transition-colors hover:bg-white/[0.09] sm:flex-initial"
+          >
             Annuler
-          </Button>
-          <Button disabled={!draft.name.trim()} onClick={handleSave}>
-            {isCreate ? "Créer le profil" : "Enregistrer"}
-          </Button>
+          </button>
+          <button
+            type="button"
+            disabled={!draft.name.trim() || saving}
+            onClick={() => void handleSave()}
+            className="nx-gradient-btn h-11 flex-1 rounded-full px-6 text-sm font-semibold disabled:opacity-40 sm:flex-initial"
+          >
+            {saving ? "Enregistrement…" : isCreate ? "Créer le profil" : "Enregistrer"}
+          </button>
         </DialogFooter>
       </DialogContent>
 

@@ -36,14 +36,10 @@ const HOURLY_AI_BUDGET = 40;
 
 /* ------------------------------------------------------------- Fournisseurs */
 
-const PROVIDER_ORDER: DirectProviderId[] = ["nvidia", "groq"];
+const PROVIDER_ORDER: DirectProviderId[] = ["groq"];
 
 const PREFERRED_MODELS: Record<DirectProviderId, string[]> = {
-  nvidia: [
-    "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-    "nvidia/nemotron-3-ultra-550b-a55b",
-  ],
+  nvidia: [],
   groq: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
 };
 
@@ -159,7 +155,10 @@ const CANDIDATE_FIELDS = `
   episodes
 `;
 
-async function anilistFetch<T>(query: string, variables: Record<string, unknown>): Promise<T | null> {
+async function anilistFetch<T>(
+  query: string,
+  variables: Record<string, unknown>,
+): Promise<T | null> {
   try {
     const response = await fetch(ANILIST_ENDPOINT, {
       method: "POST",

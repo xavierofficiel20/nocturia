@@ -17,8 +17,7 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     credentials: "same-origin",
   });
   const payload = (await response.json().catch(() => null)) as
-    | (T & { ok?: boolean; error?: string })
-    | null;
+    (T & { ok?: boolean; error?: string }) | null;
   if (!response.ok || !payload || payload.ok === false) {
     throw new Error(payload?.error ?? `Requête impossible (${response.status})`);
   }

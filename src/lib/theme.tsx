@@ -8,33 +8,36 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AuthContext, useAuth } from "@/lib/auth";
+import { AuthContext } from "@/lib/auth";
+import { setPreferredTitleFormat, type TitleFormat } from "@/lib/anilist";
 
 export const THEMES = [
-  { id: "violet", label: "Violet néon", hex: "#8b5cf6" },
-  { id: "sakura", label: "Sakura", hex: "#f9a8d4" },
-  { id: "ocean", label: "Océan", hex: "#38bdf8" },
-  { id: "braise", label: "Braise", hex: "#f97316" },
-  { id: "jade", label: "Jade", hex: "#34d399" },
-  { id: "crepuscule", label: "Crépuscule", hex: "#fb7185" },
-  { id: "glace", label: "Glace", hex: "#bae6fd" },
-  { id: "cyber", label: "Cyber", hex: "#a3e635" },
+  { id: "violet", label: "Violet", hex: "#8b5cf6" },
+  { id: "sakura", label: "Sakura", hex: "#e08ea4" },
+  { id: "ocean", label: "Océan", hex: "#5aa5d6" },
+  { id: "braise", label: "Braise", hex: "#e07a3d" },
+  { id: "jade", label: "Jade", hex: "#4fb38a" },
+  { id: "crepuscule", label: "Crépuscule", hex: "#d94c64" },
+  { id: "glace", label: "Glace", hex: "#c4d8e6" },
+  { id: "cyber", label: "Lime", hex: "#a6cf52" },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
 export type ThemeSelection = ThemeId | "custom";
+export type SurfaceMood = "obsidienne" | "minuit" | "oled" | "ardoise";
+export type FontStyle = "editorial" | "moderne" | "douce";
+export type TextScale = "compact" | "normal" | "large";
 export type GlassBlur = "light" | "normal" | "intense";
 export type CornerRadius = "square" | "rounded" | "very-rounded";
 export type GridDensity = "compact" | "normal" | "large";
 export type DefaultLanguage = "VOSTFR" | "VF";
+export type SessionReminderMinutes = 0 | 45 | 90 | 120;
+export type NavbarStyle = "pleine" | "flottante";
+export type PlayerWidth = "normal" | "cinema";
+export type AmbientIntensity = "doux" | "normal" | "intense";
+export type { TitleFormat };
 export type HomeBlockId =
-  | "featured"
-  | "resume"
-  | "forYou"
-  | "trending"
-  | "season"
-  | "popular"
-  | "top";
+  "featured" | "resume" | "forYou" | "trending" | "season" | "popular" | "top";
 
 export interface HomeBlockPreference {
   id: HomeBlockId;
@@ -44,24 +47,174 @@ export interface HomeBlockPreference {
 export interface ThemePreferences {
   theme: ThemeSelection;
   customAccent: string;
+  surfaceMood: SurfaceMood;
+  fontStyle: FontStyle;
+  textScale: TextScale;
   glassBlur: GlassBlur;
   cornerRadius: CornerRadius;
   gridDensity: GridDensity;
   cinemaMode: boolean;
+  filmGrain: boolean;
+  introAnimation: boolean;
+  winterSnow: boolean;
+  showCardScores: boolean;
+  hoverPreview: boolean;
+  spoilerFree: boolean;
+  keyboardShortcuts: boolean;
+  sessionReminderMinutes: SessionReminderMinutes;
   defaultLanguage: DefaultLanguage;
   backgroundTrailers: boolean;
   mutedByDefault: boolean;
+  /* Nouvelles personnalisations avancées */
+  titleFormat: TitleFormat;
+  navbarStyle: NavbarStyle;
+  warmFilter: boolean;
+  highContrast: boolean;
+  reducedMotion: boolean;
+  dataSaver: boolean;
+  quickListButton: boolean;
+  heroAutoRotate: boolean;
+  privacyMode: boolean;
+  playerLightsOff: boolean;
+  playerWidth: PlayerWidth;
+  scrollProgressBar: boolean;
+  showBackToTop: boolean;
+  playerAmbientGlow: boolean;
+  ambientIntensity: AmbientIntensity;
+  playerFocusMode: boolean;
+  showRecentlyViewed: boolean;
+  confettiEnabled: boolean;
   homeBlocks: HomeBlockPreference[];
 }
 
+export interface StylePreset {
+  id: string;
+  name: string;
+  description: string;
+  accentHex: string;
+  surfaceHex: string;
+  patch: Partial<ThemePreferences>;
+}
+
+export const STYLE_PRESETS: StylePreset[] = [
+  {
+    id: "nocturia",
+    name: "Nocturia Classique",
+    description: "Violet signature, fond sombre équilibré et effets cinéma.",
+    accentHex: "#8b5cf6",
+    surfaceHex: "#08080b",
+    patch: {
+      theme: "violet",
+      surfaceMood: "obsidienne",
+      fontStyle: "editorial",
+      glassBlur: "normal",
+      cornerRadius: "rounded",
+      cinemaMode: false,
+      warmFilter: false,
+      highContrast: false,
+      dataSaver: false,
+      filmGrain: true,
+    },
+  },
+  {
+    id: "oled-nuit",
+    name: "Nuit OLED",
+    description: "Noir pur ultra reposant, filtre chaud doux et mode soirée.",
+    accentHex: "#8b5cf6",
+    surfaceHex: "#000000",
+    patch: {
+      theme: "violet",
+      surfaceMood: "oled",
+      fontStyle: "moderne",
+      glassBlur: "light",
+      cornerRadius: "rounded",
+      cinemaMode: true,
+      warmFilter: true,
+      filmGrain: false,
+    },
+  },
+  {
+    id: "sakura-doux",
+    name: "Sakura Velours",
+    description: "Teinte rosée chaleureuse, formes très arrondies et fond minuit.",
+    accentHex: "#e08ea4",
+    surfaceHex: "#0b0915",
+    patch: {
+      theme: "sakura",
+      surfaceMood: "minuit",
+      fontStyle: "douce",
+      glassBlur: "intense",
+      cornerRadius: "very-rounded",
+      cinemaMode: false,
+      warmFilter: false,
+      filmGrain: true,
+    },
+  },
+  {
+    id: "manga-romaji",
+    name: "Puriste Romaji",
+    description: "Titres originaux en Romaji, anti-spoiler actif et fond ardoise.",
+    accentHex: "#d94c64",
+    surfaceHex: "#111218",
+    patch: {
+      theme: "crepuscule",
+      surfaceMood: "ardoise",
+      titleFormat: "romaji",
+      spoilerFree: true,
+      fontStyle: "editorial",
+      cinemaMode: false,
+    },
+  },
+  {
+    id: "eco-batterie",
+    name: "Éco & Rapide",
+    description: "Noir pur, sans trailers ni animations lourdes — parfait sur 4G.",
+    accentHex: "#4fb38a",
+    surfaceHex: "#000000",
+    patch: {
+      theme: "jade",
+      surfaceMood: "oled",
+      dataSaver: true,
+      backgroundTrailers: false,
+      winterSnow: false,
+      filmGrain: false,
+      glassBlur: "light",
+      reducedMotion: true,
+    },
+  },
+  {
+    id: "studio-clair",
+    name: "Haute Lisibilité",
+    description: "Contraste renforcé, texte plus grand et barre flottante épurée.",
+    accentHex: "#5aa5d6",
+    surfaceHex: "#111218",
+    patch: {
+      theme: "ocean",
+      surfaceMood: "ardoise",
+      fontStyle: "moderne",
+      textScale: "large",
+      highContrast: true,
+      navbarStyle: "flottante",
+      filmGrain: false,
+    },
+  },
+];
+
+export const SURFACE_MOODS: { id: SurfaceMood; label: string; hint: string; bg: string }[] = [
+  { id: "obsidienne", label: "Obsidienne", hint: "Noir profond classique", bg: "#08080b" },
+  { id: "minuit", label: "Minuit", hint: "Nuit légèrement violacée", bg: "#0b0915" },
+  { id: "oled", label: "Noir pur", hint: "Contraste maximal OLED", bg: "#000000" },
+  { id: "ardoise", label: "Ardoise", hint: "Gris sombre plus doux", bg: "#111218" },
+];
+
 export const HOME_BLOCK_LABELS: Record<HomeBlockId, string> = {
-  featured: "Hero Vedette",
+  featured: "Grand bandeau vedette",
   resume: "Reprendre la lecture",
   forYou: "Pour vous (recommandations)",
   trending: "Tendances de la semaine",
   season: "Saison en cours",
-  popular: "Populaires",
-  top: "Mieux notés",
+  popular: "Les plus suivis",
+  top: "Notes de référence",
 };
 
 export const DEFAULT_HOME_BLOCKS: HomeBlockPreference[] = [
@@ -77,44 +230,50 @@ export const DEFAULT_HOME_BLOCKS: HomeBlockPreference[] = [
 export const DEFAULT_PREFERENCES: ThemePreferences = {
   theme: "violet",
   customAccent: "#8b5cf6",
+  surfaceMood: "obsidienne",
+  fontStyle: "editorial",
+  textScale: "normal",
   glassBlur: "normal",
   cornerRadius: "rounded",
   gridDensity: "normal",
   cinemaMode: false,
+  filmGrain: true,
+  introAnimation: true,
+  winterSnow: false,
+  showCardScores: true,
+  hoverPreview: true,
+  spoilerFree: false,
+  keyboardShortcuts: true,
+  sessionReminderMinutes: 0,
   defaultLanguage: "VOSTFR",
   backgroundTrailers: true,
   mutedByDefault: true,
+  titleFormat: "english",
+  navbarStyle: "pleine",
+  warmFilter: false,
+  highContrast: false,
+  reducedMotion: false,
+  dataSaver: false,
+  quickListButton: true,
+  heroAutoRotate: true,
+  privacyMode: false,
+  playerLightsOff: false,
+  playerWidth: "normal",
+  scrollProgressBar: true,
+  showBackToTop: true,
+  playerAmbientGlow: true,
+  ambientIntensity: "normal",
+  playerFocusMode: false,
+  showRecentlyViewed: true,
+  confettiEnabled: true,
   homeBlocks: DEFAULT_HOME_BLOCKS.map((block) => ({ ...block })),
 };
 
-/* ---------- Mapping Supabase (user_settings) ---------- */
-
-interface DbUserSettings {
-  id: string;
-  user_id: string;
-  preferences: ThemePreferences;
-  updated_at: string;
-}
-
-function preferencesToDbSettings(
-  preferences: ThemePreferences,
-  userId: string,
-): Partial<DbUserSettings> {
-  return {
-    user_id: userId,
-    preferences,
-    updated_at: new Date().toISOString(),
-  };
-}
-
-function dbSettingsToPreferences(db: DbUserSettings): ThemePreferences {
-  return db.preferences;
-}
-
+const LOCAL_STORAGE_KEY = "nocturia.preferences.v2";
 const THEME_IDS = new Set<string>(THEMES.map((theme) => theme.id));
 
-function isOneOf<T extends string>(value: unknown, values: readonly T[]): value is T {
-  return typeof value === "string" && values.includes(value as T);
+function isOneOf<T extends string | number>(value: unknown, values: readonly T[]): value is T {
+  return values.includes(value as T);
 }
 
 function isHomeBlockId(value: unknown): value is HomeBlockId {
@@ -141,12 +300,13 @@ function normalizeHomeBlocks(value: unknown): HomeBlockPreference[] {
   return Array.from(normalized.values());
 }
 
-function normalizePreferences(value: unknown): ThemePreferences {
-  if (!value || typeof value !== "object")
+export function normalizePreferences(value: unknown): ThemePreferences {
+  if (!value || typeof value !== "object") {
     return {
       ...DEFAULT_PREFERENCES,
       homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
     };
+  }
 
   const candidate = value as Partial<Record<keyof ThemePreferences, unknown>>;
   const theme: ThemeSelection =
@@ -160,9 +320,25 @@ function normalizePreferences(value: unknown): ThemePreferences {
       ? candidate.customAccent
       : DEFAULT_PREFERENCES.customAccent;
 
+  const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
+
   return {
     theme,
     customAccent,
+    surfaceMood: isOneOf(candidate.surfaceMood, [
+      "obsidienne",
+      "minuit",
+      "oled",
+      "ardoise",
+    ] as const)
+      ? candidate.surfaceMood
+      : DEFAULT_PREFERENCES.surfaceMood,
+    fontStyle: isOneOf(candidate.fontStyle, ["editorial", "moderne", "douce"] as const)
+      ? candidate.fontStyle
+      : DEFAULT_PREFERENCES.fontStyle,
+    textScale: isOneOf(candidate.textScale, ["compact", "normal", "large"] as const)
+      ? candidate.textScale
+      : DEFAULT_PREFERENCES.textScale,
     glassBlur: isOneOf(candidate.glassBlur, ["light", "normal", "intense"] as const)
       ? candidate.glassBlur
       : DEFAULT_PREFERENCES.glassBlur,
@@ -172,21 +348,48 @@ function normalizePreferences(value: unknown): ThemePreferences {
     gridDensity: isOneOf(candidate.gridDensity, ["compact", "normal", "large"] as const)
       ? candidate.gridDensity
       : DEFAULT_PREFERENCES.gridDensity,
-    cinemaMode:
-      typeof candidate.cinemaMode === "boolean"
-        ? candidate.cinemaMode
-        : DEFAULT_PREFERENCES.cinemaMode,
+    cinemaMode: bool(candidate.cinemaMode, DEFAULT_PREFERENCES.cinemaMode),
+    filmGrain: bool(candidate.filmGrain, DEFAULT_PREFERENCES.filmGrain),
+    introAnimation: bool(candidate.introAnimation, DEFAULT_PREFERENCES.introAnimation),
+    winterSnow: bool(candidate.winterSnow, DEFAULT_PREFERENCES.winterSnow),
+    showCardScores: bool(candidate.showCardScores, DEFAULT_PREFERENCES.showCardScores),
+    hoverPreview: bool(candidate.hoverPreview, DEFAULT_PREFERENCES.hoverPreview),
+    spoilerFree: bool(candidate.spoilerFree, DEFAULT_PREFERENCES.spoilerFree),
+    keyboardShortcuts: bool(candidate.keyboardShortcuts, DEFAULT_PREFERENCES.keyboardShortcuts),
+    sessionReminderMinutes: isOneOf(candidate.sessionReminderMinutes, [0, 45, 90, 120] as const)
+      ? candidate.sessionReminderMinutes
+      : DEFAULT_PREFERENCES.sessionReminderMinutes,
     defaultLanguage: isOneOf(candidate.defaultLanguage, ["VOSTFR", "VF"] as const)
       ? candidate.defaultLanguage
       : DEFAULT_PREFERENCES.defaultLanguage,
-    backgroundTrailers:
-      typeof candidate.backgroundTrailers === "boolean"
-        ? candidate.backgroundTrailers
-        : DEFAULT_PREFERENCES.backgroundTrailers,
-    mutedByDefault:
-      typeof candidate.mutedByDefault === "boolean"
-        ? candidate.mutedByDefault
-        : DEFAULT_PREFERENCES.mutedByDefault,
+    backgroundTrailers: bool(candidate.backgroundTrailers, DEFAULT_PREFERENCES.backgroundTrailers),
+    mutedByDefault: bool(candidate.mutedByDefault, DEFAULT_PREFERENCES.mutedByDefault),
+    titleFormat: isOneOf(candidate.titleFormat, ["english", "romaji", "native"] as const)
+      ? candidate.titleFormat
+      : DEFAULT_PREFERENCES.titleFormat,
+    navbarStyle: isOneOf(candidate.navbarStyle, ["pleine", "flottante"] as const)
+      ? candidate.navbarStyle
+      : DEFAULT_PREFERENCES.navbarStyle,
+    warmFilter: bool(candidate.warmFilter, DEFAULT_PREFERENCES.warmFilter),
+    highContrast: bool(candidate.highContrast, DEFAULT_PREFERENCES.highContrast),
+    reducedMotion: bool(candidate.reducedMotion, DEFAULT_PREFERENCES.reducedMotion),
+    dataSaver: bool(candidate.dataSaver, DEFAULT_PREFERENCES.dataSaver),
+    quickListButton: bool(candidate.quickListButton, DEFAULT_PREFERENCES.quickListButton),
+    heroAutoRotate: bool(candidate.heroAutoRotate, DEFAULT_PREFERENCES.heroAutoRotate),
+    privacyMode: bool(candidate.privacyMode, DEFAULT_PREFERENCES.privacyMode),
+    playerLightsOff: bool(candidate.playerLightsOff, DEFAULT_PREFERENCES.playerLightsOff),
+    playerWidth: isOneOf(candidate.playerWidth, ["normal", "cinema"] as const)
+      ? candidate.playerWidth
+      : DEFAULT_PREFERENCES.playerWidth,
+    scrollProgressBar: bool(candidate.scrollProgressBar, DEFAULT_PREFERENCES.scrollProgressBar),
+    showBackToTop: bool(candidate.showBackToTop, DEFAULT_PREFERENCES.showBackToTop),
+    playerAmbientGlow: bool(candidate.playerAmbientGlow, DEFAULT_PREFERENCES.playerAmbientGlow),
+    ambientIntensity: isOneOf(candidate.ambientIntensity, ["doux", "normal", "intense"] as const)
+      ? candidate.ambientIntensity
+      : DEFAULT_PREFERENCES.ambientIntensity,
+    playerFocusMode: bool(candidate.playerFocusMode, DEFAULT_PREFERENCES.playerFocusMode),
+    showRecentlyViewed: bool(candidate.showRecentlyViewed, DEFAULT_PREFERENCES.showRecentlyViewed),
+    confettiEnabled: bool(candidate.confettiEnabled, DEFAULT_PREFERENCES.confettiEnabled),
     homeBlocks: normalizeHomeBlocks(candidate.homeBlocks),
   };
 }
@@ -206,15 +409,21 @@ function readableForeground(hex: string): "#09090b" | "#ffffff" {
 }
 
 const GLASS_BLUR_VALUES: Record<GlassBlur, string> = {
-  light: "12px",
+  light: "10px",
   normal: "24px",
-  intense: "40px",
+  intense: "42px",
 };
 
 const RADIUS_VALUES: Record<CornerRadius, string> = {
   square: "0.375rem",
-  rounded: "0.75rem",
-  "very-rounded": "1.25rem",
+  rounded: "1rem",
+  "very-rounded": "1.35rem",
+};
+
+const TEXT_SCALE_VALUES: Record<TextScale, string> = {
+  compact: "94%",
+  normal: "100%",
+  large: "107%",
 };
 
 const GRID_DENSITY_VALUES: Record<GridDensity, { columns: string; gap: string; rowWidth: string }> =
@@ -225,17 +434,29 @@ const GRID_DENSITY_VALUES: Record<GridDensity, { columns: string; gap: string; r
   };
 
 function applyPreferences(preferences: ThemePreferences) {
+  setPreferredTitleFormat(preferences.titleFormat);
   const root = document.documentElement;
   root.setAttribute("data-theme", preferences.theme);
-  root.setAttribute("data-glass-blur", preferences.glassBlur);
+  root.setAttribute("data-surface", preferences.surfaceMood);
+  root.setAttribute("data-font", preferences.fontStyle);
+  root.setAttribute("data-text-scale", preferences.textScale);
+  root.setAttribute("data-glass-blur", preferences.dataSaver ? "light" : preferences.glassBlur);
   root.setAttribute("data-radius", preferences.cornerRadius);
   root.setAttribute("data-density", preferences.gridDensity);
   root.setAttribute("data-language", preferences.defaultLanguage);
   root.setAttribute("data-cinema-mode", String(preferences.cinemaMode));
+  root.setAttribute("data-film-grain", String(preferences.filmGrain && !preferences.dataSaver));
+  root.setAttribute("data-high-contrast", String(preferences.highContrast));
+  root.setAttribute("data-reduced-motion", String(preferences.reducedMotion));
+  root.setAttribute("data-privacy-mode", String(preferences.privacyMode));
   root.classList.toggle("cinema-mode", preferences.cinemaMode);
-  root.style.setProperty("--glass-blur", GLASS_BLUR_VALUES[preferences.glassBlur]);
+  root.style.setProperty(
+    "--glass-blur",
+    preferences.dataSaver ? "8px" : GLASS_BLUR_VALUES[preferences.glassBlur],
+  );
   root.style.setProperty("--radius", RADIUS_VALUES[preferences.cornerRadius]);
   root.style.setProperty("--custom-accent", preferences.customAccent);
+  root.style.fontSize = TEXT_SCALE_VALUES[preferences.textScale];
 
   const density = GRID_DENSITY_VALUES[preferences.gridDensity];
   root.style.setProperty("--anime-grid-columns-sm", density.columns.split(" ")[0] ?? "3");
@@ -259,16 +480,47 @@ interface ThemePreferencesContextValue {
   preferences: ThemePreferences;
   setTheme: (theme: ThemeSelection) => void;
   setCustomAccent: (accent: string) => void;
+  setSurfaceMood: (mood: SurfaceMood) => void;
+  setFontStyle: (style: FontStyle) => void;
+  setTextScale: (scale: TextScale) => void;
   setGlassBlur: (blur: GlassBlur) => void;
   setCornerRadius: (radius: CornerRadius) => void;
   setGridDensity: (density: GridDensity) => void;
   setCinemaMode: (enabled: boolean) => void;
+  setFilmGrain: (enabled: boolean) => void;
+  setIntroAnimation: (enabled: boolean) => void;
+  setWinterSnow: (enabled: boolean) => void;
+  setShowCardScores: (enabled: boolean) => void;
+  setHoverPreview: (enabled: boolean) => void;
+  setSpoilerFree: (enabled: boolean) => void;
+  setKeyboardShortcuts: (enabled: boolean) => void;
+  setSessionReminderMinutes: (minutes: SessionReminderMinutes) => void;
   setDefaultLanguage: (language: DefaultLanguage) => void;
   setBackgroundTrailers: (enabled: boolean) => void;
   setMutedByDefault: (muted: boolean) => void;
+  setTitleFormat: (format: TitleFormat) => void;
+  setNavbarStyle: (style: NavbarStyle) => void;
+  setWarmFilter: (enabled: boolean) => void;
+  setHighContrast: (enabled: boolean) => void;
+  setReducedMotion: (enabled: boolean) => void;
+  setDataSaver: (enabled: boolean) => void;
+  setQuickListButton: (enabled: boolean) => void;
+  setHeroAutoRotate: (enabled: boolean) => void;
+  setPrivacyMode: (enabled: boolean) => void;
+  setPlayerLightsOff: (enabled: boolean) => void;
+  setPlayerWidth: (width: PlayerWidth) => void;
+  setScrollProgressBar: (enabled: boolean) => void;
+  setShowBackToTop: (enabled: boolean) => void;
+  setPlayerAmbientGlow: (enabled: boolean) => void;
+  setAmbientIntensity: (intensity: AmbientIntensity) => void;
+  setPlayerFocusMode: (enabled: boolean) => void;
+  setShowRecentlyViewed: (enabled: boolean) => void;
+  setConfettiEnabled: (enabled: boolean) => void;
   toggleHomeBlock: (id: HomeBlockId) => void;
   moveHomeBlock: (id: HomeBlockId, direction: "up" | "down") => void;
   reorderHomeBlock: (sourceId: HomeBlockId, targetId: HomeBlockId) => void;
+  applyPreset: (presetId: string) => void;
+  importPreferencesJson: (raw: string) => boolean;
   resetAll: () => void;
 }
 
@@ -276,18 +528,60 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   preferences: DEFAULT_PREFERENCES,
   setTheme: () => {},
   setCustomAccent: () => {},
+  setSurfaceMood: () => {},
+  setFontStyle: () => {},
+  setTextScale: () => {},
   setGlassBlur: () => {},
   setCornerRadius: () => {},
   setGridDensity: () => {},
   setCinemaMode: () => {},
+  setFilmGrain: () => {},
+  setIntroAnimation: () => {},
+  setWinterSnow: () => {},
+  setShowCardScores: () => {},
+  setHoverPreview: () => {},
+  setSpoilerFree: () => {},
+  setKeyboardShortcuts: () => {},
+  setSessionReminderMinutes: () => {},
   setDefaultLanguage: () => {},
   setBackgroundTrailers: () => {},
   setMutedByDefault: () => {},
+  setTitleFormat: () => {},
+  setNavbarStyle: () => {},
+  setWarmFilter: () => {},
+  setHighContrast: () => {},
+  setReducedMotion: () => {},
+  setDataSaver: () => {},
+  setQuickListButton: () => {},
+  setHeroAutoRotate: () => {},
+  setPrivacyMode: () => {},
+  setPlayerLightsOff: () => {},
+  setPlayerWidth: () => {},
+  setScrollProgressBar: () => {},
+  setShowBackToTop: () => {},
+  setPlayerAmbientGlow: () => {},
+  setAmbientIntensity: () => {},
+  setPlayerFocusMode: () => {},
+  setShowRecentlyViewed: () => {},
+  setConfettiEnabled: () => {},
   toggleHomeBlock: () => {},
   moveHomeBlock: () => {},
   reorderHomeBlock: () => {},
+  applyPreset: () => {},
+  importPreferencesJson: () => false,
   resetAll: () => {},
 });
+
+function readLocalPreferences(): ThemePreferences | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (!raw) return null;
+    return normalizePreferences(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const authCtx = useContext(AuthContext);
@@ -300,13 +594,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const saveSettingsRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    const local = readLocalPreferences();
+    if (local) {
+      setPreferences(local);
+      applyPreferences(local);
+    } else {
+      applyPreferences(DEFAULT_PREFERENCES);
+    }
     setReady(true);
   }, []);
 
-  // Charger les préférences depuis l'API serveur à la connexion
   useEffect(() => {
     if (!user) return;
-
     const loadSettings = async () => {
       try {
         const res = await fetch("/api/settings", { credentials: "include" });
@@ -314,7 +613,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const data = await res.json();
         if (data.ok && data.settings) {
           const cloudPrefs = normalizePreferences(data.settings.preferences ?? {});
-          // Appliquer aussi default_language et theme depuis les settings plats
           const merged: ThemePreferences = {
             ...cloudPrefs,
             defaultLanguage:
@@ -329,19 +627,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         console.error("[Theme] Erreur chargement paramètres API:", err);
       }
     };
-
-    loadSettings();
+    void loadSettings();
   }, [user]);
 
   useEffect(() => {
     if (!ready) return;
     applyPreferences(preferences);
+    try {
+      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(preferences));
+    } catch {
+      // ignore storage quota errors
+    }
   }, [preferences, ready]);
 
-  // Sauvegarder dans l'API serveur (debounced) à chaque changement
   useEffect(() => {
     if (!ready || !user) return;
-
     if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     saveSettingsRef.current = setTimeout(async () => {
       try {
@@ -364,7 +664,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         console.error("[Theme] Erreur sauvegarde paramètres API:", err);
       }
     }, 500);
-
     return () => {
       if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     };
@@ -383,6 +682,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const setSurfaceMood = useCallback((surfaceMood: SurfaceMood) => {
+    setPreferences((current) => ({ ...current, surfaceMood }));
+  }, []);
+
+  const setFontStyle = useCallback((fontStyle: FontStyle) => {
+    setPreferences((current) => ({ ...current, fontStyle }));
+  }, []);
+
+  const setTextScale = useCallback((textScale: TextScale) => {
+    setPreferences((current) => ({ ...current, textScale }));
+  }, []);
+
   const setGlassBlur = useCallback((glassBlur: GlassBlur) => {
     setPreferences((current) => ({ ...current, glassBlur }));
   }, []);
@@ -399,6 +710,41 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferences((current) => ({ ...current, cinemaMode }));
   }, []);
 
+  const setFilmGrain = useCallback((filmGrain: boolean) => {
+    setPreferences((current) => ({ ...current, filmGrain }));
+  }, []);
+
+  const setIntroAnimation = useCallback((introAnimation: boolean) => {
+    setPreferences((current) => ({ ...current, introAnimation }));
+  }, []);
+
+  const setWinterSnow = useCallback((winterSnow: boolean) => {
+    setPreferences((current) => ({ ...current, winterSnow }));
+  }, []);
+
+  const setShowCardScores = useCallback((showCardScores: boolean) => {
+    setPreferences((current) => ({ ...current, showCardScores }));
+  }, []);
+
+  const setHoverPreview = useCallback((hoverPreview: boolean) => {
+    setPreferences((current) => ({ ...current, hoverPreview }));
+  }, []);
+
+  const setSpoilerFree = useCallback((spoilerFree: boolean) => {
+    setPreferences((current) => ({ ...current, spoilerFree }));
+  }, []);
+
+  const setKeyboardShortcuts = useCallback((keyboardShortcuts: boolean) => {
+    setPreferences((current) => ({ ...current, keyboardShortcuts }));
+  }, []);
+
+  const setSessionReminderMinutes = useCallback(
+    (sessionReminderMinutes: SessionReminderMinutes) => {
+      setPreferences((current) => ({ ...current, sessionReminderMinutes }));
+    },
+    [],
+  );
+
   const setDefaultLanguage = useCallback((defaultLanguage: DefaultLanguage) => {
     setPreferences((current) => ({ ...current, defaultLanguage }));
   }, []);
@@ -409,6 +755,79 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setMutedByDefault = useCallback((mutedByDefault: boolean) => {
     setPreferences((current) => ({ ...current, mutedByDefault }));
+  }, []);
+
+  const setTitleFormat = useCallback((titleFormat: TitleFormat) => {
+    setPreferredTitleFormat(titleFormat);
+    setPreferences((current) => ({ ...current, titleFormat }));
+  }, []);
+
+  const setNavbarStyle = useCallback((navbarStyle: NavbarStyle) => {
+    setPreferences((current) => ({ ...current, navbarStyle }));
+  }, []);
+
+  const setWarmFilter = useCallback((warmFilter: boolean) => {
+    setPreferences((current) => ({ ...current, warmFilter }));
+  }, []);
+
+  const setHighContrast = useCallback((highContrast: boolean) => {
+    setPreferences((current) => ({ ...current, highContrast }));
+  }, []);
+
+  const setReducedMotion = useCallback((reducedMotion: boolean) => {
+    setPreferences((current) => ({ ...current, reducedMotion }));
+  }, []);
+
+  const setDataSaver = useCallback((dataSaver: boolean) => {
+    setPreferences((current) => ({ ...current, dataSaver }));
+  }, []);
+
+  const setQuickListButton = useCallback((quickListButton: boolean) => {
+    setPreferences((current) => ({ ...current, quickListButton }));
+  }, []);
+
+  const setHeroAutoRotate = useCallback((heroAutoRotate: boolean) => {
+    setPreferences((current) => ({ ...current, heroAutoRotate }));
+  }, []);
+
+  const setPrivacyMode = useCallback((privacyMode: boolean) => {
+    setPreferences((current) => ({ ...current, privacyMode }));
+  }, []);
+
+  const setPlayerLightsOff = useCallback((playerLightsOff: boolean) => {
+    setPreferences((current) => ({ ...current, playerLightsOff }));
+  }, []);
+
+  const setPlayerWidth = useCallback((playerWidth: PlayerWidth) => {
+    setPreferences((current) => ({ ...current, playerWidth }));
+  }, []);
+
+  const setScrollProgressBar = useCallback((scrollProgressBar: boolean) => {
+    setPreferences((current) => ({ ...current, scrollProgressBar }));
+  }, []);
+
+  const setShowBackToTop = useCallback((showBackToTop: boolean) => {
+    setPreferences((current) => ({ ...current, showBackToTop }));
+  }, []);
+
+  const setPlayerAmbientGlow = useCallback((playerAmbientGlow: boolean) => {
+    setPreferences((current) => ({ ...current, playerAmbientGlow }));
+  }, []);
+
+  const setAmbientIntensity = useCallback((ambientIntensity: AmbientIntensity) => {
+    setPreferences((current) => ({ ...current, ambientIntensity }));
+  }, []);
+
+  const setPlayerFocusMode = useCallback((playerFocusMode: boolean) => {
+    setPreferences((current) => ({ ...current, playerFocusMode }));
+  }, []);
+
+  const setShowRecentlyViewed = useCallback((showRecentlyViewed: boolean) => {
+    setPreferences((current) => ({ ...current, showRecentlyViewed }));
+  }, []);
+
+  const setConfettiEnabled = useCallback((confettiEnabled: boolean) => {
+    setPreferences((current) => ({ ...current, confettiEnabled }));
   }, []);
 
   const toggleHomeBlock = useCallback((id: HomeBlockId) => {
@@ -446,11 +865,36 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const applyPreset = useCallback((presetId: string) => {
+    const preset = STYLE_PRESETS.find((item) => item.id === presetId);
+    if (!preset) return;
+    if (preset.patch.titleFormat) {
+      setPreferredTitleFormat(preset.patch.titleFormat);
+    }
+    setPreferences((current) => ({
+      ...current,
+      ...preset.patch,
+    }));
+  }, []);
+
+  const importPreferencesJson = useCallback((raw: string) => {
+    try {
+      const parsed = JSON.parse(raw);
+      const normalized = normalizePreferences(parsed);
+      setPreferredTitleFormat(normalized.titleFormat);
+      setPreferences(normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const resetAll = useCallback(() => {
     const defaults = {
       ...DEFAULT_PREFERENCES,
       homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
     };
+    setPreferredTitleFormat(defaults.titleFormat);
     setPreferences(defaults);
   }, []);
 
@@ -459,32 +903,94 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       preferences,
       setTheme,
       setCustomAccent,
+      setSurfaceMood,
+      setFontStyle,
+      setTextScale,
       setGlassBlur,
       setCornerRadius,
       setGridDensity,
       setCinemaMode,
+      setFilmGrain,
+      setIntroAnimation,
+      setWinterSnow,
+      setShowCardScores,
+      setHoverPreview,
+      setSpoilerFree,
+      setKeyboardShortcuts,
+      setSessionReminderMinutes,
       setDefaultLanguage,
       setBackgroundTrailers,
       setMutedByDefault,
+      setTitleFormat,
+      setNavbarStyle,
+      setWarmFilter,
+      setHighContrast,
+      setReducedMotion,
+      setDataSaver,
+      setQuickListButton,
+      setHeroAutoRotate,
+      setPrivacyMode,
+      setPlayerLightsOff,
+      setPlayerWidth,
+      setScrollProgressBar,
+      setShowBackToTop,
+      setPlayerAmbientGlow,
+      setAmbientIntensity,
+      setPlayerFocusMode,
+      setShowRecentlyViewed,
+      setConfettiEnabled,
       toggleHomeBlock,
       moveHomeBlock,
       reorderHomeBlock,
+      applyPreset,
+      importPreferencesJson,
       resetAll,
     }),
     [
       preferences,
       setTheme,
       setCustomAccent,
+      setSurfaceMood,
+      setFontStyle,
+      setTextScale,
       setGlassBlur,
       setCornerRadius,
       setGridDensity,
       setCinemaMode,
+      setFilmGrain,
+      setIntroAnimation,
+      setWinterSnow,
+      setShowCardScores,
+      setHoverPreview,
+      setSpoilerFree,
+      setKeyboardShortcuts,
+      setSessionReminderMinutes,
       setDefaultLanguage,
       setBackgroundTrailers,
       setMutedByDefault,
+      setTitleFormat,
+      setNavbarStyle,
+      setWarmFilter,
+      setHighContrast,
+      setReducedMotion,
+      setDataSaver,
+      setQuickListButton,
+      setHeroAutoRotate,
+      setPrivacyMode,
+      setPlayerLightsOff,
+      setPlayerWidth,
+      setScrollProgressBar,
+      setShowBackToTop,
+      setPlayerAmbientGlow,
+      setAmbientIntensity,
+      setPlayerFocusMode,
+      setShowRecentlyViewed,
+      setConfettiEnabled,
       toggleHomeBlock,
       moveHomeBlock,
       reorderHomeBlock,
+      applyPreset,
+      importPreferencesJson,
       resetAll,
     ],
   );

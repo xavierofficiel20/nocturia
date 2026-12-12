@@ -13,17 +13,17 @@ export function GlassSelect({ label, value, onChange, options, className }: Prop
   return (
     <label
       className={cn(
-        "glass relative flex h-11 min-w-0 items-center gap-2 rounded-xl pl-3.5 pr-9 transition focus-within:border-primary focus-within:ring-3 focus-within:ring-ring",
+        "relative flex h-11 min-w-0 items-center justify-between gap-2 rounded-full border border-white/[0.11] bg-[#111116]/90 pl-4 pr-9 backdrop-blur-md transition-colors duration-150 hover:border-white/25 focus-within:border-primary",
         className,
       )}
     >
-      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">
         {label}
       </span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent text-sm font-semibold outline-hidden"
+        className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent text-right text-[13.5px] font-medium text-foreground outline-hidden"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -31,7 +31,7 @@ export function GlassSelect({ label, value, onChange, options, className }: Prop
           </option>
         ))}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" />
+      <ChevronDown className="pointer-events-none absolute right-3 h-3.5 w-3.5 text-muted-foreground" />
     </label>
   );
 }

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
-const STORAGE_KEY = "nocturia_christmas_fx";
+import { useThemePreferences } from "@/lib/theme";
 
 type Flake = {
   x: number;
@@ -16,10 +15,12 @@ type Flake = {
 };
 
 export function ChristmasSnow() {
-  const [enabled, setEnabled] = useState(() => {
-    if (typeof window === "undefined") return true;
-    return localStorage.getItem(STORAGE_KEY) !== "0";
-  });
+  const { preferences } = useThemePreferences();
+  const enabled =
+    preferences.winterSnow &&
+    !preferences.cinemaMode &&
+    !preferences.dataSaver &&
+    !preferences.reducedMotion;
   const [reducedMotion, setReducedMotion] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);

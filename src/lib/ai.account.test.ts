@@ -184,10 +184,7 @@ describe("loadAccountSnapshot", () => {
     expect(snapshot.stats?.planned).toBe(1);
     expect(snapshot.stats?.favorites).toBe(1);
 
-    expect(snapshot.recentHistory?.map((item) => item.title)).toEqual([
-      "KAGEWANI",
-      "Kagewani II",
-    ]);
+    expect(snapshot.recentHistory?.map((item) => item.title)).toEqual(["KAGEWANI", "Kagewani II"]);
     expect(snapshot.recentHistory?.[0]).toMatchObject({
       anilistId: 21225,
       episode: 3,

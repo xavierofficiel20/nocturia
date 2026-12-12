@@ -43,11 +43,9 @@ export function getProviderKey(provider: DirectProviderId): string | undefined {
   );
 }
 
-/** Fournisseurs réellement utilisables (clé présente dans l'environnement). */
+/** Fournisseur IA actif (Groq uniquement). */
 export function getAvailableProviders(): DirectProviderId[] {
-  return (["groq", "nvidia"] as DirectProviderId[]).filter((provider) =>
-    Boolean(getProviderKey(provider)),
-  );
+  return getProviderKey("groq") ? ["groq"] : [];
 }
 
 export function isProviderConfigured(provider: DirectProviderId): boolean {

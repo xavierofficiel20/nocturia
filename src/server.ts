@@ -9,6 +9,7 @@ import { handleSettingsRoutes } from "./lib/settings.routes";
 import { handleDiscordStats } from "./lib/discord.routes";
 import { handleAdminRoutes } from "./lib/admin.routes";
 import { handleAiRoutes } from "./lib/ai.routes";
+import { handleExtrasRoutes } from "./lib/extras.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -81,6 +82,10 @@ export default {
       // 4. Intercepter les routes watch (progression, historique, liste)
       const watchResponse = await handleWatchRoutes(request);
       if (watchResponse) return watchResponse;
+
+      // 4b. Intercepter les routes extras, notes et sondages synchronisés (Supabase)
+      const extrasResponse = await handleExtrasRoutes(request);
+      if (extrasResponse) return extrasResponse;
 
       // 5. Statistiques publiques du serveur Discord
       const discordStatsResponse = await handleDiscordStats(request);

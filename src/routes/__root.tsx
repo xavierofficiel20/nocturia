@@ -16,11 +16,15 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
+import { MobileTabBar } from "../components/nocturia/MobileTabBar";
 import { Footer } from "../components/nocturia/Footer";
 import { InfoBannerOverlay } from "../components/nocturia/InfoBannerOverlay";
 import { ChristmasSnow } from "../components/nocturia/ChristmasSnow";
 import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
+import { CinemaIntro } from "../components/nocturia/CinemaMotion";
+import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
+import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
 import { ShieldAlert } from "lucide-react";
 
 function NotFoundComponent() {
@@ -97,8 +101,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "Nocturia — Streaming d'animés" },
       {
         name: "description",
-        content:
-          "Nocturia : tendances animées, saisons en cours, catalogue et liste personnelle.",
+        content: "Nocturia : tendances animées, saisons en cours, catalogue et liste personnelle.",
       },
       { property: "og:title", content: "Nocturia — Streaming d'animés" },
       {
@@ -120,7 +123,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "dns-prefetch", href: "https://s4.anilist.co" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap",
       },
     ],
   }),
@@ -277,8 +280,10 @@ function RootContent() {
 
   return (
     <>
+      <CinemaIntro />
+      <div aria-hidden="true" className="cinema-grain" />
       {siteStatus.isLocked && user?.role === "founder" ? (
-        <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-full border border-amber-400/20 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-300">
+        <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-md border border-amber-400/25 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-300 backdrop-blur-md">
           Mode verrouillage actif —{" "}
           <a href="/admin" className="underline">
             Gérer dans /admin
@@ -286,11 +291,14 @@ function RootContent() {
         </div>
       ) : null}
       {immersive ? null : <Navbar />}
-      <main>
+      <main className={immersive ? undefined : "pb-24 lg:pb-0"}>
         <Outlet />
       </main>
       {immersive ? null : <Footer />}
+      {immersive ? null : <MobileTabBar />}
+      <CloudExtrasSync />
       <InfoBannerOverlay />
+      {immersive ? null : <GlobalUtilities />}
       {immersive ? null : <ChristmasSnow />}
     </>
   );

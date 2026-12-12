@@ -26,7 +26,7 @@ export interface Media {
   popularity: number | null;
   trailer: { id: string; site: string } | null;
   studios: { nodes: { name: string }[] } | null;
-  nextAiringEpisode: { episode: number } | null;
+  nextAiringEpisode: { episode: number; timeUntilAiring?: number | null } | null;
 }
 
 export interface MediaDetail extends Media {
@@ -113,7 +113,7 @@ const MEDIA_FIELDS = `
   popularity
   trailer { id site }
   studios(isMain: true) { nodes { name } }
-  nextAiringEpisode { episode }
+  nextAiringEpisode { episode timeUntilAiring }
 `;
 
 function relationMediaFields(depth: number): string {
@@ -303,8 +303,31 @@ export async function anilist<T>(
 }
 
 /* ---------- helpers ---------- */
-export function titleOf(m: Pick<Media, "title">): string {
+export type TitleFormat = "english" | "romaji" | "native";
+let currentTitleFormat: TitleFormat = "english";
+
+export function setPreferredTitleFormat(format: TitleFormat) {
+  currentTitleFormat = format;
+}
+
+export function titleOf(m: Pick<Media, "title">, format: TitleFormat = currentTitleFormat): string {
+  if (format === "romaji") {
+    return m.title.romaji ?? m.title.userPreferred ?? m.title.english ?? "Sans titre";
+  }
+  if (format === "native") {
+    return m.title.native ?? m.title.romaji ?? m.title.english ?? "Sans titre";
+  }
   return m.title.english ?? m.title.userPreferred ?? m.title.romaji ?? "Sans titre";
+}
+
+export function formatAiringCountdown(seconds: number | null | undefined): string | null {
+  if (!seconds || seconds <= 0) return null;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}j ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(1, mins)} min`;
 }
 export function scoreOf(m: Pick<Media, "averageScore">): string | null {
   return m.averageScore ? (m.averageScore / 10).toFixed(1) : null;

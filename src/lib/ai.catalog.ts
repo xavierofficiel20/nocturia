@@ -138,7 +138,11 @@ export const REASONING_LEVELS: ReasoningOption[] = [
 ];
 
 export const PROVIDER_OPTIONS: { id: ProviderId; label: string; hint: string }[] = [
-  { id: "auto", label: "Auto", hint: "Groq pour les petites questions, NVIDIA dès que ça devient lourd" },
+  {
+    id: "auto",
+    label: "Auto",
+    hint: "Groq pour les petites questions, NVIDIA dès que ça devient lourd",
+  },
   { id: "groq", label: "Groq", hint: "Latence minimale, quota plus serré" },
   { id: "nvidia", label: "NVIDIA Build", hint: "Quota plus large, modèles d'analyse" },
 ];
@@ -225,8 +229,7 @@ export interface PlanInput {
 export function resolvePlan(input: PlanInput): AiPlan {
   const requested = normalizeProvider(input.provider);
   const reasoning = normalizeReasoning(input.reasoning);
-  const available: DirectProviderId[] =
-    input.available.length > 0 ? input.available : ["groq"];
+  const available: DirectProviderId[] = input.available.length > 0 ? input.available : ["groq"];
 
   let provider: DirectProviderId;
   let reason: PlanReason;
@@ -254,7 +257,12 @@ export function resolvePlan(input: PlanInput): AiPlan {
 
 /** Ordre des modèles à essayer chez un même fournisseur. */
 export const MODEL_FALLBACKS: Record<DirectProviderId, string[]> = {
-  groq: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant", "qwen/qwen3-32b"],
+  groq: [
+    "llama-3.3-70b-versatile",
+    "openai/gpt-oss-120b",
+    "llama-3.1-8b-instant",
+    "qwen/qwen3-32b",
+  ],
   nvidia: [
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     "nvidia/nemotron-3-ultra-550b-a55b",
@@ -313,7 +321,8 @@ export function humanizeModelId(id: string): string {
  * Les identifiants connus gardent leurs libellés soignés.
  */
 export function liveModels(provider: DirectProviderId, ids: string[]): AiModelInfo[] {
-  const chat = provider === "nvidia" ? rankNvidiaModels(ids.filter(isChatModelId)) : ids.filter(isChatModelId);
+  const chat =
+    provider === "nvidia" ? rankNvidiaModels(ids.filter(isChatModelId)) : ids.filter(isChatModelId);
   return chat.map((id) => {
     const curated = AI_MODELS.find((model) => model.id === id);
     if (curated) return curated;
@@ -354,7 +363,10 @@ export function candidateModels(
   preferred: string,
   liveIds: string[],
 ): string[] {
-  const chat = provider === "nvidia" ? rankNvidiaModels(liveIds.filter(isChatModelId)) : liveIds.filter(isChatModelId);
+  const chat =
+    provider === "nvidia"
+      ? rankNvidiaModels(liveIds.filter(isChatModelId))
+      : liveIds.filter(isChatModelId);
   const curated = MODEL_FALLBACKS[provider];
   const first =
     chat.length === 0 || chat.includes(preferred)

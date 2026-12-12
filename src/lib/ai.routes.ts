@@ -8,7 +8,14 @@ import {
   mergeModels,
 } from "./ai.catalog";
 import { getAvailableProviders, isProviderConfigured, listProviderModels } from "./ai.providers";
-import { AI_MODEL, getActiveModel, getGroqKey, loadAccountSnapshot, runAgent, type AiEvent } from "./ai.server";
+import {
+  AI_MODEL,
+  getActiveModel,
+  getGroqKey,
+  loadAccountSnapshot,
+  runAgent,
+  type AiEvent,
+} from "./ai.server";
 import { getAnimeInsight, getRecommendations } from "./ai.insights.server";
 import type { AnimeInsightInput, TasteItem } from "./ai.insight.types";
 
@@ -21,15 +28,38 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+/** Temps de rechargement minimum entre deux requêtes pour préserver le quota Groq. */
+export const AI_COOLDOWN_MS = 8_000;
+
 /** Limite simple en mémoire pour protéger la clé Groq. */
 const buckets = new Map<string, { count: number; resetAt: number }>();
+const lastRequestAt = new Map<string, number>();
 const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 12;
+const MAX_PER_WINDOW = 8;
 
-function rateLimited(request: Request): boolean {
+function clientKey(request: Request): string {
   const session = getSessionFromRequest(request);
   const forwarded = request.headers.get("x-forwarded-for") ?? "";
-  const key = session?.discordId ?? forwarded.split(",")[0]?.trim() ?? "anon";
+  return session?.discordId ?? forwarded.split(",")[0]?.trim() ?? "anon";
+}
+
+function cooldownRemainingMs(key: string): number {
+  const previous = lastRequestAt.get(key);
+  if (!previous) return 0;
+  return Math.max(0, AI_COOLDOWN_MS - (Date.now() - previous));
+}
+
+function touchCooldown(key: string): void {
+  const now = Date.now();
+  lastRequestAt.set(key, now);
+  if (lastRequestAt.size > 2000) {
+    for (const [entryKey, ts] of lastRequestAt) {
+      if (now - ts > AI_COOLDOWN_MS * 4) lastRequestAt.delete(entryKey);
+    }
+  }
+}
+
+function rateLimited(key: string): boolean {
   const now = Date.now();
   const bucket = buckets.get(key);
   if (!bucket || bucket.resetAt < now) {
@@ -82,9 +112,36 @@ async function handleChat(request: Request): Promise<Response> {
     }
   }
 
-  if (rateLimited(request)) {
+  const key = clientKey(request);
+  const remainingMs = cooldownRemainingMs(key);
+  if (remainingMs > 0) {
+    const seconds = Math.ceil(remainingMs / 1000);
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: `Temps de rechargement en cours (${seconds} s) pour préserver Groq.`,
+        retryAfterMs: remainingMs,
+        cooldownMs: AI_COOLDOWN_MS,
+      }),
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": NO_STORE,
+          "Retry-After": String(seconds),
+        },
+      },
+    );
+  }
+
+  if (rateLimited(key)) {
     return json(
-      { ok: false, error: "Trop de requêtes. Patiente une minute avant de relancer l'assistant." },
+      {
+        ok: false,
+        error: "Trop de requêtes sur une courte durée. Patiente un instant avant de relancer.",
+        retryAfterMs: AI_COOLDOWN_MS,
+        cooldownMs: AI_COOLDOWN_MS,
+      },
       429,
     );
   }
@@ -105,6 +162,8 @@ async function handleChat(request: Request): Promise<Response> {
     return json({ ok: false, error: "Message trop long (4000 caractères max)" }, 413);
   }
 
+  touchCooldown(key);
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -119,9 +178,8 @@ async function handleChat(request: Request): Promise<Response> {
       };
       try {
         await runAgent(request, history, send, {
-          provider: body.provider,
-          model: body.model,
-          reasoning: body.reasoning,
+          provider: "groq",
+          reasoning: "low",
         });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
@@ -130,20 +188,25 @@ async function handleChat(request: Request): Promise<Response> {
         let message = "L'assistant est momentanément indisponible. Réessaie dans un instant.";
         if (lower.includes("401") || lower.includes("invalid api key")) {
           message =
-            "La clé IA est refusée. Vérifie GROQ_API_KEY et NVIDIA_API_KEY dans les variables d'environnement.";
-        } else if (lower.includes("429") || lower.includes("rate limit") || lower.includes("quota")) {
+            "La clé Groq est refusée. Vérifie GROQ_API_KEY dans les variables d'environnement.";
+        } else if (
+          lower.includes("429") ||
+          lower.includes("rate limit") ||
+          lower.includes("quota")
+        ) {
           message =
-            "Les fournisseurs IA limitent les requêtes (quota ou crédits épuisés). Patiente une minute, ou choisis un autre fournisseur dans les réglages de l'assistant.";
+            "La limite temporaire de Groq est atteinte. Patiente quelques secondes avant de relancer.";
         } else if (lower.includes("403")) {
-          message = "La clé IA n'a pas accès au modèle demandé (403). Choisis un autre modèle.";
+          message = "Accès refusé par Groq (403).";
         } else if (lower.includes("decommission") || lower.includes("model")) {
-          message = "Le modèle demandé n'est plus disponible. Un autre modèle a été essayé.";
+          message = "Le modèle Groq est en cours de mise à jour. Réessaie dans un instant.";
         } else if (lower.includes("timeout") || lower.includes("aborted")) {
-          message = "Le service IA met trop de temps à répondre. Réessaie avec une question plus courte.";
+          message = "Groq met trop de temps à répondre. Réessaie avec une question plus courte.";
         }
         send({ type: "error", message, detail: detail.slice(0, 300) });
         send({ type: "done" });
       } finally {
+        touchCooldown(key);
         closed = true;
         try {
           controller.close();
@@ -183,7 +246,8 @@ function insightRateLimited(request: Request): boolean {
   }
   bucket.count += 1;
   if (insightBuckets.size > 2000) {
-    for (const [entryKey, value] of insightBuckets) if (value.resetAt < now) insightBuckets.delete(entryKey);
+    for (const [entryKey, value] of insightBuckets)
+      if (value.resetAt < now) insightBuckets.delete(entryKey);
   }
   return bucket.count > INSIGHT_MAX_PER_WINDOW;
 }
@@ -308,28 +372,21 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   if (path === "/api/ai/status") {
     const session = getSessionFromRequest(request);
     const account = session ? await loadAccountSnapshot(request) : null;
-    const available = getAvailableProviders();
-    // Liste réelle des modèles : évite de proposer un modèle retiré (410 Gone).
-    const [groqLive, nvidiaLive] = await Promise.all([
-      isProviderConfigured("groq") ? listProviderModels("groq") : Promise.resolve([] as string[]),
-      isProviderConfigured("nvidia") ? listProviderModels("nvidia") : Promise.resolve([] as string[]),
-    ]);
-    const liveCatalog = [...mergeModels("groq", groqLive), ...mergeModels("nvidia", nvidiaLive)];
+    const groqConfigured = isProviderConfigured("groq");
+    const groqLive = groqConfigured ? await listProviderModels("groq") : ([] as string[]);
+    const liveCatalog = mergeModels("groq", groqLive);
     return json({
       ok: true,
-      configured: available.length > 0,
+      configured: groqConfigured,
+      provider: "groq",
+      cooldownMs: AI_COOLDOWN_MS,
       model: getActiveModel(),
       providers: {
-        groq: isProviderConfigured("groq"),
-        nvidia: isProviderConfigured("nvidia"),
-        available,
+        groq: groqConfigured,
+        nvidia: false,
+        available: groqConfigured ? ["groq"] : [],
       },
-      models: liveCatalog.length > 0 ? liveCatalog : AI_MODELS,
-      nvidiaModels: nvidiaLive.length,
-      groqModels: groqLive.length,
-      reasoningLevels: REASONING_LEVELS.map(({ id, label, hint }) => ({ id, label, hint })),
-      providerOptions: PROVIDER_OPTIONS,
-      defaults: { provider: DEFAULT_PROVIDER, reasoning: DEFAULT_REASONING },
+      models: liveCatalog.length > 0 ? liveCatalog : AI_MODELS.filter((m) => m.provider === "groq"),
       authenticated: Boolean(session),
       account: account
         ? {

@@ -12,7 +12,6 @@ interface Props {
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
-  nvidia: "NVIDIA Build",
   groq: "Groq",
 };
 
@@ -76,7 +75,9 @@ export function AnimeAiPanel({ media, active }: Props) {
     return () => window.clearTimeout(timer);
   }, [active, load]);
 
-  const providerLabel = insight?.provider ? (PROVIDER_LABELS[insight.provider] ?? insight.provider) : null;
+  const providerLabel = insight?.provider
+    ? (PROVIDER_LABELS[insight.provider] ?? insight.provider)
+    : null;
 
   return (
     <div className="relative overflow-hidden rounded-2xl border border-line bg-surface/70 p-5 sm:p-7">

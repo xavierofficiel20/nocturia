@@ -470,8 +470,7 @@ function AdminPage() {
             : item,
         ),
       );
-      const label =
-        action === "ban" ? "banni" : action === "kick" ? "déconnecté" : "réactivé";
+      const label = action === "ban" ? "banni" : action === "kick" ? "déconnecté" : "réactivé";
       showToast("success", `Compte ${label}`);
       pushLog(`Compte ${discordId} ${label}`, action === "unban" ? "success" : "info");
       void loadStats();
@@ -1560,8 +1559,7 @@ function AdminPage() {
                       alt=""
                       referrerPolicy="no-referrer"
                       onError={(event) => {
-                        event.currentTarget.src =
-                          "https://cdn.discordapp.com/embed/avatars/0.png";
+                        event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
                       }}
                       className="h-full w-full object-cover"
                     />

@@ -160,7 +160,8 @@ function toAnime(media: RawMedia): AiAnime {
     : null;
   return {
     id: media.id,
-    title: media.title?.english || media.title?.romaji || media.title?.native || `Anime #${media.id}`,
+    title:
+      media.title?.english || media.title?.romaji || media.title?.native || `Anime #${media.id}`,
     titleNative: media.title?.native ?? null,
     cover: media.coverImage?.extraLarge ?? media.coverImage?.large ?? null,
     banner: media.bannerImage ?? null,
@@ -203,7 +204,8 @@ async function searchAnime(args: {
   limit?: number;
 }): Promise<AiAnime[]> {
   const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 20);
-  const sort = args.sort && SORTS.has(args.sort) ? args.sort : args.query ? "SEARCH_MATCH" : "POPULARITY_DESC";
+  const sort =
+    args.sort && SORTS.has(args.sort) ? args.sort : args.query ? "SEARCH_MATCH" : "POPULARITY_DESC";
   const variables: Record<string, unknown> = {
     page: 1,
     perPage: limit,
@@ -315,7 +317,11 @@ async function duckDuckGo(query: string): Promise<WebResult[]> {
     AbstractText?: string;
     AbstractURL?: string;
     Heading?: string;
-    RelatedTopics?: { Text?: string; FirstURL?: string; Topics?: { Text?: string; FirstURL?: string }[] }[];
+    RelatedTopics?: {
+      Text?: string;
+      FirstURL?: string;
+      Topics?: { Text?: string; FirstURL?: string }[];
+    }[];
   };
   const results: WebResult[] = [];
   if (payload.AbstractText && payload.AbstractURL) {
@@ -367,11 +373,13 @@ async function webSearch(query: string): Promise<WebResult[]> {
     for (const item of fallback) if (item.status === "fulfilled") results.push(...item.value);
   }
   const seen = new Set<string>();
-  return results.filter((result) => {
-    if (seen.has(result.url)) return false;
-    seen.add(result.url);
-    return true;
-  }).slice(0, 8);
+  return results
+    .filter((result) => {
+      if (seen.has(result.url)) return false;
+      seen.add(result.url);
+      return true;
+    })
+    .slice(0, 8);
 }
 
 /* ------------------------------------------------------------ Données du compte */
@@ -451,14 +459,7 @@ function pickBoolean(row: Row, keys: string[]): boolean {
 }
 
 function rowAnilistId(row: Row): number | null {
-  return pickNumber(row, [
-    "anime_id",
-    "anilist_id",
-    "animeId",
-    "anilistId",
-    "media_id",
-    "mediaId",
-  ]);
+  return pickNumber(row, ["anime_id", "anilist_id", "animeId", "anilistId", "media_id", "mediaId"]);
 }
 
 /**
@@ -501,7 +502,8 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
       snapshot.autoplay = pickBoolean(settings, ["autoplay"]);
     }
     const activeId = settings ? pickString(settings, ["active_profile_id"]) : null;
-    const activeProfile = profiles.find((profile) => pickString(profile, ["id"]) === activeId) ?? profiles[0];
+    const activeProfile =
+      profiles.find((profile) => pickString(profile, ["id"]) === activeId) ?? profiles[0];
     snapshot.activeProfile = activeProfile
       ? pickString(activeProfile, ["name", "display_name"])
       : null;
@@ -531,8 +533,7 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
     snapshot.diagnostics = { profileIds: profileIds.length, tables };
 
     const titleOfRow = (row: Row) =>
-      pickString(row, ["title", "anime_title", "name"]) ??
-      `Anime #${rowAnilistId(row) ?? 0}`;
+      pickString(row, ["title", "anime_title", "name"]) ?? `Anime #${rowAnilistId(row) ?? 0}`;
     const statusOf = (row: Row) => (pickString(row, ["status"]) ?? "plan_to_watch").toLowerCase();
     const countByStatus = (statuses: string[]) =>
       list.filter((row) => statuses.includes(statusOf(row))).length;
@@ -615,7 +616,13 @@ const TOOLS = [
           format: { type: "string", enum: ["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"] },
           sort: {
             type: "string",
-            enum: ["POPULARITY_DESC", "TRENDING_DESC", "SCORE_DESC", "START_DATE_DESC", "FAVOURITES_DESC"],
+            enum: [
+              "POPULARITY_DESC",
+              "TRENDING_DESC",
+              "SCORE_DESC",
+              "START_DATE_DESC",
+              "FAVOURITES_DESC",
+            ],
           },
           limit: { type: "number", description: "Nombre de résultats (1-20)" },
         },
@@ -766,45 +773,36 @@ interface CallOutcome {
  */
 async function callModel(messages: GroqMessage[], plan: AiPlan): Promise<CallOutcome> {
   const available = getAvailableProviders();
-  const order: DirectProviderId[] = [plan.provider, otherProvider(plan.provider)];
+  if (!available.includes("groq")) {
+    throw new Error("Groq n'est pas configuré : clé GROQ_API_KEY absente.");
+  }
+
   let lastError: unknown = null;
+  const liveIds = await listProviderModels("groq").catch(() => []);
+  const candidates = candidateModels("groq", plan.model || AUTO_GROQ_MODEL, liveIds);
 
-  for (const provider of order) {
-    if (!available.includes(provider)) continue;
-    const preferred =
-      provider === plan.provider
-        ? plan.model
-        : provider === "groq"
-          ? AUTO_GROQ_MODEL
-          : AUTO_NVIDIA_MODEL;
-    // Liste réelle des modèles du fournisseur (cache 10 min) : évite de
-    // renvoyer un modèle retiré qui répondrait 410 Gone.
-    const liveIds = await listProviderModels(provider).catch(() => []);
-    const candidates = candidateModels(provider, preferred, liveIds);
-
-    for (const model of candidates) {
-      try {
-        const result = await callProviderModel({
-          provider,
-          model,
-          reasoning: plan.reasoning,
-          messages,
-          tools: TOOLS,
-        });
-        activeModel = result.model;
-        activeProvider = provider;
-        return { payload: result.payload, plan: { ...plan, provider, model: result.model } };
-      } catch (error) {
-        lastError = error;
-        const message = error instanceof Error ? error.message : String(error);
-        if (isQuotaError(message)) break;
-        if (isModelUnavailableError(message)) continue;
-        throw error;
-      }
+  for (const model of candidates) {
+    try {
+      const result = await callProviderModel({
+        provider: "groq",
+        model,
+        reasoning: plan.reasoning,
+        messages,
+        tools: TOOLS,
+      });
+      activeModel = result.model;
+      activeProvider = "groq";
+      return { payload: result.payload, plan: { ...plan, provider: "groq", model: result.model } };
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (isQuotaError(message)) break;
+      if (isModelUnavailableError(message)) continue;
+      throw error;
     }
   }
 
-  throw lastError ?? new Error("Aucun fournisseur IA disponible.");
+  throw lastError ?? new Error("Le service Groq est momentanément indisponible.");
 }
 
 function summarizeToolResult(name: string, result: unknown): string {
@@ -833,14 +831,14 @@ export async function runAgent(
   request: Request,
   history: ChatMessage[],
   emit: (event: AiEvent) => void,
-  options: AgentOptions = {},
+  _options: AgentOptions = {},
 ): Promise<void> {
   const available = getAvailableProviders();
-  if (available.length === 0) {
+  if (!available.includes("groq")) {
     emit({
       type: "error",
       message:
-        "Aucune clé IA n'est configurée. Ajoute GROQ_API_KEY et/ou NVIDIA_API_KEY dans les variables d'environnement pour activer l'assistant.",
+        "Clé GROQ_API_KEY manquante dans les variables d'environnement pour activer l'assistant.",
     });
     emit({ type: "done" });
     return;
@@ -849,19 +847,16 @@ export async function runAgent(
   const lastUserMessage =
     [...history].reverse().find((message) => message.role === "user")?.content ?? "";
   let plan = resolvePlan({
-    provider: options.provider,
-    model: options.model,
-    reasoning: options.reasoning,
+    provider: "groq",
+    model: AUTO_GROQ_MODEL,
+    reasoning: "low",
     lastUserMessage,
     turns: history.length,
-    available,
+    available: ["groq"],
   });
-  // Le catalogue des fournisseurs bouge souvent (NVIDIA retire des modèles :
-  // 410 Gone). On retient d'emblée un modèle réellement servi pour éviter un
-  // essai perdu et un badge « bascule » trompeur.
-  const liveIds = await listProviderModels(plan.provider).catch(() => [] as string[]);
+  const liveIds = await listProviderModels("groq").catch(() => [] as string[]);
   if (liveIds.length > 0) {
-    const resolved = candidateModels(plan.provider, plan.model, liveIds)[0];
+    const resolved = candidateModels("groq", plan.model, liveIds)[0];
     if (resolved && resolved !== plan.model) plan = { ...plan, model: resolved };
   }
   const announced = { provider: plan.provider, model: plan.model };

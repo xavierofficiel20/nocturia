@@ -1,41 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowUp,
-  BookOpen,
-  Check,
-  CircleAlert,
-  Globe,
-  Loader2,
-  RotateCcw,
-  Search,
-  Sparkles,
-  Square,
-  TrendingUp,
-  User,
-} from "lucide-react";
-import { PageHeader } from "@/components/nocturia/PageHeader";
-import { BorderBeam } from "@/components/ui/border-beam";
-import {
-  AI_MODELS,
-  DEFAULT_PROVIDER,
-  DEFAULT_REASONING,
-  type AiModelInfo,
-  type ProviderId,
-  type ReasoningLevel,
-} from "@/lib/ai.catalog";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowUpRight, CircleAlert, RotateCcw } from "lucide-react";
+import { AiPromptBox } from "@/components/ui/ai-prompt-box";
+import { AiToolSteps, type AiToolStep } from "@/components/ui/ai-tool-steps";
+import { TextShimmer } from "@/components/ui/text-shimmer";
+import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
 
 export const Route = createFileRoute("/ia")({
   head: () => ({
     meta: [
-      { title: "Assistant — Nocturia" },
+      { title: "Programmateur — Nocturia" },
       {
         name: "description",
         content:
-          "Demande un animé par ambiance, studio ou nombre d'épisodes : l'assistant fouille le catalogue, le web et ton historique.",
+          "Décrivez une ambiance, un studio ou une durée : le programmateur Nocturia explore le catalogue et votre historique.",
       },
-      { property: "og:title", content: "Assistant — Nocturia" },
-      { property: "og:description", content: "Trouver un animé à regarder, sans tourner en rond." },
+      { property: "og:title", content: "Programmateur — Nocturia" },
+      { property: "og:description", content: "Trouver un animé à regarder ce soir." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -66,128 +48,50 @@ interface WebResult {
   source: string;
 }
 
-interface Step {
-  key: string;
-  name: string;
-  label: string;
-  status: "running" | "done" | "error";
-  summary: string;
-}
-
-interface AssistantMeta {
-  provider: string;
-  providerLabel: string;
-  model: string;
-  reasoning: string;
-  reason: string;
-}
-
 interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
-  steps?: Step[];
+  steps?: AiToolStep[];
   anime?: AiAnime[];
   sources?: WebResult[];
   error?: string;
-  meta?: AssistantMeta;
 }
 
 interface AiStatus {
   configured: boolean;
-  authenticated: boolean;
-  providers?: { groq: boolean; nvidia: boolean; available: string[] };
-  defaults?: { provider: ProviderId; reasoning: ReasoningLevel };
-  /** Catalogue réellement servi par les fournisseurs (modèles retirés exclus). */
-  models?: AiModelInfo[];
-}
-
-interface AiSettings {
-  provider: ProviderId;
-  model: string;
-  reasoning: ReasoningLevel;
+  cooldownMs: number;
 }
 
 const STORAGE_KEY = "nocturia.ai.conversation";
-const SETTINGS_KEY = "nocturia.ai.settings";
+const COOLDOWN_KEY = "nocturia.ai.cooldown_until";
+const DEFAULT_COOLDOWN_MS = 8_000;
 
-const DEFAULT_SETTINGS: AiSettings = {
-  provider: DEFAULT_PROVIDER,
-  model: "",
-  reasoning: DEFAULT_REASONING,
-};
-
-const PROVIDERS: Array<{ id: ProviderId; label: string; hint: string }> = [
-  { id: "auto", label: "Auto", hint: "Choisit Groq ou NVIDIA selon la demande" },
-  { id: "groq", label: "Groq", hint: "Réponses rapides" },
-  { id: "nvidia", label: "NVIDIA", hint: "Modèles plus posés" },
-];
-
-const REASONING: Array<{ id: ReasoningLevel; label: string }> = [
-  { id: "off", label: "Direct" },
-  { id: "low", label: "Léger" },
-  { id: "medium", label: "Normal" },
-  { id: "high", label: "Poussé" },
-];
-
-const START_IDEAS = [
-  "Un thriller psychologique en douze épisodes",
-  "La suite de ce que j'ai regardé cette semaine",
-  "Les sorties de la saison qui valent le détour",
-  "Un animé court pour ce soir",
-];
-
-const STEP_ICONS: Record<string, typeof Search> = {
-  search_catalogue: Search,
-  anime_details: BookOpen,
-  trending: TrendingUp,
-  web_search: Globe,
-  my_account: User,
-};
-
-function loadSettings(): AiSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<AiSettings>;
-    const provider: ProviderId =
-      parsed.provider === "groq" || parsed.provider === "nvidia" || parsed.provider === "auto"
-        ? parsed.provider
-        : DEFAULT_SETTINGS.provider;
-    const reasoning: ReasoningLevel =
-      parsed.reasoning === "off" ||
-      parsed.reasoning === "low" ||
-      parsed.reasoning === "medium" ||
-      parsed.reasoning === "high"
-        ? parsed.reasoning
-        : DEFAULT_SETTINGS.reasoning;
-    return { provider, reasoning, model: typeof parsed.model === "string" ? parsed.model : "" };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
-
-function providerSummary(status: AiStatus): string {
-  const groq = status.providers?.groq ?? false;
-  const nvidia = status.providers?.nvidia ?? false;
-  if (groq && nvidia) return "Groq et NVIDIA connectés";
-  if (nvidia) return "NVIDIA connecté";
-  if (groq) return "Groq connecté";
-  return "Aucun fournisseur configuré";
-}
+const CURATED_PROMPTS = [
+  {
+    index: "01",
+    title: "Thriller psychologique court",
+    prompt: "Un thriller psychologique en douze épisodes avec une vraie tension",
+  },
+  {
+    index: "02",
+    title: "Dans la lignée de mes séances",
+    prompt: "Des animés proches de ce que j'ai regardé récemment",
+  },
+  {
+    index: "03",
+    title: "Sorties marquantes de la saison",
+    prompt: "Les sorties de la saison en cours qui valent vraiment le détour",
+  },
+  {
+    index: "04",
+    title: "Un film ou une série pour ce soir",
+    prompt: "Un animé court et marquant à commencer ce soir",
+  },
+] as const;
 
 function newId(): string {
   return Math.random().toString(36).slice(2, 10);
-}
-
-function shortModel(model: string): string {
-  if (!model) return "";
-  const base = model.includes("/") ? model.slice(model.indexOf("/") + 1) : model;
-  return base.length > 34 ? `${base.slice(0, 32)}…` : base;
-}
-
-function reasoningLabel(level: string): string {
-  return REASONING.find((item) => item.id === level)?.label ?? "Normal";
 }
 
 /* ------------------------------------------------------- rendu du texte */
@@ -221,9 +125,10 @@ function renderInline(text: string, keyPrefix: string) {
           key={key}
           to="/anime/$id"
           params={{ id: String(id) }}
-          className="mx-0.5 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
+          className="mx-0.5 inline-flex items-center gap-0.5 font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:decoration-primary"
         >
           Voir la fiche
+          <ArrowUpRight className="h-3 w-3" />
         </Link>,
       );
     }
@@ -236,17 +141,19 @@ function renderInline(text: string, keyPrefix: string) {
 const RichText = memo(function RichText({ text }: { text: string }) {
   const blocks = useMemo(() => text.split(/\n{2,}/).filter((block) => block.trim()), [text]);
   return (
-    <div className="space-y-3 text-[15px] leading-[1.7] text-muted-foreground">
+    <div className="space-y-3 text-[15px] leading-[1.72] text-foreground/85">
       {blocks.map((block, blockIndex) => {
         const lines = block.split("\n").filter((line) => line.trim());
         const isList = lines.length > 0 && lines.every((line) => /^\s*[-*•]\s+/.test(line));
         if (isList) {
           return (
-            <ul key={blockIndex} className="space-y-1.5">
+            <ul key={blockIndex} className="space-y-2">
               {lines.map((line, lineIndex) => (
-                <li key={lineIndex} className="flex gap-2.5">
-                  <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-primary/80" />
-                  <span>{renderInline(line.replace(/^\s*[-*•]\s+/, ""), `${blockIndex}-${lineIndex}`)}</span>
+                <li key={lineIndex} className="flex gap-3">
+                  <span className="mt-[10px] h-[3px] w-2 shrink-0 bg-primary/80" />
+                  <span>
+                    {renderInline(line.replace(/^\s*[-*•]\s+/, ""), `${blockIndex}-${lineIndex}`)}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -262,100 +169,50 @@ const RichText = memo(function RichText({ text }: { text: string }) {
   );
 });
 
-/* ------------------------------------------------------------------ orbe */
-
-function AssistantOrb({ active, size = "md" }: { active: boolean; size?: "sm" | "md" }) {
-  const box = size === "sm" ? "h-8 w-8" : "h-10 w-10";
-  const icon = size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4";
-  return (
-    <span className={`relative grid ${box} shrink-0 place-items-center`} aria-hidden="true">
-      <span className={`nx-orb-core absolute inset-0 rounded-full ${active ? "nx-orb-live" : ""}`} />
-      <span className="nx-orb-ring absolute inset-0 rounded-full" />
-      <span className="relative z-10 grid h-1/2 w-1/2 place-items-center rounded-full bg-background/70 backdrop-blur">
-        <Sparkles className={`${icon} ${active ? "animate-pulse text-primary" : "text-muted-foreground"}`} />
-      </span>
-    </span>
-  );
-}
-
-/* --------------------------------------------------------------- morceaux */
-
-const ToolStrip = memo(function ToolStrip({ steps }: { steps: Step[] }) {
-  if (steps.length === 0) return null;
-  return (
-    <ul className="mb-3 flex flex-wrap gap-1.5">
-      {steps.map((step) => {
-        const Icon = STEP_ICONS[step.name] ?? Sparkles;
-        const running = step.status === "running";
-        const failed = step.status === "error";
-        return (
-          <li
-            key={step.key}
-            className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${
-              failed
-                ? "border-red-500/25 bg-red-500/[0.07] text-red-300"
-                : running
-                  ? "border-primary/30 bg-primary/[0.08] text-foreground"
-                  : "border-white/[0.08] bg-white/[0.03] text-muted-foreground"
-            }`}
-          >
-            {running ? (
-              <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-            ) : failed ? (
-              <CircleAlert className="h-3 w-3 shrink-0" />
-            ) : (
-              <Icon className="h-3 w-3 shrink-0" />
-            )}
-            <span className="truncate font-medium">{step.label}</span>
-            {step.summary ? (
-              <span className="truncate text-muted-foreground/70">· {step.summary}</span>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-});
+/* --------------------------------------------------------------- résultats */
 
 const AnimeResultCard = memo(function AnimeResultCard({ anime }: { anime: AiAnime }) {
+  const metaParts = [
+    anime.year,
+    anime.format,
+    anime.episodes ? `${anime.episodes} ép.` : null,
+    anime.score ? `${Math.round(anime.score)}%` : null,
+  ].filter(Boolean);
+
   return (
     <Link
       to="/anime/$id"
       params={{ id: String(anime.id) }}
-      className="group flex gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-2.5 transition hover:border-primary/40 hover:bg-primary/[0.05]"
+      className="group flex gap-3.5 rounded-xl border border-white/[0.09] bg-[#131318] p-2.5 transition-colors duration-150 hover:border-white/25 hover:bg-[#18181e]"
     >
-      <div className="h-[80px] w-[56px] shrink-0 overflow-hidden rounded-lg bg-white/5">
+      <div className="h-[80px] w-[56px] shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
         {anime.cover ? (
           <img
             src={anime.cover}
-            alt=""
+            alt={anime.title}
             width={56}
             height={80}
             loading="lazy"
             decoding="async"
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
           />
         ) : null}
       </div>
-      <div className="min-w-0 flex-1 py-0.5">
-        <p className="truncate text-[13px] font-semibold text-foreground">{anime.title}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-          {[anime.year, anime.format, anime.episodes ? `${anime.episodes} ép.` : null]
-            .filter(Boolean)
-            .join(" · ")}
+      <div className="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+        <p className="truncate text-[14px] font-semibold text-foreground transition-colors group-hover:text-primary">
+          {anime.title}
         </p>
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {anime.genres.slice(0, 2).map((genre) => (
-            <span key={genre} className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-muted-foreground">
-              {genre}
-            </span>
-          ))}
-          {anime.score ? (
-            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
-              {Math.round(anime.score)}%
-            </span>
-          ) : null}
-        </div>
+        {metaParts.length > 0 ? (
+          <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+            {metaParts.join(" · ")}
+          </p>
+        ) : null}
+        {anime.genres.length > 0 ? (
+          <p className="mt-1 truncate text-[11.5px] text-muted-foreground/75">
+            {anime.genres.slice(0, 3).join(" / ")}
+          </p>
+        ) : null}
       </div>
     </Link>
   );
@@ -364,9 +221,9 @@ const AnimeResultCard = memo(function AnimeResultCard({ anime }: { anime: AiAnim
 const SourceList = memo(function SourceList({ sources }: { sources: WebResult[] }) {
   if (sources.length === 0) return null;
   return (
-    <div className="mt-4 border-t border-white/[0.06] pt-3">
-      <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
-        Sources
+    <div className="mt-4 border-t border-white/[0.08] pt-3">
+      <p className="mb-1.5 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground/80 uppercase">
+        Sources consultées
       </p>
       <ul className="space-y-1">
         {sources.slice(0, 5).map((source) => (
@@ -375,11 +232,9 @@ const SourceList = memo(function SourceList({ sources }: { sources: WebResult[] 
               href={source.url}
               target="_blank"
               rel="noreferrer noopener"
-              className="flex items-baseline gap-2 rounded-lg px-1.5 py-1 text-[12px] text-muted-foreground transition hover:bg-white/[0.04] hover:text-foreground"
+              className="flex items-baseline gap-2.5 rounded-lg px-1.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground"
             >
-              <span className="shrink-0 text-[10px] uppercase tracking-wide text-primary/70">
-                {source.source}
-              </span>
+              <span className="shrink-0 font-mono text-[10.5px] text-primary">{source.source}</span>
               <span className="truncate">{source.title}</span>
             </a>
           </li>
@@ -392,57 +247,55 @@ const SourceList = memo(function SourceList({ sources }: { sources: WebResult[] 
 const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <p className="max-w-[85%] rounded-2xl rounded-br-md border border-primary/25 bg-primary/[0.12] px-4 py-2.5 text-[14px] leading-relaxed text-foreground">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: CINEMA_EASE }}
+        className="flex justify-end"
+      >
+        <div className="max-w-[86%] rounded-2xl rounded-br-sm border border-white/[0.1] bg-white/[0.06] px-4 py-3 text-[14.5px] leading-relaxed text-foreground sm:max-w-[74%]">
           {message.content}
-        </p>
-      </div>
+        </div>
+      </motion.div>
     );
   }
 
-  const pending = !message.content && !message.error;
   return (
-    <div className="flex gap-3">
-      <AssistantOrb active={pending} size="sm" />
-      <div className="min-w-0 flex-1">
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold text-foreground">Nocturia</span>
-          {message.meta ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-muted-foreground">
-              {shortModel(message.meta.model) || message.meta.providerLabel}
-              <span className="text-muted-foreground/50">·</span>
-              {reasoningLabel(message.meta.reasoning)}
-            </span>
-          ) : null}
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, ease: CINEMA_EASE }}
+      className="border-t border-white/[0.07] pt-5 first:border-t-0 first:pt-0"
+    >
+      <p className="mb-2.5 font-mono text-[10.5px] tracking-[0.16em] text-primary uppercase">
+        Programmateur Nocturia
+      </p>
+
+      <AiToolSteps steps={message.steps ?? []} />
+
+      {message.error ? (
+        <p className="flex items-start gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.07] px-3.5 py-2.5 text-[13px] text-red-300">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{message.error}</span>
+        </p>
+      ) : message.content ? (
+        <RichText text={message.content} />
+      ) : (
+        <TextShimmer className="text-[13.5px] font-medium">
+          Consultation du catalogue et des archives…
+        </TextShimmer>
+      )}
+
+      {message.anime && message.anime.length > 0 ? (
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          {message.anime.slice(0, 8).map((anime) => (
+            <AnimeResultCard key={anime.id} anime={anime} />
+          ))}
         </div>
+      ) : null}
 
-        <ToolStrip steps={message.steps ?? []} />
-
-        {message.error ? (
-          <p className="flex items-start gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3 py-2 text-[13px] text-red-300">
-            <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {message.error}
-          </p>
-        ) : message.content ? (
-          <RichText text={message.content} />
-        ) : (
-          <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Je cherche…
-          </p>
-        )}
-
-        {message.anime && message.anime.length > 0 ? (
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {message.anime.slice(0, 8).map((anime) => (
-              <AnimeResultCard key={anime.id} anime={anime} />
-            ))}
-          </div>
-        ) : null}
-
-        <SourceList sources={message.sources ?? []} />
-      </div>
-    </div>
+      <SourceList sources={message.sources ?? []} />
+    </motion.div>
   );
 });
 
@@ -452,29 +305,59 @@ function AssistantIa() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<AiStatus | null>(null);
-  const [settings, setSettings] = useState<AiSettings>(DEFAULT_SETTINGS);
+  const [status, setStatus] = useState<AiStatus>({
+    configured: true,
+    cooldownMs: DEFAULT_COOLDOWN_MS,
+  });
   const [error, setError] = useState<string | null>(null);
+  const [cooldownUntil, setCooldownUntil] = useState<number>(0);
+  const [cooldownRemainingMs, setCooldownRemainingMs] = useState<number>(0);
+
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const stickRef = useRef(true);
 
-  useEffect(() => {
+  const startCooldown = useCallback((durationMs: number) => {
+    const until = Date.now() + Math.max(0, durationMs);
+    setCooldownUntil(until);
+    setCooldownRemainingMs(Math.max(0, durationMs));
     try {
-      const saved = sessionStorage.getItem(STORAGE_KEY);
-      if (saved) setMessages(JSON.parse(saved) as Message[]);
+      sessionStorage.setItem(COOLDOWN_KEY, String(until));
     } catch {
       /* stockage indisponible */
     }
   }, []);
 
   useEffect(() => {
-    setSettings(loadSettings());
+    try {
+      const saved = sessionStorage.getItem(STORAGE_KEY);
+      if (saved) setMessages(JSON.parse(saved) as Message[]);
+      const savedUntil = Number(sessionStorage.getItem(COOLDOWN_KEY) ?? 0);
+      if (Number.isFinite(savedUntil) && savedUntil > Date.now()) {
+        setCooldownUntil(savedUntil);
+        setCooldownRemainingMs(savedUntil - Date.now());
+      }
+    } catch {
+      /* stockage indisponible */
+    }
   }, []);
 
-  // L'écriture dans sessionStorage est différée : pendant un flux, elle
-  // re-sérialisait toute la conversation à chaque fragment de texte.
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) {
+      setCooldownRemainingMs(0);
+      return;
+    }
+    const tick = () => {
+      const remaining = Math.max(0, cooldownUntil - Date.now());
+      setCooldownRemainingMs(remaining);
+      if (remaining === 0) setCooldownUntil(0);
+    };
+    tick();
+    const timer = window.setInterval(tick, 100);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntil]);
+
   useEffect(() => {
     if (busy) return;
     const timer = window.setTimeout(() => {
@@ -488,35 +371,23 @@ function AssistantIa() {
   }, [messages, busy]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch {
-      /* stockage indisponible */
-    }
-  }, [settings]);
-
-  useEffect(() => {
     const controller = new AbortController();
     void fetch("/api/ai/status", { credentials: "same-origin", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((payload: AiStatus | null) => {
+      .then((payload: { configured?: boolean; cooldownMs?: number } | null) => {
         if (!payload) return;
         setStatus({
           configured: Boolean(payload.configured),
-          authenticated: Boolean(payload.authenticated),
-          ...(payload.providers ? { providers: payload.providers } : {}),
-          ...(payload.defaults ? { defaults: payload.defaults } : {}),
-          ...(Array.isArray(payload.models) && payload.models.length > 0
-            ? { models: payload.models }
-            : {}),
+          cooldownMs:
+            typeof payload.cooldownMs === "number" && payload.cooldownMs > 0
+              ? payload.cooldownMs
+              : DEFAULT_COOLDOWN_MS,
         });
       })
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
-  // Défilement : on ne suit le flux que si l'utilisateur est déjà en bas,
-  // et on le fait dans une frame pour éviter un recalcul à chaque fragment.
   useEffect(() => {
     if (!stickRef.current) return;
     const node = scrollRef.current;
@@ -550,7 +421,7 @@ function AssistantIa() {
   const send = useCallback(
     async (raw: string) => {
       const question = raw.trim();
-      if (!question || busy) return;
+      if (!question || busy || cooldownRemainingMs > 0) return;
       setError(null);
       setInput("");
       stickRef.current = true;
@@ -563,6 +434,7 @@ function AssistantIa() {
 
       const controller = new AbortController();
       abortRef.current = controller;
+      let nextCooldown = status.cooldownMs;
 
       try {
         const response = await fetch("/api/ai/chat", {
@@ -571,15 +443,18 @@ function AssistantIa() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             messages: history.map((message) => ({ role: message.role, content: message.content })),
-            provider: settings.provider,
-            model: settings.model || undefined,
-            reasoning: settings.reasoning,
           }),
           signal: controller.signal,
         });
 
         if (!response.ok || !response.body) {
-          const payload = (await response.json().catch(() => ({}))) as { error?: string };
+          const payload = (await response.json().catch(() => ({}))) as {
+            error?: string;
+            retryAfterMs?: number;
+          };
+          if (typeof payload.retryAfterMs === "number" && payload.retryAfterMs > 0) {
+            nextCooldown = payload.retryAfterMs;
+          }
           throw new Error(payload.error ?? `Erreur ${response.status}`);
         }
 
@@ -590,22 +465,17 @@ function AssistantIa() {
 
         const handleEvent = (event: Record<string, unknown>) => {
           const type = String(event["type"] ?? "");
-          if (type === "meta") {
-            const meta: AssistantMeta = {
-              provider: String(event["provider"] ?? ""),
-              providerLabel: String(event["providerLabel"] ?? ""),
-              model: String(event["model"] ?? ""),
-              reasoning: String(event["reasoning"] ?? ""),
-              reason: String(event["reason"] ?? ""),
-            };
-            patchLastAssistant((message) => ({ ...message, meta }));
-          } else if (type === "step") {
-            const step: Step = {
+          if (type === "step") {
+            const step: AiToolStep = {
               key: newId(),
               name: String(event["name"] ?? ""),
               label: String(event["label"] ?? ""),
               status:
-                event["status"] === "error" ? "error" : event["status"] === "done" ? "done" : "running",
+                event["status"] === "error"
+                  ? "error"
+                  : event["status"] === "done"
+                    ? "done"
+                    : "running",
               summary: String(event["summary"] ?? ""),
             };
             patchLastAssistant((message) => {
@@ -679,10 +549,11 @@ function AssistantIa() {
       } finally {
         setBusy(false);
         abortRef.current = null;
+        startCooldown(nextCooldown);
         inputRef.current?.focus();
       }
     },
-    [busy, messages, patchLastAssistant, settings],
+    [busy, cooldownRemainingMs, messages, patchLastAssistant, startCooldown, status.cooldownMs],
   );
 
   const reset = useCallback(() => {
@@ -701,253 +572,177 @@ function AssistantIa() {
     abortRef.current?.abort();
   }, []);
 
-  const catalogue = status?.models?.length ? status.models : AI_MODELS;
-  const availableModels = useMemo(() => {
-    if (settings.provider === "auto") return catalogue;
-    return catalogue.filter((model) => model.provider === settings.provider);
-  }, [catalogue, settings.provider]);
-
   const empty = messages.length === 0;
+  const coolingDown = !busy && cooldownRemainingMs > 0;
 
   return (
-    <div>
-      <PageHeader eyebrow="Assistant" title="Trouver quoi regarder">
-        Décris ce qui te tente : une ambiance, un studio, un nombre d'épisodes. L'assistant regarde dans
-        le catalogue, sur le web et dans ton historique avant de répondre.
-      </PageHeader>
-
-      <div className="mx-auto max-w-[1240px] px-4 pb-14 sm:px-8">
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-          {/* ------------------------------------------------ conversation */}
-          <section className="relative flex min-h-[68vh] flex-col overflow-hidden rounded-[24px] border border-white/[0.08] bg-[#12131a]/80 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur-xl">
-            <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-3 sm:px-5">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <AssistantOrb active={busy} size="sm" />
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-semibold text-foreground">Nocturia</p>
-                  <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        status == null
-                          ? "bg-white/30"
-                          : status.configured
-                            ? "bg-emerald-400"
-                            : "bg-amber-400"
-                      }`}
-                    />
-                    {status == null
-                      ? "Connexion…"
-                      : status.configured
-                        ? providerSummary(status)
-                        : "Clé manquante : GROQ_API_KEY ou NVIDIA_API_KEY"}
-                  </p>
-                </div>
-              </div>
-              {!empty ? (
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition hover:border-white/20 hover:text-foreground"
-                >
-                  <RotateCcw className="h-3 w-3" /> Repartir de zéro
-                </button>
-              ) : null}
-            </div>
-
-            <div
-              ref={scrollRef}
-              onScroll={onScroll}
-              className="relative flex-1 overflow-y-auto px-4 py-5 sm:px-6"
-            >
-              {empty ? (
-                <div className="flex min-h-[38vh] flex-col justify-center py-6">
-                  <h2 className="text-[26px] font-semibold leading-tight tracking-tight text-foreground sm:text-[30px]">
-                    Qu'est-ce qu'on regarde
-                    <span className="block bg-gradient-to-r from-primary to-primary/40 bg-clip-text text-transparent">
-                      ce soir ?
-                    </span>
-                  </h2>
-                  <p className="mt-2 max-w-md text-[13px] leading-relaxed text-muted-foreground">
-                    Pas besoin de titre exact. Une envie suffit : « un truc court et sombre », « la suite
-                    de ce que j'ai vu », « ce qui sort cette saison ».
-                  </p>
-                  <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                    {START_IDEAS.map((idea) => (
-                      <button
-                        key={idea}
-                        type="button"
-                        onClick={() => void send(idea)}
-                        className="group flex items-start gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2.5 text-left text-[12.5px] leading-snug text-muted-foreground transition hover:border-primary/35 hover:bg-primary/[0.05] hover:text-foreground"
-                      >
-                        <ArrowUp className="mt-0.5 h-3 w-3 shrink-0 rotate-45 text-primary/60 transition group-hover:text-primary" />
-                        {idea}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  {messages.map((message) => (
-                    <MessageRow key={message.id} message={message} />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-white/[0.06] bg-[#0e0f15]/60 px-3 pb-3 pt-3 sm:px-4">
-              {error && !messages.some((message) => message.error) ? (
-                <p className="mb-2 flex items-center gap-1.5 px-1 text-[11px] text-red-300">
-                  <CircleAlert className="h-3 w-3" /> {error}
-                </p>
-              ) : null}
-              <BorderBeam size="sm" colorVariant="primary" radius={18} duration={9}>
-                <div className="rounded-[18px] border border-white/[0.08] bg-[#15161d]">
-                  <textarea
-                    ref={inputRef}
-                    value={input}
-                    onChange={(event) => setInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) {
-                        event.preventDefault();
-                        void send(input);
-                      }
-                    }}
-                    rows={1}
-                    placeholder="Écris ce que tu cherches…"
-                    className="max-h-32 w-full resize-none bg-transparent px-4 pt-3.5 text-[14px] leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
-                  />
-                  <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-                    <p className="hidden text-[10.5px] text-muted-foreground/60 sm:block">
-                      Entrée pour envoyer · Maj + Entrée pour aller à la ligne
-                    </p>
-                    {busy ? (
-                      <button
-                        type="button"
-                        onClick={stop}
-                        className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-white/10"
-                      >
-                        <Square className="h-2.5 w-2.5" /> Arrêter
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void send(input)}
-                        disabled={!input.trim()}
-                        className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[11px] font-bold text-primary-foreground transition disabled:cursor-not-allowed disabled:opacity-35"
-                      >
-                        Envoyer <ArrowUp className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </BorderBeam>
-            </div>
-          </section>
-
-          {/* ----------------------------------------------------- réglages */}
-          <aside className="space-y-3 lg:sticky lg:top-24">
-            <div className="rounded-[20px] border border-white/[0.08] bg-[#12131a]/80 p-4 backdrop-blur-xl">
-              <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
-                Réglages
+    <div className="mx-auto max-w-[1440px] px-4 pb-8 pt-20 sm:px-6 lg:px-10 lg:pb-16 lg:pt-28">
+      <CinemaReveal
+        immediate
+        className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e0e12]/90 backdrop-blur-2xl lg:grid lg:min-h-[76vh] lg:grid-cols-[320px_minmax(0,1fr)]"
+      >
+        {/* ——— RAIL ÉDITORIAL GAUCHE (Desktop uniquement) ——— */}
+        <aside className="hidden flex-col justify-between border-r border-white/[0.08] bg-[#0b0b0e] p-7 lg:flex">
+          <div>
+            <p className="nx-eyebrow text-primary">Conseil sur mesure</p>
+            <h1 className="mt-2.5 font-serif text-3xl font-medium leading-tight text-foreground">
+              Programmateur
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              Décrivez une atmosphère, un studio ou une durée. Nous croisons le catalogue AniList et
+              votre historique pour trouver votre prochaine séance.
+            </p>
+            {!status.configured ? (
+              <p className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs text-amber-200">
+                Clé GROQ_API_KEY requise dans les variables d&apos;environnement.
               </p>
+            ) : null}
 
-              <p className="mb-1.5 text-[11px] font-medium text-foreground">Fournisseur</p>
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1">
-                {PROVIDERS.map((provider) => {
-                  const active = settings.provider === provider.id;
-                  const offline =
-                    provider.id === "groq"
-                      ? status != null && !status.providers?.groq
-                      : provider.id === "nvidia"
-                        ? status != null && !status.providers?.nvidia
-                        : false;
-                  return (
-                    <button
-                      key={provider.id}
-                      type="button"
-                      title={offline ? "Aucune clé configurée pour ce fournisseur" : provider.hint}
-                      onClick={() =>
-                        setSettings((current) => ({ ...current, provider: provider.id, model: "" }))
-                      }
-                      className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
-                        active
-                          ? "bg-primary/20 text-foreground shadow-[inset_0_0_0_1px] shadow-primary/30"
-                          : "text-muted-foreground hover:text-foreground"
-                      } ${offline ? "opacity-40" : ""}`}
-                    >
-                      {provider.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label className="mt-3.5 block text-[11px] font-medium text-foreground" htmlFor="ia-model">
-                Modèle
-              </label>
-              <select
-                id="ia-model"
-                value={settings.model}
-                onChange={(event) =>
-                  setSettings((current) => ({ ...current, model: event.target.value }))
-                }
-                className="mt-1.5 w-full appearance-none rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-[12px] text-foreground outline-none transition hover:border-white/15 focus:border-primary/50"
-              >
-                <option value="">Automatique</option>
-                {availableModels.map((model) => (
-                  <option key={`${model.provider}-${model.id}`} value={model.id}>
-                    {model.label}
-                  </option>
-                ))}
-              </select>
-
-              <p className="mt-3.5 mb-1.5 text-[11px] font-medium text-foreground">Réflexion</p>
-              <div className="grid grid-cols-4 gap-1 rounded-xl bg-white/[0.04] p-1">
-                {REASONING.map((level) => (
+            <div className="mt-8 border-t border-white/[0.08] pt-6">
+              <p className="mb-3 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground uppercase">
+                Idées de séances
+              </p>
+              <div className="divide-y divide-white/[0.06]">
+                {CURATED_PROMPTS.map((item) => (
                   <button
-                    key={level.id}
+                    key={item.index}
                     type="button"
-                    onClick={() => setSettings((current) => ({ ...current, reasoning: level.id }))}
-                    className={`rounded-lg px-1 py-1.5 text-[10.5px] font-semibold transition ${
-                      settings.reasoning === level.id
-                        ? "bg-primary/20 text-foreground shadow-[inset_0_0_0_1px] shadow-primary/30"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
+                    disabled={busy || coolingDown}
+                    onClick={() => void send(item.prompt)}
+                    className="group flex w-full items-start gap-3 py-3 text-left transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {level.label}
+                    <span className="mt-0.5 font-mono text-[11px] text-primary tabular-nums">
+                      {item.index}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-medium text-foreground/90 transition-colors group-hover:text-primary">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
+                        {item.prompt}
+                      </span>
+                    </span>
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground/70">
-                Plus de réflexion : réponses mieux argumentées, un peu plus lentes.
+            </div>
+          </div>
+
+          <AnimatePresence>
+            {!empty ? (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={reset}
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.04] text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Nouvelle conversation
+              </motion.button>
+            ) : null}
+          </AnimatePresence>
+        </aside>
+
+        {/* ——— ESPACE DE CONVERSATION PRINCIPAL (Desktop & Mobile) ——— */}
+        <section className="flex min-h-[calc(100dvh-10.5rem)] flex-col lg:min-h-0">
+          {/* En-tête compact Mobile uniquement */}
+          <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3.5 lg:hidden">
+            <div className="min-w-0">
+              <h1 className="font-serif text-xl font-medium text-foreground">Programmateur</h1>
+              <p className="truncate text-xs text-muted-foreground">
+                {status.configured ? "Conseils d'animés sur mesure" : "Clé GROQ_API_KEY requise"}
               </p>
             </div>
+            {!empty ? (
+              <button
+                type="button"
+                onClick={reset}
+                aria-label="Nouvelle conversation"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3.5 text-xs font-medium text-muted-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Réinitialiser</span>
+              </button>
+            ) : null}
+          </div>
 
-            <div className="rounded-[20px] border border-white/[0.08] bg-[#12131a]/80 p-4 backdrop-blur-xl">
-              <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
-                Pour démarrer
-              </p>
-              <ul className="space-y-1">
-                {START_IDEAS.map((idea) => (
-                  <li key={idea}>
+          {/* Fil de discussion */}
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            className="flex-1 overflow-y-auto px-4 py-6 sm:px-7 lg:px-10 lg:py-9"
+          >
+            {empty ? (
+              <div className="mx-auto flex h-full max-w-2xl flex-col justify-center py-4">
+                <p className="nx-eyebrow text-primary lg:hidden">Séance du soir</p>
+                <h2 className="mt-2 font-serif text-3xl font-medium leading-[1.12] tracking-tight text-balance text-foreground sm:text-4xl">
+                  Quelle œuvre aimeriez-vous découvrir ce soir&nbsp;?
+                </h2>
+                <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+                  Indiquez une ambiance, une époque, un réalisateur ou le temps dont vous disposez —
+                  nous sélectionnons quelques titres précis plutôt qu&apos;une liste interminable.
+                </p>
+
+                {/* Suggestions tactiles rapides sur Mobile (sur Desktop elles sont dans le rail gauche) */}
+                <div className="mt-7 divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/[0.09] bg-[#121217] lg:hidden">
+                  {CURATED_PROMPTS.map((item) => (
                     <button
+                      key={item.index}
                       type="button"
-                      onClick={() => void send(idea)}
-                      className="w-full rounded-lg px-1.5 py-1.5 text-left text-[12px] leading-snug text-muted-foreground transition hover:bg-white/[0.04] hover:text-foreground"
+                      disabled={busy || coolingDown}
+                      onClick={() => void send(item.prompt)}
+                      className="flex min-h-[58px] w-full items-center gap-3.5 px-4 py-3 text-left active:bg-white/[0.05] disabled:opacity-45"
                     >
-                      {idea}
+                      <span className="font-mono text-xs text-primary tabular-nums">
+                        {item.index}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-foreground">
+                          {item.title}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {item.prompt}
+                        </span>
+                      </span>
                     </button>
-                  </li>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="mx-auto max-w-3xl space-y-8">
+                {messages.map((message) => (
+                  <MessageRow key={message.id} message={message} />
                 ))}
-              </ul>
-            </div>
+              </div>
+            )}
+          </div>
 
-            <p className="flex items-start gap-1.5 px-1 text-[10.5px] leading-relaxed text-muted-foreground/60">
-              <Check className="mt-0.5 h-3 w-3 shrink-0 text-primary/60" />
-              La conversation reste dans cet onglet et disparaît quand tu le fermes.
-            </p>
-          </aside>
-        </div>
-      </div>
+          {/* Zone de saisie ancrée en bas */}
+          <div className="border-t border-white/[0.08] bg-[#0a0a0d]/80 px-3 py-3.5 backdrop-blur-xl sm:px-6 lg:px-10 lg:py-5">
+            <div className="mx-auto max-w-3xl">
+              {error && !messages.some((message) => message.error) ? (
+                <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">
+                  <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+                  <span>{error}</span>
+                </p>
+              ) : null}
+
+              <AiPromptBox
+                value={input}
+                onChange={setInput}
+                onSubmit={() => void send(input)}
+                onStop={stop}
+                busy={busy}
+                cooldownRemainingMs={cooldownRemainingMs}
+                cooldownTotalMs={status.cooldownMs}
+                inputRef={inputRef}
+              />
+            </div>
+          </div>
+        </section>
+      </CinemaReveal>
     </div>
   );
 }

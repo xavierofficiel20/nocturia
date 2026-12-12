@@ -1,21 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Languages, MoreHorizontal, Play, User as UserIcon } from "lucide-react";
+import {
+  Award,
+  Bookmark,
+  Camera,
+  Check,
+  Clock,
+  Flame,
+  Image as ImageIcon,
+  Languages,
+  Lock,
+  Play,
+  Settings,
+  Star,
+  Trophy,
+  Users,
+} from "lucide-react";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
-import { Row } from "@/components/nocturia/Row";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
-import { PageHeader } from "@/components/nocturia/PageHeader";
-import { ProfileMediaPicker } from "@/components/profiles/ProfileMediaPicker";
-import { useProfile } from "@/lib/profiles";
+import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { ProfileMediaPicker, type PickerResult } from "@/components/profiles/ProfileMediaPicker";
+import { useProfile, type WatchListEntry } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
-import type { PickerResult } from "@/components/profiles/ProfileMediaPicker";
-import type { WatchListEntry } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { useAllAnimeNotes } from "@/lib/anime-notes";
+import { computeNocturiaBadges, getPlayerRank, useNocturiaExtras } from "@/lib/nocturia-extras";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profil")({
   head: () => ({
@@ -65,239 +76,342 @@ function ProfilPage() {
     name: activeProfile?.name ?? "",
     bio: activeProfile?.bio ?? "",
   });
+  const [savedToast, setSavedToast] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [bannerPickerOpen, setBannerPickerOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"aperçu" | "ma-liste" | "personnalisation">("aperçu");
+  const [activeTab, setActiveTab] = useState<
+    "apercu" | "ma-liste" | "trophees" | "personnalisation"
+  >("apercu");
+  const extras = useNocturiaExtras();
+  const allNotes = useAllAnimeNotes();
 
   useEffect(() => {
-    if (!activeProfile) navigate({ to: "/profils" });
+    if (!activeProfile) {
+      void navigate({ to: "/profils" });
+      return;
+    }
+    setDraft({ name: activeProfile.name, bio: activeProfile.bio ?? "" });
   }, [activeProfile, navigate]);
+
+  const activeProfileId = activeProfile?.id ?? null;
 
   const handleAvatarSelect = useCallback(
     (result: PickerResult) => {
-      if (!activeProfile) return;
+      if (!activeProfileId) return;
       const patch: Parameters<typeof updateProfile>[1] = {};
       if (result.avatarSource !== undefined) patch.avatarSource = result.avatarSource;
       if (result.avatarUrl !== undefined) patch.avatarUrl = result.avatarUrl;
-      if (result.avatarCharacterName !== undefined)
+      if (result.avatarCharacterName !== undefined) {
         patch.avatarCharacterName = result.avatarCharacterName ?? null;
+      }
       if (result.accentGradient !== undefined) patch.accentGradient = result.accentGradient;
-      updateProfile(activeProfile.id, patch);
+      void updateProfile(activeProfileId, patch);
       setAvatarPickerOpen(false);
     },
-    [activeProfile?.id, updateProfile],
+    [activeProfileId, updateProfile],
   );
 
   const handleBannerSelect = useCallback(
     (result: PickerResult) => {
-      if (!activeProfile) return;
+      if (!activeProfileId) return;
       const patch: Parameters<typeof updateProfile>[1] = {};
       if (result.bannerSource !== undefined) patch.bannerSource = result.bannerSource;
       if (result.bannerUrl !== undefined) patch.bannerUrl = result.bannerUrl;
-      if (result.bannerAnimeTitle !== undefined)
+      if (result.bannerAnimeTitle !== undefined) {
         patch.bannerAnimeTitle = result.bannerAnimeTitle ?? null;
+      }
       if (result.accentGradient !== undefined) patch.accentGradient = result.accentGradient;
-      updateProfile(activeProfile.id, patch);
+      void updateProfile(activeProfileId, patch);
       setBannerPickerOpen(false);
     },
-    [activeProfile?.id, updateProfile],
+    [activeProfileId, updateProfile],
   );
 
   if (!activeProfile) return null;
 
   const history = watchHistory;
   const episodesWatched = watchList.reduce((sum, e) => sum + e.episode, 0);
-  const watchingCount = watchList.filter((e) => e.status === "En cours").length;
-  const languageCounts = watchList.reduce<Record<string, number>>((acc, e) => {
-    acc[e.language] = (acc[e.language] || 0) + 1;
-    return acc;
-  }, {});
-  const preferredLanguage = preferences.defaultLanguage ?? "—";
+  const estimatedHours = Math.round((episodesWatched * 24) / 60);
+  const preferredLanguage = preferences.defaultLanguage ?? "VOSTFR";
 
   const avatarUrl =
     activeProfile.avatarSource === "anilist"
       ? activeProfile.avatarUrl
       : activeProfile.avatarSource === "discord"
-        ? buildDiscordAvatarUrl(user?.discordId, activeProfile.avatarUrl ?? user?.avatar, 256)
+        ? (buildDiscordAvatarUrl(user?.discordId, activeProfile.avatarUrl ?? user?.avatar, 256) ??
+          user?.discordAvatarUrl ??
+          null)
         : null;
   const bannerUrl = activeProfile.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
   const initials = activeProfile.name.trim().charAt(0).toUpperCase() || "?";
 
-  const TABS: { id: "aperçu" | "ma-liste" | "personnalisation"; label: string }[] = [
-    { id: "aperçu", label: "Aperçu" },
-    { id: "ma-liste", label: "Ma Liste" },
-    { id: "personnalisation", label: "Personnalisation" },
+  const handleSaveIdentity = async () => {
+    if (!draft.name.trim()) return;
+    await updateProfile(activeProfile.id, {
+      name: draft.name.trim(),
+      bio: draft.bio.trim(),
+    });
+    setSavedToast(true);
+    window.setTimeout(() => setSavedToast(false), 2200);
+  };
+
+  const notesCount = Object.keys(allNotes).length;
+  const badges = computeNocturiaBadges({
+    watchListCount: watchList.length,
+    episodesWatched,
+    notesCount,
+    extras,
+  });
+  const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
+  const arcadeRank = getPlayerRank(extras.gameStats.totalXp);
+
+  const TABS: {
+    id: "apercu" | "ma-liste" | "trophees" | "personnalisation";
+    label: string;
+  }[] = [
+    { id: "apercu", label: "Aperçu" },
+    { id: "ma-liste", label: `Ma Liste (${watchList.length})` },
+    { id: "trophees", label: `Badges (${unlockedBadgesCount}/12)` },
+    { id: "personnalisation", label: "Personnaliser" },
+  ];
+
+  const STATS = [
+    { label: "Animés suivis", value: watchList.length, icon: Bookmark },
+    { label: "Épisodes vus", value: episodesWatched, icon: Play },
+    { label: "Série quotidienne", value: `${extras.streakDays}j`, icon: Flame },
+    { label: "Temps estimé", value: `${estimatedHours} h`, icon: Clock },
   ];
 
   return (
-    <div className="relative isolate flex flex-col">
-      {/* Fond immersif */}
-      <div className="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
+    <div className="relative isolate flex min-h-screen flex-col">
+      {/* Halo ambiant issu de la bannière du profil */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         {bannerUrl ? (
           <img
             src={bannerUrl}
             alt=""
+            referrerPolicy="no-referrer"
             fetchPriority="high"
-            className="h-full w-full scale-110 object-cover opacity-60 blur-xl"
+            className="h-full w-full scale-110 object-cover opacity-35 blur-2xl"
           />
         ) : null}
-        <div className="absolute inset-0 bg-background/80" />
-        <div className="absolute left-1/2 top-1/6 h-[30rem] w-[48rem] -translate-x-1/2 rounded-full bg-primary/10 blur-[140px]" />
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-background via-transparent" />
+        <div className="absolute inset-0 bg-background/85" />
+        <div
+          className="absolute left-1/2 top-16 h-[26rem] w-[44rem] -translate-x-1/2 rounded-full opacity-15 blur-[150px]"
+          style={{ backgroundColor: "var(--primary)" }}
+        />
       </div>
 
       {/* Conteneur principal */}
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-28 pb-16 overflow-x-hidden">
-        {/* En-tête immersif */}
-        <div className="relative h-64 w-full rounded-3xl border border-white/10 shadow-2xl">
-          <div className="absolute inset-0 overflow-hidden rounded-3xl">
-            {bannerUrl ? (
-              <img src={bannerUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <div className="h-full w-full bg-gradient-to-br from-[#16171d] via-primary/20 to-[#16171d]" />
-            )}
-            <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-background via-transparent to-transparent" />
-          </div>
-        </div>
+      <div className="mx-auto w-full max-w-[1200px] px-4 pb-20 pt-24 sm:px-6 lg:px-10 lg:pt-28">
+        <CinemaReveal immediate>
+          {/* Carte d'en-tête Cinéma : Bannière + Avatar + Identité + Actions */}
+          <div className="overflow-hidden rounded-[2rem] border border-white/[0.1] bg-surface/85 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
+            {/* Bannière */}
+            <div className="relative h-44 w-full sm:h-56 lg:h-64">
+              {bannerUrl ? (
+                <img
+                  src={bannerUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="h-full w-full bg-gradient-to-br from-[#14131d] via-primary/25 to-[#0c0c12]" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-black/20" />
 
-        <div className="relative z-20 -mt-14 px-6 flex flex-wrap items-end gap-5 sm:justify-between">
-          <div className="relative shrink-0">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt={activeProfile.name}
-                referrerPolicy="no-referrer"
-                onError={(event) => {
-                  event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
-                }}
-                className="h-28 w-28 rounded-2xl object-cover bg-background ring-4 ring-background shadow-xl"
-              />
-            ) : activeProfile.avatarSource === "discord" ? (
-              <div className="h-28 w-28 rounded-2xl flex items-center justify-center bg-background ring-4 ring-background shadow-xl">
-                <div className="h-full w-full rounded-2xl flex items-center justify-center bg-discord/20 text-discord">
-                  <DiscordIcon className="h-12 w-12" />
-                </div>
-              </div>
-            ) : (
-              <div
-                className={`h-28 w-28 rounded-2xl flex items-center justify-center bg-background ring-4 ring-background shadow-xl`}
+              <button
+                type="button"
+                onClick={() => setBannerPickerOpen(true)}
+                className="absolute right-4 top-4 inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.16] bg-black/50 px-4 text-xs font-semibold text-white backdrop-blur-xl transition-colors hover:border-white/35 hover:bg-black/70 active:scale-95"
               >
-                <div
-                  className={`h-full w-full rounded-2xl flex items-center justify-center text-xs font-bold text-foreground ${activeProfile.accentGradient}`}
-                >
-                  {initials}
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Changer la bannière</span>
+                <span className="sm:hidden">Bannière</span>
+              </button>
+            </div>
+
+            {/* Identité et boutons d'action */}
+            <div className="relative -mt-14 px-5 pb-6 sm:-mt-16 sm:px-8 sm:pb-8">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex items-end gap-4 sm:gap-5">
+                  <button
+                    type="button"
+                    onClick={() => setAvatarPickerOpen(true)}
+                    aria-label="Modifier la photo de profil"
+                    className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-3xl bg-background ring-4 ring-surface shadow-2xl sm:h-30 sm:w-30"
+                  >
+                    {avatarUrl ? (
+                      <img
+                        src={avatarUrl}
+                        alt={activeProfile.name}
+                        referrerPolicy="no-referrer"
+                        onError={(event) => {
+                          event.currentTarget.src =
+                            "https://cdn.discordapp.com/embed/avatars/0.png";
+                        }}
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : activeProfile.avatarSource === "discord" ? (
+                      <div className="flex h-full w-full items-center justify-center bg-discord/20 text-discord">
+                        <DiscordIcon className="h-11 w-11" />
+                      </div>
+                    ) : (
+                      <div
+                        className={cn(
+                          "flex h-full w-full items-center justify-center font-serif text-4xl font-medium text-white",
+                          activeProfile.accentGradient,
+                        )}
+                      >
+                        {initials}
+                      </div>
+                    )}
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 backdrop-blur-[2px] transition-opacity group-hover:opacity-100">
+                      <Camera className="h-5 w-5 text-white" />
+                    </span>
+                  </button>
+
+                  <div className="min-w-0 pb-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-primary">
+                        {activeProfile.isPrimary ? "Profil principal" : "Profil Nocturia"}
+                      </span>
+                      {user?.discordUsername ? (
+                        <>
+                          <span aria-hidden="true" className="text-muted-foreground/50">
+                            ·
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <DiscordIcon className="h-3.5 w-3.5 text-discord" />
+                            <span className="truncate">{user.discordUsername}</span>
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                    <h1 className="mt-1 truncate font-serif text-3xl font-medium tracking-tight text-foreground sm:text-4xl">
+                      {activeProfile.name}
+                    </h1>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/18 px-3 py-0.5 text-[11px] font-semibold text-primary">
+                        <Award className="h-3 w-3" />
+                        {arcadeRank.label} · {extras.gameStats.totalXp} XP
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        <Languages className="h-3 w-3 text-primary" />
+                        {preferredLanguage}
+                      </span>
+                    </div>
+                    {activeProfile.bio ? (
+                      <p className="mt-1.5 line-clamp-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
+                        {activeProfile.bio}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Boutons arrondis */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Link
+                    to="/profils"
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"
+                  >
+                    <Users className="h-3.5 w-3.5 text-primary" />
+                    <span>Changer de profil</span>
+                  </Link>
+                  <Link
+                    to="/parametres"
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"
+                  >
+                    <Settings className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span>Paramètres</span>
+                  </Link>
                 </div>
               </div>
-            )}
-          </div>
-
-          <div className="flex flex-col items-end sm:items-start gap-2">
-            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{activeProfile.name}</h1>
-            <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-              <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-primary text-[11px] font-bold">
-                Profil Principal
-              </span>
-              <span className="h-3.5 w-px bg-white/10" />
-              <span>Membre Nocturia</span>
             </div>
-            {activeProfile.bio ? (
-              <p className="mt-1 max-w-sm text-muted-foreground sm:text-left">
-                {activeProfile.bio}
-              </p>
-            ) : null}
           </div>
-
-          <div className="sm:ml-auto flex flex-wrap items-center gap-2.5">
-            <Button onClick={() => setAvatarPickerOpen(true)}>Modifier l'avatar</Button>
-            <Button onClick={() => setBannerPickerOpen(true)}>Modifier la bannière</Button>
-          </div>
-        </div>
+        </CinemaReveal>
 
         {/* Bandeau de statistiques */}
-        <div className="mt-10 grid gap-4 sm:grid-cols-4">
-          {[
-            {
-              label: "Animés dans Ma Liste",
-              value: watchList.length,
-              icon: <UserIcon className="h-5 w-5" />,
-            },
-            {
-              label: "Épisodes regardés",
-              value: episodesWatched,
-              icon: <Play className="h-5 w-5" />,
-            },
-            {
-              label: "En cours de visionnage",
-              value: watchingCount,
-              icon: <MoreHorizontal className="h-5 w-5" />,
-            },
-            {
-              label: "Langue préférée",
-              value: preferredLanguage,
-              icon: <Languages className="h-5 w-5 text-discord" />,
-            },
-          ].map((stat) => (
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {STATS.map(({ label, value, icon: Icon }) => (
             <div
-              key={stat.label}
-              className="rounded-2xl border border-white/10 bg-white/[0.02] p-5"
+              key={label}
+              className="flex items-center gap-3.5 rounded-2xl border border-white/[0.09] bg-surface/80 p-4 backdrop-blur-xl sm:p-5"
             >
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-primary/10 p-2 text-primary">{stat.icon}</div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    {stat.label}
-                  </p>
-                  <p className="text-2xl font-bold tabular-nums">{stat.value}</p>
-                </div>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/14 text-primary">
+                <Icon className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-medium text-muted-foreground">{label}</p>
+                <p className="mt-0.5 font-serif text-2xl font-medium tabular-nums text-foreground">
+                  {value}
+                </p>
               </div>
             </div>
           ))}
         </div>
 
-        {/* Onglets */}
-        <div className="mt-10">
-          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-1 inline-flex">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setActiveTab(t.id)}
-                className={cn(
-                  "whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition",
-                  activeTab === t.id
-                    ? "bg-white/10 text-foreground border border-white/20"
-                    : "text-muted-foreground hover:text-foreground hover:bg-white/5",
-                )}
-              >
-                {t.label}
-              </button>
-            ))}
+        {/* Sélecteur d'onglets arrondi */}
+        <div className="mt-8">
+          <div
+            role="tablist"
+            aria-label="Sections du profil"
+            className="inline-flex w-full gap-1.5 rounded-full border border-white/[0.09] bg-black/30 p-1.5 sm:w-auto"
+          >
+            {TABS.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(t.id)}
+                  className={cn(
+                    "min-h-[40px] flex-1 whitespace-nowrap rounded-full px-5 py-2 text-xs font-semibold transition-all sm:flex-initial sm:text-sm",
+                    active
+                      ? "bg-primary text-primary-foreground shadow-[0_8px_20px_-10px_var(--primary)]"
+                      : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
+                  )}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Aperçu */}
-          {activeTab === "aperçu" && (
-            <>
-              <section className="mt-10">
+          {/* Onglet Aperçu */}
+          {activeTab === "apercu" ? (
+            <div className="mt-8 space-y-10">
+              <section>
                 <div className="mb-4 flex items-center justify-between gap-4">
-                  <h2 className="text-xl font-bold tracking-tight">Reprendre la lecture</h2>
-                  <Link to="/ma-liste" className="text-sm font-medium text-primary hover:underline">
+                  <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+                    Reprendre la lecture
+                  </h2>
+                  <Link
+                    to="/ma-liste"
+                    className="text-xs font-semibold text-primary hover:underline sm:text-sm"
+                  >
                     Tout voir →
                   </Link>
                 </div>
                 {!isCloudReady ? (
-                  <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-8 text-center">
-                    <p className="text-sm text-muted-foreground">Chargement de votre historique…</p>
+                  <div className="rounded-3xl border border-white/[0.08] bg-surface/75 px-6 py-10 text-center text-sm text-muted-foreground">
+                    Chargement de ton historique…
                   </div>
                 ) : history.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-8 text-center">
-                    <p className="text-sm text-muted-foreground">
-                      Aucun animé en cours pour ce profil. Commence à regarder pour reprendre ici.
+                  <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border border-white/[0.08] bg-surface/75 px-6 py-10 text-center">
+                    <p className="max-w-md text-sm text-muted-foreground">
+                      Aucun animé en cours pour ce profil. Lance un épisode pour retrouver ta
+                      reprise ici.
                     </p>
-                    <a
-                      href="/catalogue"
-                      className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                    <Link
+                      to="/catalogue"
+                      className="nx-gradient-btn inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold"
                     >
-                      Découvrir le catalogue
-                    </a>
+                      Explorer le catalogue
+                    </Link>
                   </div>
                 ) : (
                   <div className="anime-row no-scrollbar -mx-2 flex snap-x snap-mandatory gap-4 overflow-x-auto px-2 pb-2 pt-1 [&>*]:shrink-0 [&>*]:snap-start">
@@ -305,7 +419,7 @@ function ProfilPage() {
                       const total = item.totalEpisodes > 0 ? item.totalEpisodes : 12;
                       const pct = total > 0 ? Math.round((item.episode / total) * 100) : 0;
                       return (
-                        <div key={item.animeId} className="relative group">
+                        <div key={item.animeId} className="group relative">
                           <AnimeCard
                             media={mediaFromEntry(item)}
                             resumeSeason={item.season}
@@ -323,24 +437,29 @@ function ProfilPage() {
                 )}
               </section>
 
-              <section className="mt-10">
+              <section>
                 <div className="mb-4 flex items-center justify-between gap-4">
-                  <h2 className="text-xl font-bold tracking-tight">Aperçu de Ma Liste</h2>
-                  <Link to="/ma-liste" className="text-sm font-medium text-primary hover:underline">
-                    Tout voir →
+                  <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+                    Dans Ma Liste
+                  </h2>
+                  <Link
+                    to="/ma-liste"
+                    className="text-xs font-semibold text-primary hover:underline sm:text-sm"
+                  >
+                    Gérer ma liste →
                   </Link>
                 </div>
                 {watchList.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-8 text-center">
-                    <p className="text-sm text-muted-foreground">
+                  <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border border-white/[0.08] bg-surface/75 px-6 py-10 text-center">
+                    <p className="max-w-md text-sm text-muted-foreground">
                       Aucune série enregistrée pour ce profil pour le moment.
                     </p>
-                    <a
-                      href="/catalogue"
-                      className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                    <Link
+                      to="/catalogue"
+                      className="nx-gradient-btn inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold"
                     >
-                      Découvrir le catalogue
-                    </a>
+                      Explorer le catalogue
+                    </Link>
                   </div>
                 ) : (
                   <div className="anime-grid">
@@ -348,7 +467,7 @@ function ProfilPage() {
                       const total = entry.totalEpisodes > 0 ? entry.totalEpisodes : 12;
                       const pct = total > 0 ? Math.round((entry.episode / total) * 100) : 0;
                       return (
-                        <div key={entry.animeId} className="relative group">
+                        <div key={entry.animeId} className="group relative">
                           <AnimeCard
                             media={mediaFromEntry(entry)}
                             {...(entry.status === "En cours"
@@ -367,29 +486,34 @@ function ProfilPage() {
                   </div>
                 )}
               </section>
-            </>
-          )}
+            </div>
+          ) : null}
 
-          {/* Ma Liste */}
-          {activeTab === "ma-liste" && (
-            <section className="mt-10">
+          {/* Onglet Ma Liste */}
+          {activeTab === "ma-liste" ? (
+            <section className="mt-8">
               <div className="mb-6 flex items-center justify-between gap-4">
-                <h2 className="text-xl font-bold tracking-tight">Ma Liste</h2>
-                <Link to="/ma-liste" className="text-sm font-medium text-primary hover:underline">
-                  Gérer la liste complète →
+                <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
+                  Toute Ma Liste
+                </h2>
+                <Link
+                  to="/ma-liste"
+                  className="inline-flex h-9 items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.09]"
+                >
+                  Ouvrir l'espace complet →
                 </Link>
               </div>
               {watchList.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] px-6 py-8 text-center">
+                <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border border-white/[0.08] bg-surface/75 px-6 py-10 text-center">
                   <p className="text-sm text-muted-foreground">
                     Aucun animé enregistré pour ce profil.
                   </p>
-                  <a
-                    href="/catalogue"
-                    className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                  <Link
+                    to="/catalogue"
+                    className="nx-gradient-btn inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold"
                   >
-                    Découvrir le catalogue
-                  </a>
+                    Explorer le catalogue
+                  </Link>
                 </div>
               ) : (
                 <div className="anime-grid">
@@ -397,7 +521,7 @@ function ProfilPage() {
                     const total = entry.totalEpisodes > 0 ? entry.totalEpisodes : 12;
                     const pct = total > 0 ? Math.round((entry.episode / total) * 100) : 0;
                     return (
-                      <div key={entry.animeId} className="relative group">
+                      <div key={entry.animeId} className="group relative">
                         <AnimeCard
                           media={mediaFromEntry(entry)}
                           {...(entry.status === "En cours"
@@ -416,104 +540,189 @@ function ProfilPage() {
                 </div>
               )}
             </section>
-          )}
+          ) : null}
 
-          {/* Personnalisation */}
-          {activeTab === "personnalisation" && (
-            <section className="mt-10 space-y-8">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6">
-                <h2 className="text-xl font-bold tracking-tight mb-6">Identité du profil</h2>
-                <div className="grid gap-4 sm:grid-cols-2 items-end">
-                  <div className="space-y-2">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+          {/* Onglet Badges & Trophées */}
+          {activeTab === "trophees" ? (
+            <section className="mt-8 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                <div className="flex items-center gap-3.5">
+                  <span className="grid h-12 w-12 place-items-center rounded-full bg-primary/20 text-primary">
+                    <Trophy className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h2 className="font-serif text-2xl font-medium text-foreground">
+                      Trophées Nocturia
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      {unlockedBadgesCount} sur {badges.length} débloqués · Rang Arcade :{" "}
+                      <strong className="text-foreground">{arcadeRank.label}</strong>
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to="/jeux"
+                  className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+                >
+                  Jouer aux Mini-Jeux
+                </Link>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {badges.map((badge) => (
+                  <div
+                    key={badge.id}
+                    className={cn(
+                      "flex items-start gap-3.5 rounded-2xl border p-4 transition-colors",
+                      badge.unlocked
+                        ? "border-primary/40 bg-primary/12"
+                        : "border-white/[0.08] bg-surface/65 opacity-65",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid h-10 w-10 shrink-0 place-items-center rounded-full",
+                        badge.unlocked
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-white/[0.06] text-muted-foreground",
+                      )}
+                    >
+                      {badge.unlocked ? (
+                        <Star className="h-4 w-4 fill-current" />
+                      ) : (
+                        <Lock className="h-4 w-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">{badge.title}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{badge.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Onglet Personnalisation */}
+          {activeTab === "personnalisation" ? (
+            <section className="mt-8 space-y-6">
+              <div className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl sm:p-7">
+                <h2 className="font-serif text-2xl font-medium text-foreground">
+                  Identité du profil
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Personnalise le nom et la courte description visibles sur ton profil.
+                </p>
+
+                <div className="mt-6 grid gap-5 sm:grid-cols-2">
+                  <label className="block space-y-2">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                       Pseudo
-                    </label>
-                    <Input
+                    </span>
+                    <input
                       value={draft.name}
                       onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                       maxLength={30}
+                      placeholder="Ton pseudo…"
+                      className="h-12 w-full rounded-2xl border border-white/[0.1] bg-background/70 px-4 text-sm text-foreground outline-hidden transition-colors focus:border-primary"
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  </label>
+                  <label className="block space-y-2">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                       Bio
-                    </label>
-                    <Textarea
+                    </span>
+                    <textarea
                       value={draft.bio}
                       onChange={(e) => setDraft({ ...draft, bio: e.target.value })}
                       maxLength={300}
                       rows={3}
-                      className="w-full"
+                      placeholder="Tes animés favoris ou une petite phrase…"
+                      className="w-full resize-none rounded-2xl border border-white/[0.1] bg-background/70 px-4 py-3 text-sm text-foreground outline-hidden transition-colors focus:border-primary"
                     />
-                  </div>
+                  </label>
                 </div>
-                <Button
-                  onClick={() =>
-                    updateProfile(activeProfile.id, { name: draft.name, bio: draft.bio })
-                  }
-                  className="mt-4"
-                >
-                  Enregistrer les modifications
-                </Button>
+
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={!draft.name.trim()}
+                    onClick={() => void handleSaveIdentity()}
+                    className="nx-gradient-btn inline-flex h-11 items-center gap-2 rounded-full px-6 text-sm font-semibold disabled:opacity-40"
+                  >
+                    {savedToast ? <Check className="h-4 w-4" /> : null}
+                    <span>{savedToast ? "Enregistré" : "Enregistrer les modifications"}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid gap-6 sm:grid-cols-2">
-                <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6 flex flex-col items-center">
-                  <h3 className="font-semibold mb-4">Photo de profil</h3>
-                  <div className="mb-4 relative">
+                <div className="flex flex-col items-center rounded-3xl border border-white/[0.09] bg-surface/85 p-6 text-center backdrop-blur-xl">
+                  <h3 className="text-base font-semibold text-foreground">Photo de profil</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Personnage AniList, photo Discord ou initiale
+                  </p>
+                  <div className="my-5">
                     {avatarUrl ? (
                       <img
                         src={avatarUrl}
                         alt=""
-                        className="h-32 w-32 rounded-2xl object-cover border border-white/10"
+                        referrerPolicy="no-referrer"
+                        className="h-28 w-28 rounded-3xl border border-white/[0.12] object-cover shadow-lg"
                       />
                     ) : activeProfile.avatarSource === "discord" ? (
-                      <div className="h-32 w-32 rounded-2xl flex items-center justify-center bg-discord/10 border border-white/10 text-discord">
-                        <DiscordIcon className="h-14 w-14" />
+                      <div className="flex h-28 w-28 items-center justify-center rounded-3xl border border-white/[0.12] bg-discord/15 text-discord">
+                        <DiscordIcon className="h-12 w-12" />
                       </div>
                     ) : (
                       <div
-                        className={`h-32 w-32 rounded-2xl flex items-center justify-center border border-white/10 ${activeProfile.accentGradient} text-xs font-bold`}
+                        className={cn(
+                          "flex h-28 w-28 items-center justify-center rounded-3xl border border-white/[0.12] font-serif text-4xl font-medium text-white",
+                          activeProfile.accentGradient,
+                        )}
                       >
                         {initials}
                       </div>
                     )}
                   </div>
-                  <Button
-                    variant="outline"
+                  <button
+                    type="button"
                     onClick={() => setAvatarPickerOpen(true)}
-                    className="w-full whitespace-normal text-center px-3 py-2 text-xs sm:text-sm"
+                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:bg-primary/15"
                   >
-                    Choisir un avatar
-                  </Button>
-                  <p className="mt-2 text-xs text-muted-foreground text-center">
-                    AniList · Discord · Initiale
-                  </p>
+                    <Camera className="h-4 w-4 text-primary" />
+                    <span>Choisir un avatar</span>
+                  </button>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6 flex flex-col items-center">
-                  <h3 className="font-semibold mb-4">Bannière de profil</h3>
-                  <div className="mb-4 w-full h-32 rounded-xl overflow-hidden border border-white/10 bg-white/5">
+                <div className="flex flex-col items-center rounded-3xl border border-white/[0.09] bg-surface/85 p-6 text-center backdrop-blur-xl">
+                  <h3 className="text-base font-semibold text-foreground">Bannière de profil</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Bannière d'animé AniList, Discord ou dégradé sombre
+                  </p>
+                  <div className="my-5 h-28 w-full overflow-hidden rounded-2xl border border-white/[0.12] bg-background/60">
                     {bannerUrl ? (
-                      <img src={bannerUrl} alt="" className="h-full w-full object-cover" />
+                      <img
+                        src={bannerUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
-                      <div className="h-full w-full bg-gradient-to-br from-[#16171d] via-primary/20 to-[#16171d]" />
+                      <div className="h-full w-full bg-gradient-to-br from-[#16171d] via-primary/25 to-[#16171d]" />
                     )}
                   </div>
-                  <Button
-                    variant="outline"
+                  <button
+                    type="button"
                     onClick={() => setBannerPickerOpen(true)}
-                    className="w-full whitespace-normal text-center px-3 py-2 text-xs sm:text-sm"
+                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:bg-primary/15"
                   >
-                    Choisir une bannière
-                  </Button>
-                  <p className="mt-2 text-xs text-muted-foreground text-center">
-                    AniList · Discord · Dégradé
-                  </p>
+                    <ImageIcon className="h-4 w-4 text-primary" />
+                    <span>Choisir une bannière</span>
+                  </button>
                 </div>
               </div>
             </section>
-          )}
+          ) : null}
         </div>
       </div>
 

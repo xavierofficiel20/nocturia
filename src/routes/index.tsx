@@ -1,14 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { homeQuery, episodeCount, type Media } from "@/lib/anilist";
+import { homeQuery, type Media } from "@/lib/anilist";
 import { Hero } from "@/components/nocturia/Hero";
+import { DesktopEditorialSpotlight } from "@/components/nocturia/DesktopEditorialSpotlight";
+import { MobileHome } from "@/components/nocturia/MobileHome";
 import { Row } from "@/components/nocturia/Row";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { ForYouRow } from "@/components/nocturia/ForYouRow";
-import { X } from "lucide-react";
+import { Clock, Star, Trash2, X } from "lucide-react";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { useThemePreferences, type HomeBlockId } from "@/lib/theme";
+import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
+import { clearRecentlyViewed, useNocturiaExtras } from "@/lib/nocturia-extras";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -35,112 +39,124 @@ export const Route = createFileRoute("/")({
 function Index() {
   const { data, isLoading, isError, error } = useQuery(homeQuery());
   const { preferences } = useThemePreferences();
-  const { activeProfile, watchHistory, isCloudReady, removeFromHistory } = useProfile();
-  const featured = data?.trending.media[0];
-  const history = watchHistory;
-  const visibleBlocks = preferences.homeBlocks.filter((block) => block.visible);
+  const { user } = useAuth();
+  const { watchList, watchHistory, isCloudReady, removeFromHistory } = useProfile();
+  const extras = useNocturiaExtras();
 
-  const renderBlock = (id: HomeBlockId) => {
+  const trending = data?.trending.media ?? [];
+  const season = data?.season.media ?? [];
+  const popular = data?.popular.media ?? [];
+  const top = data?.top.media ?? [];
+  const featured = trending[0];
+
+  const isAuthenticated = Boolean(user);
+  const hasResumeData = isAuthenticated && isCloudReady && watchHistory.length > 0;
+  const hasForYouData =
+    isAuthenticated && isCloudReady && (watchList.length > 0 || watchHistory.length > 0);
+
+  const visibleBlocks = preferences.homeBlocks.filter((block) => {
+    if (!block.visible) return false;
+    if (block.id === "resume") return hasResumeData;
+    if (block.id === "forYou") return hasForYouData;
+    return true;
+  });
+
+  const renderDesktopBlock = (id: HomeBlockId) => {
     switch (id) {
       case "featured":
-        return <Hero media={featured} />;
+        return <Hero media={featured} featuredList={trending.slice(0, 5)} />;
       case "resume":
+        if (!hasResumeData) return null;
         return (
-          <Row title="Reprendre la lecture" to="/ma-liste" loading={isLoading || !isCloudReady}>
-            {!isCloudReady ? (
-              <div className="w-full rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-center text-sm text-muted-foreground">
-                Chargement de votre historique…
-              </div>
-            ) : history.length === 0 ? (
-              <div className="w-full rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-center text-sm text-muted-foreground">
-                Aucun animé en cours. Commencez à regarder pour reprendre ici.
-              </div>
-            ) : (
-              history.map((item) => {
-                const total = item.totalEpisodes > 0 ? item.totalEpisodes : 12;
-                const pct = total > 0 ? Math.round((item.episode / total) * 100) : 0;
-                const historyMedia: Media = {
-                  id: item.animeId,
-                  title: {
-                    romaji: item.title,
-                    english: null,
-                    native: null,
-                    userPreferred: item.title,
-                  },
-                  coverImage: { extraLarge: item.coverImage, large: item.coverImage, color: null },
-                  bannerImage: null,
-                  averageScore: null,
-                  genres: [],
-                  seasonYear: null,
-                  season: null,
-                  format: null,
-                  episodes: item.totalEpisodes,
-                  status: null,
-                  description: null,
-                  popularity: null,
-                  trailer: null,
-                  studios: null,
-                  nextAiringEpisode: null,
-                };
-                return (
-                  <div key={item.animeId} className="relative group">
-                    <AnimeCard
-                      media={historyMedia}
-                      resumeSeason={item.season}
-                      resumeEpisode={item.episode}
-                      progress={{
-                        label: `S${item.season} · Ép. ${item.episode}`,
-                        sub: `Épisode ${item.episode} / ${total}`,
-                        pct,
-                      }}
-                    />
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        removeFromHistory(item.animeId);
-                      }}
-                      aria-label={`Retirer ${item.title} de l'historique`}
-                      className="absolute top-2 right-2 glass grid h-6 w-6 place-items-center rounded-full transition hover:bg-accent"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })
-            )}
+          <Row index="01" title="Reprendre la lecture" to="/ma-liste" loading={isLoading}>
+            {watchHistory.map((item) => {
+              const total = item.totalEpisodes > 0 ? item.totalEpisodes : 12;
+              const pct = total > 0 ? Math.round((item.episode / total) * 100) : 0;
+              const historyMedia: Media = {
+                id: item.animeId,
+                title: {
+                  romaji: item.title,
+                  english: null,
+                  native: null,
+                  userPreferred: item.title,
+                },
+                coverImage: { extraLarge: item.coverImage, large: item.coverImage, color: null },
+                bannerImage: null,
+                averageScore: null,
+                genres: [],
+                seasonYear: null,
+                season: null,
+                format: null,
+                episodes: item.totalEpisodes,
+                status: null,
+                description: null,
+                popularity: null,
+                trailer: null,
+                studios: null,
+                nextAiringEpisode: null,
+              };
+              return (
+                <div key={item.animeId} className="group relative">
+                  <AnimeCard
+                    media={historyMedia}
+                    resumeSeason={item.season}
+                    resumeEpisode={item.episode}
+                    progress={{
+                      label: `S${item.season} · Ép. ${item.episode}`,
+                      sub: `${item.episode} / ${total}`,
+                      pct,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      removeFromHistory(item.animeId);
+                    }}
+                    aria-label={`Retirer ${item.title} de l'historique`}
+                    className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-black/70 text-foreground backdrop-blur-md transition hover:bg-black/90 active:scale-95"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
           </Row>
         );
       case "forYou":
         return <ForYouRow />;
       case "trending":
         return (
-          <Row title="Tendances de la semaine" to="/catalogue" loading={isLoading}>
-            {data?.trending.media.map((m) => (
+          <Row index="02" title="Tendances de la semaine" to="/catalogue" loading={isLoading}>
+            {trending.map((m) => (
               <AnimeCard key={m.id} media={m} />
             ))}
           </Row>
         );
       case "season":
         return (
-          <Row title="Saison en cours" to="/saison" loading={isLoading}>
-            {data?.season.media.map((m) => (
-              <AnimeCard key={m.id} media={m} />
-            ))}
-          </Row>
+          <div className="space-y-16">
+            {season.length >= 5 ? <DesktopEditorialSpotlight items={season} /> : null}
+            <Row index="03" title="Saison en cours" to="/saison" loading={isLoading}>
+              {season.map((m) => (
+                <AnimeCard key={m.id} media={m} />
+              ))}
+            </Row>
+          </div>
         );
       case "popular":
         return (
-          <Row title="Populaires" to="/populaires" loading={isLoading}>
-            {data?.popular.media.map((m) => (
+          <Row index="04" title="Les plus suivis" to="/populaires" loading={isLoading}>
+            {popular.map((m) => (
               <AnimeCard key={m.id} media={m} />
             ))}
           </Row>
         );
       case "top":
         return (
-          <Row title="Mieux notés" to="/catalogue" loading={isLoading}>
-            {data?.top.media.map((m) => (
+          <Row index="05" title="Notes de référence" to="/catalogue" loading={isLoading}>
+            {top.map((m) => (
               <AnimeCard key={m.id} media={m} />
             ))}
           </Row>
@@ -150,24 +166,99 @@ function Index() {
 
   return (
     <>
-      {visibleBlocks.map((block, index) => {
-        const previousBlock = index > 0 ? visibleBlocks[index - 1] : undefined;
-        const overlapsHero = block.id !== "featured" && previousBlock?.id === "featured";
-        return (
-          <div
-            key={block.id}
-            className={cn(
-              block.id !== "featured" && "mb-14",
-              overlapsHero && "relative z-20 -mt-12 sm:-mt-16",
-              index === 0 && block.id !== "featured" && "pt-28",
-            )}
-          >
-            {renderBlock(block.id)}
+      {/* Interface Mobile dédiée (architecture tactile distincte) */}
+      <div className="lg:hidden">
+        <MobileHome
+          trending={trending}
+          season={season}
+          popular={popular}
+          top={top}
+          history={watchHistory}
+          isLoading={isLoading}
+          isCloudReady={isCloudReady}
+          isAuthenticated={isAuthenticated}
+          onRemoveHistory={removeFromHistory}
+        />
+      </div>
+
+      {/* Interface Desktop PC dédiée (salle de projection éditoriale widescreen) */}
+      <div className="hidden lg:block">
+        {visibleBlocks.map((block, index) => {
+          const previousBlock = index > 0 ? visibleBlocks[index - 1] : undefined;
+          const overlapsHero = block.id !== "featured" && previousBlock?.id === "featured";
+          return (
+            <div
+              key={block.id}
+              className={cn(
+                "empty:hidden",
+                block.id !== "featured" && "mb-16",
+                overlapsHero && "relative z-20 -mt-12",
+                index === 0 && block.id !== "featured" && "pt-28",
+              )}
+            >
+              {renderDesktopBlock(block.id)}
+            </div>
+          );
+        })}
+      </div>
+
+      {preferences.showRecentlyViewed && extras.recentlyViewed.length > 0 ? (
+        <section className="mx-auto mb-12 mt-4 max-w-[1440px] px-4 sm:px-8 lg:px-10">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 font-serif text-xl font-medium text-foreground sm:text-2xl">
+              <Clock className="h-4 w-4 text-primary" />
+              Récemment consultés
+            </h2>
+            <button
+              type="button"
+              onClick={clearRecentlyViewed}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Trash2 className="h-3 w-3" />
+              Effacer
+            </button>
           </div>
-        );
-      })}
+          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2">
+            {extras.recentlyViewed.map((item) => (
+              <Link
+                key={item.id}
+                to="/anime/$id"
+                params={{ id: String(item.id) }}
+                search={{ season: undefined, episode: undefined }}
+                className="group flex w-56 shrink-0 items-center gap-3 rounded-2xl border border-white/[0.08] bg-surface/85 p-2.5 transition-colors hover:border-primary/45 hover:bg-primary/10"
+              >
+                <div className="h-16 w-12 shrink-0 overflow-hidden rounded-xl bg-background">
+                  {item.coverImage ? (
+                    <img
+                      src={item.coverImage}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : null}
+                </div>
+                <div className="min-w-0">
+                  <p className="line-clamp-2 text-xs font-semibold leading-snug text-foreground group-hover:text-primary">
+                    {item.title}
+                  </p>
+                  <p className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {item.score ? (
+                      <span className="inline-flex items-center gap-0.5 text-foreground/90">
+                        <Star className="h-2.5 w-2.5 fill-primary text-primary" />
+                        {(item.score / 10).toFixed(1)}
+                      </span>
+                    ) : null}
+                    {item.year ? <span>{item.year}</span> : null}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {isError ? (
-        <div className="relative z-20 mx-auto max-w-[1400px] px-5 sm:px-10">
+        <div className="relative z-20 mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
           <ErrorNote message={error.message} />
         </div>
       ) : null}

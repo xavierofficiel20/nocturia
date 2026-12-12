@@ -35,7 +35,8 @@ describe("mode Auto", () => {
     const plan = resolvePlan({
       provider: "auto",
       reasoning: "high",
-      lastUserMessage: "Compare mon historique avec les tendances et recommande un classement détaillé",
+      lastUserMessage:
+        "Compare mon historique avec les tendances et recommande un classement détaillé",
       turns: 2,
       available: [...both],
     });
@@ -147,7 +148,9 @@ describe("catalogue", () => {
     expect(modelsForProvider("nvidia").length).toBeGreaterThan(0);
     expect(modelsForProvider("groq").every((model) => model.provider === "groq")).toBe(true);
     expect(modelsForProvider("nvidia").every((model) => model.provider === "nvidia")).toBe(true);
-    expect(AI_MODELS.length).toBe(modelsForProvider("groq").length + modelsForProvider("nvidia").length);
+    expect(AI_MODELS.length).toBe(
+      modelsForProvider("groq").length + modelsForProvider("nvidia").length,
+    );
   });
 
   it("détecte les messages longs comme volumineux", () => {
