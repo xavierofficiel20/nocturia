@@ -1,5 +1,5 @@
 import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
-import { getSupabaseServer } from "./supabase.server";
+import { getOptionalSupabaseServer, type getSupabaseServer } from "./supabase.server";
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -50,29 +50,27 @@ interface SettingsBody {
 
 export async function handleGetSettings(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
-  if (session) {
-    const authSupabase = getSupabaseServer();
-    const { data: sessionUser } = await authSupabase
-      .from("users")
-      .select("force_logout_at")
-      .eq("discord_id", session.discordId)
-      .maybeSingle();
-    if (isSessionKicked(session, sessionUser?.force_logout_at)) {
-      return new Response(
-        JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
-        {
-          status: 401,
-          headers: {
-            "Content-Type": "application/json",
-            "Set-Cookie": createClearSessionCookie(),
-            "Cache-Control": "no-store",
-          },
-        },
-      );
-    }
-  }
   if (!session) return errorResponse("Non authentifié", 401);
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return errorResponse("Base de données non configurée", 503);
+  const { data: sessionUser } = await supabase
+    .from("users")
+    .select("force_logout_at")
+    .eq("discord_id", session.discordId)
+    .maybeSingle();
+  if (isSessionKicked(session, sessionUser?.force_logout_at)) {
+    return new Response(
+      JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
+      {
+        status: 401,
+        headers: {
+          "Content-Type": "application/json",
+          "Set-Cookie": createClearSessionCookie(),
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
   try {
     await ensureUser(supabase, session);
     const { data, error } = await supabase
@@ -104,7 +102,8 @@ async function handleUpsertSettings(request: Request): Promise<Response> {
     return errorResponse("Body JSON invalide", 400, { parseError: String(error) });
   }
 
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return errorResponse("Base de données non configurée", 503);
   try {
     await ensureUser(supabase, session);
     const { data: existing, error: readError } = await supabase
@@ -169,7 +168,8 @@ export async function handleSettingsRoutes(request: Request): Promise<Response |
   if (path !== "/api/settings") return null;
   const session = getSessionFromRequest(request);
   if (session && session.discordId !== "1409981197043372164") {
-    const supabase = getSupabaseServer();
+    const supabase = getOptionalSupabaseServer();
+    if (!supabase) return errorResponse("Base de données non configurée", 503);
     const { data: dbUser, error } = await supabase
       .from("users")
       .select("is_banned")

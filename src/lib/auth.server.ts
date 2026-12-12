@@ -6,7 +6,7 @@
 ============================================================================ */
 
 import { createHmac, timingSafeEqual } from "crypto";
-import { getSupabaseServer } from "./supabase.server";
+import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 /* ------------------------------------------------------------------ */
@@ -361,7 +361,8 @@ export function getSessionFromRequest(request: Request): SessionPayload | null {
 
 /** Upsert l'utilisateur Discord dans la table `users` */
 export async function upsertDiscordUser(user: DiscordUser): Promise<{ discord_id: string } | null> {
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return null;
 
   const avatarUrl = buildDiscordAvatarUrl(user.id, user.avatar, 256);
 
@@ -400,7 +401,8 @@ export async function ensureDefaultProfile(
   discordId: string,
   discordUser: DiscordUser,
 ): Promise<{ id: string } | null> {
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return null;
 
   // Vérifier si un profil existe déjà pour cet utilisateur
   const { data: existingProfile, error: profileError } = await supabase
@@ -485,7 +487,8 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
   const session = sanitizeSessionPayload(sessionPayload);
 
   // Optionnel: recharger le profil frais depuis Supabase
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return { user: session };
   const { data: dbUser } = await supabase
     .from("users")
     .select(

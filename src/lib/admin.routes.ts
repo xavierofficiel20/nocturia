@@ -1,5 +1,5 @@
 import { getSessionFromRequest } from "./auth.server";
-import { getSupabaseServer } from "./supabase.server";
+import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 export const OWNER_DISCORD_ID = "1409981197043372164";
@@ -40,7 +40,14 @@ async function getCaller() {
 async function requireCaller(request: Request) {
   const session = getSessionFromRequest(request);
   if (!session) return { session: null, role: "user" as AdminRole, dbUser: null };
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) {
+    return {
+      session,
+      dbUser: null,
+      role: resolveEffectiveRole(session.discordId, null),
+    };
+  }
   const { data: dbUser, error } = await supabase
     .from("users")
     .select("discord_id, username, avatar, role, is_banned")
@@ -117,7 +124,7 @@ async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
 
 // Mesure la base PostgreSQL (Supabase) : ce n'est pas une API du site, mais on surveille sa réponse.
 async function measureDatabase() {
-  const url = process.env["VITE_SUPABASE_URL"] ?? "";
+  const url = process.env["VITE_SUPABASE_URL"] ?? process.env["SUPABASE_URL"] ?? "";
   const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
   if (!url || !anonKey) {
     return { ok: false, status: 0, latency: 0, configured: false };
@@ -187,7 +194,8 @@ async function handleHealth(request: Request) {
 async function handleStats(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -233,23 +241,41 @@ async function handleStats(request: Request) {
   });
 }
 
+const DEFAULT_SITE_STATUS = {
+  ok: true,
+  isLocked: false,
+  reasonType: "maintenance",
+  reasonTitle: "Site en maintenance",
+  reasonMessage: "Nocturia est temporairement indisponible.",
+  updatedAt: null,
+};
+
 async function handleSiteStatus(request: Request) {
   if (request.method === "GET") {
-    const supabase = getSupabaseServer();
-    const { data, error } = await supabase
-      .from("site_status")
-      .select("*")
-      .eq("id", 1)
-      .maybeSingle();
-    if (error) return json({ ok: false, error: error.message }, 500);
-    return json({
-      ok: true,
-      isLocked: Boolean(data?.is_locked),
-      reasonType: data?.reason_type ?? "maintenance",
-      reasonTitle: data?.reason_title ?? "Site en maintenance",
-      reasonMessage: data?.reason_message ?? "Nocturia est temporairement indisponible.",
-      updatedAt: data?.updated_at ?? null,
-    });
+    const supabase = getOptionalSupabaseServer();
+    if (!supabase) return json(DEFAULT_SITE_STATUS);
+    try {
+      const { data, error } = await supabase
+        .from("site_status")
+        .select("*")
+        .eq("id", 1)
+        .maybeSingle();
+      if (error) {
+        console.error("[Admin Routes] Erreur lecture site_status:", error.message);
+        return json(DEFAULT_SITE_STATUS);
+      }
+      return json({
+        ok: true,
+        isLocked: Boolean(data?.is_locked),
+        reasonType: data?.reason_type ?? "maintenance",
+        reasonTitle: data?.reason_title ?? "Site en maintenance",
+        reasonMessage: data?.reason_message ?? "Nocturia est temporairement indisponible.",
+        updatedAt: data?.updated_at ?? null,
+      });
+    } catch (error) {
+      console.error("[Admin Routes] Erreur inattendue site_status:", error);
+      return json(DEFAULT_SITE_STATUS);
+    }
   }
   return json({ ok: false, error: "Méthode non autorisée" }, 405);
 }
@@ -257,7 +283,8 @@ async function handleSiteStatus(request: Request) {
 async function handleUsers(request: Request) {
   const { caller, response } = await requireAdmin(request);
   if (response) return response;
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: users, error } = await supabase
     .from("users")
     .select(
@@ -342,7 +369,8 @@ async function handleUserDetails(request: Request) {
   if (response) return response;
   const discordId = new URL(request.url).searchParams.get("discordId");
   if (!discordId) return json({ ok: false, error: "discordId requis" }, 400);
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: user, error } = await supabase
     .from("users")
     .select(
@@ -444,7 +472,8 @@ async function handleSetRole(request: Request) {
       403,
     );
   }
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: target, error: targetError } = await supabase
     .from("users")
     .select("discord_id")
@@ -475,7 +504,8 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   if (body.discordId === caller.session?.discordId)
     return json({ ok: false, error: "Impossible de vous modérer vous-même" }, 400);
 
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: target, error: targetError } = await supabase
     .from("users")
     .select("discord_id, role")
@@ -541,7 +571,8 @@ async function handleSiteStatusUpdate(request: Request) {
   const allowed = ["maintenance", "technical_issue", "update", "security", "custom"];
   const reasonType =
     body.reasonType && allowed.includes(body.reasonType) ? body.reasonType : "maintenance";
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { error } = await supabase.from("site_status").upsert(
     {
       id: 1,
@@ -560,22 +591,29 @@ async function handleSiteStatusUpdate(request: Request) {
 
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
-  if (path === "/api/site/status") return handleSiteStatus(request);
-  if (path === "/api/admin/health" && request.method === "GET") return handleHealth(request);
-  if (path === "/api/admin/stats" && request.method === "GET") return handleStats(request);
-  if (!path.startsWith("/api/admin/")) return null;
-  if (path === "/api/admin/site-status") {
-    if (request.method === "PUT") return handleSiteStatusUpdate(request);
+  if (path !== "/api/site/status" && !path.startsWith("/api/admin/")) return null;
+  try {
+    if (path === "/api/site/status") return await handleSiteStatus(request);
+    if (path === "/api/admin/health" && request.method === "GET")
+      return await handleHealth(request);
+    if (path === "/api/admin/stats" && request.method === "GET") return await handleStats(request);
+    if (path === "/api/admin/site-status") {
+      if (request.method === "PUT") return await handleSiteStatusUpdate(request);
+    }
+    if (path === "/api/admin/users" && request.method === "GET") return await handleUsers(request);
+    if (path === "/api/admin/user-details" && request.method === "GET")
+      return await handleUserDetails(request);
+    if (path === "/api/admin/users/role" && request.method === "PUT")
+      return await handleSetRole(request);
+    if (path === "/api/admin/users/ban" && request.method === "POST")
+      return await handleModeration(request, "ban");
+    if (path === "/api/admin/users/unban" && request.method === "POST")
+      return await handleModeration(request, "unban");
+    if (path === "/api/admin/users/kick" && request.method === "POST")
+      return await handleModeration(request, "kick");
+    return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  } catch (error) {
+    console.error("[Admin Routes] Erreur inattendue:", error);
+    return json({ ok: false, error: "Erreur interne" }, 500);
   }
-  if (path === "/api/admin/users" && request.method === "GET") return handleUsers(request);
-  if (path === "/api/admin/user-details" && request.method === "GET")
-    return handleUserDetails(request);
-  if (path === "/api/admin/users/role" && request.method === "PUT") return handleSetRole(request);
-  if (path === "/api/admin/users/ban" && request.method === "POST")
-    return handleModeration(request, "ban");
-  if (path === "/api/admin/users/unban" && request.method === "POST")
-    return handleModeration(request, "unban");
-  if (path === "/api/admin/users/kick" && request.method === "POST")
-    return handleModeration(request, "kick");
-  return json({ ok: false, error: "Méthode non autorisée" }, 405);
 }

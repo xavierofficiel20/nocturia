@@ -70,13 +70,16 @@ async function handleChat(request: Request): Promise<Response> {
 
   const session = getSessionFromRequest(request);
   if (session) {
-    const { getSupabaseServer } = await import("./supabase.server");
-    const { data } = await getSupabaseServer()
-      .from("users")
-      .select("is_banned")
-      .eq("discord_id", session.discordId)
-      .maybeSingle();
-    if (data?.is_banned) return json({ ok: false, error: "ACCOUNT_BANNED" }, 403);
+    const { getOptionalSupabaseServer } = await import("./supabase.server");
+    const supabase = getOptionalSupabaseServer();
+    if (supabase) {
+      const { data } = await supabase
+        .from("users")
+        .select("is_banned")
+        .eq("discord_id", session.discordId)
+        .maybeSingle();
+      if (data?.is_banned) return json({ ok: false, error: "ACCOUNT_BANNED" }, 403);
+    }
   }
 
   if (rateLimited(request)) {

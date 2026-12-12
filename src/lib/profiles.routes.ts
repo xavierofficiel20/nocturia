@@ -5,7 +5,7 @@
 ============================================================================ */
 
 import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
-import { getSupabaseServer } from "./supabase.server";
+import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
 
 /* ------------------------------------------------------------------ */
@@ -89,7 +89,8 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
     return errorResponse("Non authentifié", 401);
   }
 
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return errorResponse("Base de données non configurée", 503);
 
   try {
     const { data: profiles, error } = await supabase
@@ -195,7 +196,8 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
     return errorResponse("Non authentifié", 401);
   }
 
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return errorResponse("Base de données non configurée", 503);
 
   let body: CreateProfileBody;
   try {
@@ -293,7 +295,8 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
     return errorResponse("Non authentifié", 401);
   }
 
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return errorResponse("Base de données non configurée", 503);
 
   let body: UpdateProfileBody;
   try {
@@ -402,7 +405,8 @@ export async function handleDeleteProfile(request: Request): Promise<Response> {
     return errorResponse("Non authentifié", 401);
   }
 
-  const supabase = getSupabaseServer();
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return errorResponse("Base de données non configurée", 503);
 
   let body: DeleteProfileBody;
   try {
@@ -490,7 +494,8 @@ export async function handleProfilesRoutes(request: Request): Promise<Response |
 
   const session = getSessionFromRequest(request);
   if (session) {
-    const authSupabase = getSupabaseServer();
+    const authSupabase = getOptionalSupabaseServer();
+    if (!authSupabase) return errorResponse("Base de données non configurée", 503);
     const { data: sessionUser } = await authSupabase
       .from("users")
       .select("is_banned, force_logout_at")
@@ -509,18 +514,10 @@ export async function handleProfilesRoutes(request: Request): Promise<Response |
         },
       );
     }
-  }
-  if (session && session.discordId !== "1409981197043372164") {
-    const supabase = getSupabaseServer();
-    const { data: dbUser, error } = await supabase
-      .from("users")
-      .select("is_banned")
-      .eq("discord_id", session.discordId)
-      .maybeSingle();
-    if (error)
-      return errorResponse("Erreur vérification suspension", 500, { error: error.message });
-    if (dbUser?.is_banned) {
-      return errorResponse("ACCOUNT_BANNED", 403);
+    if (session.discordId !== "1409981197043372164") {
+      if (sessionUser?.is_banned) {
+        return errorResponse("ACCOUNT_BANNED", 403);
+      }
     }
   }
 

@@ -19,7 +19,7 @@ import {
   getCurrentUser,
   sanitizeSessionPayload,
 } from "./auth.server";
-import { getSupabaseServer } from "./supabase.server";
+import { getOptionalSupabaseServer } from "./supabase.server";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -166,14 +166,16 @@ export async function handleAuthMe(request: Request): Promise<Response> {
       let banReason: string | null = null;
       let bannedAt: string | null = null;
       if (session) {
-        const supabase = getSupabaseServer();
-        const { data } = await supabase
-          .from("users")
-          .select("ban_reason, banned_at")
-          .eq("discord_id", session.discordId)
-          .maybeSingle();
-        banReason = data?.ban_reason ?? null;
-        bannedAt = data?.banned_at ?? null;
+        const supabase = getOptionalSupabaseServer();
+        if (supabase) {
+          const { data } = await supabase
+            .from("users")
+            .select("ban_reason, banned_at")
+            .eq("discord_id", session.discordId)
+            .maybeSingle();
+          banReason = data?.ban_reason ?? null;
+          bannedAt = data?.banned_at ?? null;
+        }
       }
       return jsonResponse(
         {

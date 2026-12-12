@@ -9,6 +9,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 const SUPABASE_URL = (
   process.env["SUPABASE_URL"] ??
   process.env["NEXT_PUBLIC_SUPABASE_URL"] ??
+  process.env["VITE_SUPABASE_URL"] ??
   ""
 ).trim();
 const SUPABASE_SERVICE_ROLE_KEY = (
@@ -21,7 +22,7 @@ export const isSupabaseServerConfigured = Boolean(SUPABASE_URL && SUPABASE_SERVI
 
 if (!isSupabaseServerConfigured) {
   console.warn(
-    "[Supabase Server] ⚠️ SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquant — les opérations BDD échoueront.",
+    "[Supabase Server] ⚠️ SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquant — mode dégradé sans BDD.",
   );
 }
 
@@ -40,6 +41,13 @@ export const supabaseServer: SupabaseClient | null = isSupabaseServerConfigured
       },
     })
   : null;
+
+/**
+ * Retourne le client Supabase serveur s'il est configuré, sinon null.
+ */
+export function getOptionalSupabaseServer(): SupabaseClient | null {
+  return supabaseServer;
+}
 
 /**
  * Helper pour obtenir le client Supabase serveur avec vérification.
