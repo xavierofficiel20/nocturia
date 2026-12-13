@@ -20,6 +20,27 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    optimizeDeps: {
+      include: [
+        "react",
+        "react-dom",
+        "react-dom/client",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "@tanstack/react-query",
+        "@tanstack/react-router > @tanstack/react-store",
+        "@radix-ui/react-accordion",
+        "@radix-ui/react-dialog",
+        "@radix-ui/react-switch",
+        "canvas-confetti",
+        "clsx",
+        "lucide-react",
+        "motion/react",
+        "recharts",
+        "tailwind-merge",
+        "zod",
+      ],
+    },
     server: {
       host: "0.0.0.0",
       port: 3000,

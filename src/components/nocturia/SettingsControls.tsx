@@ -13,6 +13,7 @@ import {
   GEMINI_THEME_META,
   SURFACE_MOODS,
   THEMES,
+  UNIVERSE_THEMES_META,
   useThemePreferences,
   type ThemePreferences,
 } from "@/lib/theme";
@@ -117,7 +118,9 @@ export function LivePreviewCard({
         ? GEMINI_THEME_META.label
         : preferences.theme === "eclipse"
           ? ECLIPSE_THEME_META.label
-          : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
+          : (UNIVERSE_THEMES_META.find((u) => u.id === preferences.theme)?.label ??
+            THEMES.find((t) => t.id === preferences.theme)?.label ??
+            "Violet");
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
 

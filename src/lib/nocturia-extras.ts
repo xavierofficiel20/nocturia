@@ -416,7 +416,7 @@ export function setYearlyGoalEpisodes(goal: number): void {
 
 export const MAX_PLAYER_RANK = 100;
 
-export type BadgeRarity = "common" | "rare" | "epic" | "legendary" | "mythic";
+export type BadgeRarity = "common" | "rare" | "epic" | "legendary" | "mythic" | "ultra_mythic";
 
 export type BadgeCategory = "library" | "arcade" | "community" | "mastery" | "secret";
 
@@ -437,6 +437,7 @@ export const BADGE_RARITY_ORDER: readonly BadgeRarity[] = [
   "epic",
   "legendary",
   "mythic",
+  "ultra_mythic",
 ] as const;
 
 export const BADGE_RARITY_META: Record<BadgeRarity, BadgeRarityMeta> = {
@@ -489,6 +490,17 @@ export const BADGE_RARITY_META: Record<BadgeRarity, BadgeRarityMeta> = {
     bgClass: "bg-gradient-to-br from-rose-500/16 via-fuchsia-500/12 to-amber-500/10",
     iconBgClass: "bg-gradient-to-br from-rose-400 via-fuchsia-500 to-amber-400 text-white",
     glowClass: "shadow-[0_18px_42px_-14px_rgba(244,63,94,0.6)]",
+  },
+  ultra_mythic: {
+    id: "ultra_mythic",
+    label: "Ultra Mythique",
+    order: 6,
+    textClass: "text-amber-200",
+    borderClass: "border-amber-300/65",
+    bgClass: "nx-ultra-mythic-card",
+    iconBgClass: "nx-ultra-mythic-icon text-zinc-950",
+    glowClass:
+      "shadow-[0_20px_48px_-14px_rgba(250,204,21,0.55),0_0_24px_-8px_rgba(56,189,248,0.45)]",
   },
 };
 
@@ -680,6 +692,19 @@ export const DOMAIN_SECRET_ID = "cmd_domain";
 export const OVER9000_SECRET_ID = "cmd_over9000";
 export const MANGA_SECRET_ID = "word_manga";
 export const NIGHT_OWL_SECRET_ID = "club_3am";
+export const NEOTOKYO_SECRET_ID = "universe_neotokyo";
+export const KAZE_SECRET_ID = "universe_kaze";
+export const TORII_SECRET_ID = "universe_torii";
+export const ARCADE_SECRET_ID = "universe_arcade";
+export const ASTRAL_SECRET_ID = "universe_astral";
+
+export const UNIVERSE_SECRET_MAP = {
+  neotokyo: NEOTOKYO_SECRET_ID,
+  kaze: KAZE_SECRET_ID,
+  torii: TORII_SECRET_ID,
+  arcade: ARCADE_SECRET_ID,
+  astral: ASTRAL_SECRET_ID,
+} as const;
 
 export const SECRET_BADGE_TITLES: Record<string, string> = {
   [FOOTER_GEMINI_SECRET_ID]: "Double Étoile Gemini",
@@ -690,6 +715,11 @@ export const SECRET_BADGE_TITLES: Record<string, string> = {
   [OVER9000_SECRET_ID]: "Au-delà de 9000",
   [MANGA_SECRET_ID]: "Lecteur de Mangas",
   [NIGHT_OWL_SECRET_ID]: "Veilleur de Minuit",
+  [NEOTOKYO_SECRET_ID]: "Fantôme de Neo-Tokyo",
+  [KAZE_SECRET_ID]: "Voyageur du Vent",
+  [TORII_SECRET_ID]: "Gardien du Torii",
+  [ARCADE_SECRET_ID]: "Légende 16-Bit",
+  [ASTRAL_SECRET_ID]: "Architecte de la Nuit",
 };
 
 export function hasUnlockedGeminiTheme(extras: NocturiaExtrasState): boolean {
@@ -710,6 +740,13 @@ export function hasUnlockedSakuraPetals(extras: NocturiaExtrasState): boolean {
 
 export function hasUnlockedMangaMode(extras: NocturiaExtrasState): boolean {
   return (extras.discoveredSecrets ?? []).includes(MANGA_SECRET_ID);
+}
+
+export function hasUnlockedUniverseTheme(
+  extras: NocturiaExtrasState,
+  universeId: keyof typeof UNIVERSE_SECRET_MAP,
+): boolean {
+  return (extras.discoveredSecrets ?? []).includes(UNIVERSE_SECRET_MAP[universeId]);
 }
 
 export function unlockSecretBadge(secretId: string): boolean {
@@ -1028,6 +1065,11 @@ export function computeNocturiaBadges(input: {
   const over9000Found = secrets.has(OVER9000_SECRET_ID);
   const mangaFound = secrets.has(MANGA_SECRET_ID);
   const nightOwlFound = secrets.has(NIGHT_OWL_SECRET_ID);
+  const neoTokyoFound = secrets.has(NEOTOKYO_SECRET_ID);
+  const kazeFound = secrets.has(KAZE_SECRET_ID);
+  const toriiFound = secrets.has(TORII_SECRET_ID);
+  const arcadeFound = secrets.has(ARCADE_SECRET_ID);
+  const astralFound = secrets.has(ASTRAL_SECRET_ID);
 
   baseBadges.push(
     {
@@ -1117,6 +1159,61 @@ export function computeNocturiaBadges(input: {
       category: "secret",
       secret: true,
       unlocked: nightOwlFound,
+    },
+    {
+      id: "secret-neotokyo",
+      title: neoTokyoFound ? "Fantôme de Neo-Tokyo" : "???",
+      desc: neoTokyoFound
+        ? "Tu as établi la liaison neurale et basculé Nocturia dans Neo-Tokyo 2088."
+        : "??? — Un nom culte de la science-fiction japonaise ouvre une métropole sous la pluie.",
+      rarity: "ultra_mythic",
+      category: "secret",
+      secret: true,
+      unlocked: neoTokyoFound,
+    },
+    {
+      id: "secret-kaze",
+      title: kazeFound ? "Voyageur du Vent" : "???",
+      desc: kazeFound
+        ? "Tu as réveillé le Carnet Aquarelle et la brise d'été sur toute l'interface."
+        : "??? — Insister sur les mots sages de Nocturia laisse entrer la lumière du matin.",
+      rarity: "ultra_mythic",
+      category: "secret",
+      secret: true,
+      unlocked: kazeFound,
+    },
+    {
+      id: "secret-torii",
+      title: toriiFound ? "Gardien du Torii" : "???",
+      desc: toriiFound
+        ? "Tu as franchi le Sanctuaire du Torii entre encre, or et lanternes flottantes."
+        : "??? — Maintenir la garde en touchant l'astre Nocturia révèle un sanctuaire ancien.",
+      rarity: "ultra_mythic",
+      category: "secret",
+      secret: true,
+      unlocked: toriiFound,
+    },
+    {
+      id: "secret-arcade",
+      title: arcadeFound ? "Légende 16-Bit" : "???",
+      desc: arcadeFound
+        ? "Tu as inséré la cartouche 1996 et transformé Nocturia en console 16-Bit."
+        : "??? — Un mot né dans les salles de jeu rétro pixellise entièrement l'écran.",
+      rarity: "ultra_mythic",
+      category: "secret",
+      secret: true,
+      unlocked: arcadeFound,
+    },
+    {
+      id: "secret-astral",
+      title: astralFound ? "Architecte de la Nuit" : "???",
+      desc: astralFound
+        ? "Tu as percé les mystères de Nocturia et éveillé la Constellation Astrale."
+        : "??? — Le secret ultime s'éveille lorsque 5 autres mystères ont été découverts.",
+      rarity: "ultra_mythic",
+      category: "secret",
+      secret: true,
+      unlocked: astralFound,
     },
   );
 

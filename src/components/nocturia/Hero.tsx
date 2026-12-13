@@ -133,7 +133,7 @@ export function Hero({
     <section
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="relative isolate flex min-h-[84vh] items-end overflow-hidden bg-background"
+      className="nx-hero-stage relative isolate flex min-h-[84vh] items-end overflow-hidden bg-background"
     >
       {/* Toile de projection panoramique avec fondu cinéma */}
       <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
@@ -179,9 +179,9 @@ export function Hero({
 
         {/* Scrims optiques de salle de cinéma + vignettage */}
         <div className="cinema-vignette absolute inset-0 z-10" />
-        <div className="absolute inset-0 z-10 bg-gradient-to-t from-[#08080a] via-[#08080a]/50 to-[#08080a]/20" />
-        <div className="absolute inset-0 z-10 bg-gradient-to-r from-[#08080a]/92 via-[#08080a]/45 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 z-10 h-56 bg-gradient-to-t from-[#08080a] via-[#08080a]/85 to-transparent" />
+        <div className="nx-hero-scrim-t absolute inset-0 z-10 bg-gradient-to-t from-[#08080a] via-[#08080a]/50 to-[#08080a]/20" />
+        <div className="nx-hero-scrim-r absolute inset-0 z-10 bg-gradient-to-r from-[#08080a]/92 via-[#08080a]/45 to-transparent" />
+        <div className="nx-hero-scrim-bottom absolute inset-x-0 bottom-0 z-10 h-56 bg-gradient-to-t from-[#08080a] via-[#08080a]/85 to-transparent" />
       </div>
 
       {/* Scène principale Desktop : Éditorial gauche + barres blanches épurées en bas à droite */}

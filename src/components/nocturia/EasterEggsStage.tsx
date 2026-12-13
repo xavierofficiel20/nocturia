@@ -1,28 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, Film, Flower2, Moon, X } from "lucide-react";
+import { BookOpen, Film, Flower2, Moon, Play, Sparkles, X } from "lucide-react";
 import { CINEMA_EASE } from "./CinemaMotion";
 import { SakuraPetals } from "./SakuraPetals";
-import { useThemePreferences } from "@/lib/theme";
+import { UniverseAtmosphere } from "./UniverseAtmosphere";
+import { UniverseCinematicOverlay } from "./UniverseCinematics";
+import { UNIVERSE_THEMES_META, useThemePreferences } from "@/lib/theme";
 import {
+  ASTRAL_SECRET_ID,
   DOMAIN_SECRET_ID,
   ECLIPSE_SECRET_ID,
   MANGA_SECRET_ID,
   NIGHT_OWL_SECRET_ID,
   OVER9000_SECRET_ID,
   SAKURA_SECRET_ID,
+  UNIVERSE_SECRET_MAP,
   VHS_SECRET_ID,
+  readExtras,
   unlockSecretBadge,
 } from "@/lib/nocturia-extras";
 import {
+  AKIRA_SEQUENCE,
+  ARCADE_SEQUENCE,
+  ASTRAL_UNLOCK_THRESHOLD,
   EASTER_EGG_TRIGGER_EVENT,
   KONAMI_SEQUENCE,
   MANGA_SEQUENCE,
+  PIXEL_SEQUENCE,
   advanceKeySequence,
+  hasEnoughSecretsForAstral,
   isNightOwlWindow,
+  isUniverseTheme,
   type EasterEggEventType,
   type EasterEggTriggerDetail,
+  type UniverseThemeId,
 } from "@/lib/easter-eggs";
+import { playUniverseChime } from "@/lib/easter-eggs-audio";
 
 const NIGHT_OWL_SESSION_KEY = "nocturia.night_owl_greeted";
 
@@ -401,6 +414,10 @@ export function EasterEggsStage() {
     useThemePreferences();
 
   const [eclipseCinematic, setEclipseCinematic] = useState(false);
+  const [universeCinematic, setUniverseCinematic] = useState<{
+    id: UniverseThemeId;
+    newlyUnlocked: boolean;
+  } | null>(null);
   const [domainOverlay, setDomainOverlay] = useState<"domain" | "bankai" | null>(null);
   const [scouterOpen, setScouterOpen] = useState(false);
   const [eggToast, setEggToast] = useState<string | null>(null);
@@ -408,6 +425,9 @@ export function EasterEggsStage() {
 
   const konamiBufferRef = useRef<string[]>([]);
   const mangaBufferRef = useRef<string[]>([]);
+  const akiraBufferRef = useRef<string[]>([]);
+  const arcadeBufferRef = useRef<string[]>([]);
+  const pixelBufferRef = useRef<string[]>([]);
   const timersRef = useRef<number[]>([]);
 
   const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
@@ -446,13 +466,67 @@ export function EasterEggsStage() {
     return () => window.clearInterval(id);
   }, [preferences.vhsMode]);
 
+  const checkAutoUnlockAstral = useCallback(
+    (delayMs = 2600) => {
+      const secrets = readExtras().discoveredSecrets ?? [];
+      if (secrets.includes(ASTRAL_SECRET_ID)) return;
+      if (!hasEnoughSecretsForAstral(secrets, ASTRAL_SECRET_ID, ASTRAL_UNLOCK_THRESHOLD)) return;
+      scheduleTimeout(() => {
+        const freshlyUnlocked = unlockSecretBadge(ASTRAL_SECRET_ID);
+        if (!freshlyUnlocked) return;
+        setTheme("astral");
+        playUniverseChime("astral", preferences.mutedByDefault);
+        setUniverseCinematic({ id: "astral", newlyUnlocked: true });
+        scheduleTimeout(() => {
+          setUniverseCinematic((prev) => (prev?.id === "astral" ? null : prev));
+        }, 3200);
+      }, delayMs);
+    },
+    [preferences.mutedByDefault, scheduleTimeout, setTheme],
+  );
+
   const triggerEasterEgg = useCallback(
-    (type: EasterEggEventType) => {
+    (type: EasterEggEventType, replayOnly = false) => {
+      if (isUniverseTheme(type)) {
+        if (type === "astral" && !replayOnly) {
+          const secrets = readExtras().discoveredSecrets ?? [];
+          const alreadyHasAstral = secrets.includes(ASTRAL_SECRET_ID);
+          if (
+            !alreadyHasAstral &&
+            !hasEnoughSecretsForAstral(secrets, ASTRAL_SECRET_ID, ASTRAL_UNLOCK_THRESHOLD)
+          ) {
+            const count = new Set(
+              secrets.filter((s) => s !== ASTRAL_SECRET_ID && s !== "gemini_theme"),
+            ).size;
+            const remaining = Math.max(1, ASTRAL_UNLOCK_THRESHOLD - count);
+            showNotice(
+              `L'Éveil Astral reste scellé — découvre encore ${remaining} secret${remaining > 1 ? "s" : ""} sur Nocturia.`,
+            );
+            return;
+          }
+        }
+
+        const secretId = UNIVERSE_SECRET_MAP[type];
+        const newlyUnlocked = replayOnly ? false : unlockSecretBadge(secretId);
+        setTheme(type);
+        playUniverseChime(type, preferences.mutedByDefault);
+        setUniverseCinematic({ id: type, newlyUnlocked });
+        scheduleTimeout(() => {
+          setUniverseCinematic((prev) => (prev?.id === type ? null : prev));
+        }, 3100);
+
+        if (newlyUnlocked && type !== "astral") {
+          checkAutoUnlockAstral(3300);
+        }
+        return;
+      }
+
       if (type === "eclipse") {
-        unlockSecretBadge(ECLIPSE_SECRET_ID);
+        const newlyUnlocked = unlockSecretBadge(ECLIPSE_SECRET_ID);
         setTheme("eclipse");
         setEclipseCinematic(true);
         scheduleTimeout(() => setEclipseCinematic(false), 2800);
+        if (newlyUnlocked) checkAutoUnlockAstral(3000);
         return;
       }
 
@@ -466,6 +540,8 @@ export function EasterEggsStage() {
               ? "Cassette VHS 1998 insérée — réactivable dans Paramètres."
               : "Cassette VHS éjectée.",
           );
+        } else {
+          checkAutoUnlockAstral(2200);
         }
         return;
       }
@@ -480,21 +556,25 @@ export function EasterEggsStage() {
               ? "Pluie de pétales de sakura activée — réactivable dans Paramètres."
               : "Pluie de sakura arrêtée.",
           );
+        } else {
+          checkAutoUnlockAstral(2200);
         }
         return;
       }
 
       if (type === "domain" || type === "bankai") {
-        unlockSecretBadge(DOMAIN_SECRET_ID);
+        const newlyUnlocked = unlockSecretBadge(DOMAIN_SECRET_ID);
         setDomainOverlay(type);
         scheduleTimeout(() => setDomainOverlay(null), 2600);
+        if (newlyUnlocked) checkAutoUnlockAstral(2800);
         return;
       }
 
       if (type === "over9000") {
-        unlockSecretBadge(OVER9000_SECRET_ID);
+        const newlyUnlocked = unlockSecretBadge(OVER9000_SECRET_ID);
         setScouterOpen(true);
         scheduleTimeout(() => setScouterOpen(false), 4500);
+        if (newlyUnlocked) checkAutoUnlockAstral(4700);
         return;
       }
 
@@ -508,17 +588,22 @@ export function EasterEggsStage() {
               ? "Mode Manga Papier activé — encre & trame éditoriale."
               : "Mode Manga Papier désactivé.",
           );
+        } else {
+          checkAutoUnlockAstral(2200);
         }
         return;
       }
 
       if (type === "night-owl") {
-        unlockSecretBadge(NIGHT_OWL_SECRET_ID);
+        const newlyUnlocked = unlockSecretBadge(NIGHT_OWL_SECRET_ID);
         showNotice("Encore un dernier épisode ? Bienvenue au club de 3h du matin.");
+        if (newlyUnlocked) checkAutoUnlockAstral(3800);
       }
     },
     [
+      checkAutoUnlockAstral,
       preferences.mangaMode,
+      preferences.mutedByDefault,
       preferences.sakuraPetals,
       preferences.vhsMode,
       scheduleTimeout,
@@ -530,18 +615,18 @@ export function EasterEggsStage() {
     ],
   );
 
-  // Listen for custom easter egg events (from Logo, SearchModal, etc.)
+  // Listen for custom easter egg events (from Logo, Footer, SearchModal, Settings)
   useEffect(() => {
     const onTrigger = (e: Event) => {
       const detail = (e as CustomEvent<EasterEggTriggerDetail>).detail;
       if (!detail?.type) return;
-      triggerEasterEgg(detail.type);
+      triggerEasterEgg(detail.type, Boolean(detail.replayOnly));
     };
     window.addEventListener(EASTER_EGG_TRIGGER_EVENT, onTrigger);
     return () => window.removeEventListener(EASTER_EGG_TRIGGER_EVENT, onTrigger);
   }, [triggerEasterEgg]);
 
-  // Global keyboard listener for Konami Code (VHS 90s) and typing "manga"
+  // Global keyboard listener for Konami Code (VHS 90s), "manga", "akira", "arcade", and "pixel"
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -559,6 +644,27 @@ export function EasterEggsStage() {
         mangaBufferRef.current = mangaRes.nextBuffer;
         if (mangaRes.matched) {
           triggerEasterEgg("manga");
+          return;
+        }
+
+        const akiraRes = advanceKeySequence(akiraBufferRef.current, e.key, AKIRA_SEQUENCE);
+        akiraBufferRef.current = akiraRes.nextBuffer;
+        if (akiraRes.matched) {
+          triggerEasterEgg("neotokyo");
+          return;
+        }
+
+        const arcadeRes = advanceKeySequence(arcadeBufferRef.current, e.key, ARCADE_SEQUENCE);
+        arcadeBufferRef.current = arcadeRes.nextBuffer;
+        if (arcadeRes.matched) {
+          triggerEasterEgg("arcade");
+          return;
+        }
+
+        const pixelRes = advanceKeySequence(pixelBufferRef.current, e.key, PIXEL_SEQUENCE);
+        pixelBufferRef.current = pixelRes.nextBuffer;
+        if (pixelRes.matched) {
+          triggerEasterEgg("arcade");
         }
       }
     };
@@ -582,8 +688,15 @@ export function EasterEggsStage() {
     return () => window.clearTimeout(id);
   }, [triggerEasterEgg]);
 
+  const activeUniverseMeta = isUniverseTheme(preferences.theme)
+    ? (UNIVERSE_THEMES_META.find((u) => u.id === preferences.theme) ?? null)
+    : null;
+
   const hasActiveVisualMode =
-    preferences.vhsMode || preferences.mangaMode || preferences.sakuraPetals;
+    Boolean(activeUniverseMeta) ||
+    preferences.vhsMode ||
+    preferences.mangaMode ||
+    preferences.sakuraPetals;
 
   return (
     <>
@@ -591,6 +704,18 @@ export function EasterEggsStage() {
       {preferences.theme === "eclipse" ? (
         <div aria-hidden="true" data-testid="eclipse-theme-aura" className="nx-eclipse-aura" />
       ) : null}
+
+      {/* Aura subtile Astrale quand L'Éveil Astral est actif */}
+      {preferences.theme === "astral" ? (
+        <div
+          aria-hidden="true"
+          data-testid="astral-theme-aura"
+          className="nx-universe-aura-astral"
+        />
+      ) : null}
+
+      {/* Atmosphères vivantes des 5 univers Ultra Mythiques */}
+      <UniverseAtmosphere />
 
       {/* Pluie de pétales Sakura */}
       <SakuraPetals />
@@ -607,9 +732,38 @@ export function EasterEggsStage() {
         <div aria-hidden="true" data-testid="manga-overlay" className="nx-manga-layer" />
       ) : null}
 
-      {/* Contrôles discrets pour quitter les modes secrets actifs en un clic */}
+      {/* Contrôles discrets pour quitter ou rejouer les modes secrets actifs en un clic */}
       {hasActiveVisualMode ? (
         <div className="fixed right-4 top-[74px] z-[89] flex flex-col items-end gap-2 lg:right-6">
+          {activeUniverseMeta ? (
+            <div
+              data-testid="universe-hud"
+              data-universe={activeUniverseMeta.id}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-300/35 bg-black/82 px-3 py-1.5 font-mono text-[11px] tracking-[0.09em] text-amber-100 shadow-lg backdrop-blur-md"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span>{activeUniverseMeta.shortLabel}</span>
+              <button
+                type="button"
+                onClick={() => triggerEasterEgg(activeUniverseMeta.id, true)}
+                aria-label={`Rejouer la cinématique ${activeUniverseMeta.label}`}
+                title="Rejouer la cinématique"
+                className="grid h-5 w-5 place-items-center rounded-full text-amber-200/80 transition-colors hover:bg-white/15 hover:text-white"
+              >
+                <Play className="h-2.5 w-2.5 fill-current" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme("violet")}
+                aria-label={`Quitter l'univers ${activeUniverseMeta.label}`}
+                title="Revenir au thème classique"
+                className="grid h-5 w-5 place-items-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ) : null}
+
           {preferences.vhsMode ? (
             <div
               data-testid="vhs-hud"
@@ -671,6 +825,17 @@ export function EasterEggsStage() {
       {/* Séquence cinématique Éclipse de Lune */}
       <AnimatePresence>{eclipseCinematic ? <EclipseCinematicOverlay /> : null}</AnimatePresence>
 
+      {/* Séquence cinématique d'ouverture des 5 Univers Ultra Mythiques */}
+      <AnimatePresence>
+        {universeCinematic ? (
+          <UniverseCinematicOverlay
+            universe={universeCinematic.id}
+            newlyUnlocked={universeCinematic.newlyUnlocked}
+            onDismiss={() => setUniverseCinematic(null)}
+          />
+        ) : null}
+      </AnimatePresence>
+
       {/* Séquence cinématique Expansion de Territoire / Bankai */}
       <AnimatePresence>
         {domainOverlay ? <DomainExpansionOverlay variant={domainOverlay} /> : null}
@@ -694,7 +859,7 @@ export function EasterEggsStage() {
             role="status"
             className="pointer-events-none fixed bottom-28 left-1/2 z-[95] -translate-x-1/2 lg:bottom-20"
           >
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-white/[0.15] bg-[#111118]/95 px-4 py-2 text-xs font-medium text-foreground shadow-[0_18px_40px_-14px_rgba(0,0,0,0.9)] backdrop-blur-md">
+            <div className="inline-flex items-center gap-2.5 rounded-full border border-border bg-popover/95 px-4 py-2 text-xs font-medium text-foreground shadow-[0_18px_40px_-14px_rgba(0,0,0,0.45)] backdrop-blur-md">
               <Moon className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span>{eggToast}</span>
             </div>

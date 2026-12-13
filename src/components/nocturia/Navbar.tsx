@@ -9,6 +9,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   User,
   Users,
 } from "lucide-react";
@@ -43,6 +44,15 @@ export function Navbar() {
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   const handleLogoClick = useCallback((e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.shiftKey) {
+      e.preventDefault();
+      e.currentTarget.blur();
+      setLogoCharge(0);
+      logoClicksRef.current = [];
+      dispatchEasterEggTrigger("torii", "navbar-logo-shift");
+      return;
+    }
+
     const res = advanceLogoClickWindow(logoClicksRef.current, Date.now());
     logoClicksRef.current = res.nextTimestamps;
 
@@ -134,13 +144,19 @@ export function Navbar() {
             to="/"
             onClick={handleLogoClick}
             className={cn(
-              "shrink-0 rounded-xl transition-transform duration-150",
+              "inline-flex shrink-0 items-center gap-1.5 rounded-xl transition-transform duration-150",
               logoCharge >= 3 && "drop-shadow-[0_0_14px_rgba(220,38,38,0.65)]",
               logoCharge >= 5 && "scale-[1.03] drop-shadow-[0_0_22px_rgba(239,68,68,0.85)]",
             )}
             aria-label="Nocturia, accueil"
           >
             <Logo className={floatingNav ? "lg:gap-2 lg:text-[17.5px]" : ""} />
+            {preferences.theme === "astral" ? (
+              <Sparkles
+                aria-hidden="true"
+                className="h-3.5 w-3.5 text-amber-200 drop-shadow-[0_0_10px_rgba(253,230,138,0.75)]"
+              />
+            ) : null}
           </Link>
 
           {/* Zone 2 : Navigation Desktop personnalisable */}

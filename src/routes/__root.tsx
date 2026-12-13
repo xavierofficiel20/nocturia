@@ -133,6 +133,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap",
       },
     ],
+    scripts: [
+      {
+        children: `(function(){var K="nocturia:dyn_import_reload";function recover(){try{var t=Number(sessionStorage.getItem(K)||"0");if(Date.now()-t<15000)return;sessionStorage.setItem(K,String(Date.now()));}catch(e){}location.reload();}window.addEventListener("vite:preloadError",function(e){e.preventDefault();recover();});window.addEventListener("unhandledrejection",function(e){var m=String((e&&e.reason&&e.reason.message)||e.reason||"");if(m.indexOf("Failed to fetch dynamically imported module")!==-1||m.indexOf("Importing a module script failed")!==-1){e.preventDefault();recover();}});})();`,
+      },
+    ],
   }),
   shellComponent: RootShell,
   component: RootComponent,

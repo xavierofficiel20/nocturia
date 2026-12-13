@@ -15,14 +15,18 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
-vi.mock("@/lib/theme", () => ({
-  THEMES: [{ id: "violet", label: "Violet", hex: "#8b5cf6" }],
-  useThemePreferences: () => ({
-    preferences: { theme: "violet", geminiGlow: false, showFooterQuotes: false },
-    setTheme: setThemeMock,
-    setGeminiGlow: setGeminiGlowMock,
-  }),
-}));
+vi.mock("@/lib/theme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/theme")>();
+  return {
+    ...actual,
+    THEMES: [{ id: "violet", label: "Violet", hex: "#8b5cf6" }],
+    useThemePreferences: () => ({
+      preferences: { theme: "violet", geminiGlow: false, showFooterQuotes: false },
+      setTheme: setThemeMock,
+      setGeminiGlow: setGeminiGlowMock,
+    }),
+  };
+});
 
 vi.mock("@/lib/site-config", () => ({
   useSiteConfig: () => ({

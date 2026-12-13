@@ -41,8 +41,59 @@ export const ECLIPSE_THEME_META = {
   hex: "#dc2626",
 } as const;
 
+export const UNIVERSE_THEMES_META = [
+  {
+    id: "neotokyo",
+    label: "Neo-Tokyo 2088",
+    shortLabel: "NEO-TOKYO 2088",
+    tagline: "Cockpit Mecha · Pluie néon & HUD tactique",
+    hex: "#22d3ee",
+    swatchGradient: "linear-gradient(135deg, #06b6d4 0%, #0ea5e9 52%, #f43f5e 100%)",
+    badgeTitle: "Fantôme de Neo-Tokyo",
+  },
+  {
+    id: "kaze",
+    label: "Carnet Aquarelle",
+    shortLabel: "CARNET AQUARELLE",
+    tagline: "Mode clair papier crème · Nuages & vent d'été",
+    hex: "#256c4f",
+    swatchGradient: "linear-gradient(135deg, #fde68a 0%, #86efac 52%, #38bdf8 100%)",
+    badgeTitle: "Voyageur du Vent",
+  },
+  {
+    id: "torii",
+    label: "Sanctuaire du Torii",
+    shortLabel: "SANCTUAIRE TORII",
+    tagline: "Encre obsidienne · Feuille d'or & lanternes",
+    hex: "#eab308",
+    swatchGradient: "linear-gradient(135deg, #991b1b 0%, #dc2626 48%, #facc15 100%)",
+    badgeTitle: "Gardien du Torii",
+  },
+  {
+    id: "arcade",
+    label: "Arcade 16-Bit",
+    shortLabel: "ARCADE 16-BIT",
+    tagline: "Cartouche 1996 · Interface pixel & chiptune",
+    hex: "#facc15",
+    swatchGradient: "linear-gradient(135deg, #312e81 0%, #c026d3 52%, #facc15 100%)",
+    badgeTitle: "Légende 16-Bit",
+  },
+  {
+    id: "astral",
+    label: "L'Éveil Astral",
+    shortLabel: "ÉVEIL ASTRAL",
+    tagline: "Observatoire céleste · Verre iridescent & étoiles",
+    hex: "#c4b5fd",
+    swatchGradient: "linear-gradient(135deg, #6366f1 0%, #c084fc 50%, #fde68a 100%)",
+    badgeTitle: "Architecte de la Nuit",
+  },
+] as const;
+
+export type UniverseThemeSelection = (typeof UNIVERSE_THEMES_META)[number]["id"];
+const UNIVERSE_THEME_SET = new Set<string>(UNIVERSE_THEMES_META.map((u) => u.id));
+
 export type ThemeId = (typeof THEMES)[number]["id"];
-export type ThemeSelection = ThemeId | "gemini" | "eclipse" | "custom";
+export type ThemeSelection = ThemeId | "gemini" | "eclipse" | UniverseThemeSelection | "custom";
 export type SurfaceMood = "obsidienne" | "minuit" | "oled" | "ardoise";
 export type FontStyle = "editorial" | "moderne" | "douce";
 export type TextScale = "compact" | "normal" | "large";
@@ -366,9 +417,11 @@ export function normalizePreferences(value: unknown): ThemePreferences {
         ? "gemini"
         : candidate.theme === "eclipse"
           ? "eclipse"
-          : typeof candidate.theme === "string" && THEME_IDS.has(candidate.theme)
-            ? (candidate.theme as ThemeId)
-            : DEFAULT_PREFERENCES.theme;
+          : typeof candidate.theme === "string" && UNIVERSE_THEME_SET.has(candidate.theme)
+            ? (candidate.theme as UniverseThemeSelection)
+            : typeof candidate.theme === "string" && THEME_IDS.has(candidate.theme)
+              ? (candidate.theme as ThemeId)
+              : DEFAULT_PREFERENCES.theme;
   const customAccent =
     typeof candidate.customAccent === "string" && /^#[0-9a-f]{6}$/i.test(candidate.customAccent)
       ? candidate.customAccent

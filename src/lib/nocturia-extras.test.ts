@@ -80,21 +80,22 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
     expect(readExtras().gameStats.totalXp).toBe(125);
   });
 
-  it("computes 32 badges spanning all 5 rarities and keeps secret badges hidden until discovered", () => {
+  it("computes 37 badges spanning all 6 rarities (including Ultra Mythique) and keeps secret badges hidden until discovered", () => {
     const empty = computeNocturiaBadges({
       watchListCount: 0,
       episodesWatched: 0,
       notesCount: 0,
       extras: makeExtras(),
     });
-    expect(empty).toHaveLength(32);
+    expect(empty).toHaveLength(37);
     for (const rarity of BADGE_RARITY_ORDER) {
       expect(empty.some((b) => b.rarity === rarity)).toBe(true);
     }
     expect(empty.every((b) => !b.unlocked)).toBe(true);
 
     const secretBadges = empty.filter((b) => b.secret);
-    expect(secretBadges).toHaveLength(8);
+    expect(secretBadges).toHaveLength(13);
+    expect(secretBadges.filter((b) => b.rarity === "ultra_mythic")).toHaveLength(5);
     for (const secretBadge of secretBadges) {
       expect(secretBadge.title).toBe("???");
     }

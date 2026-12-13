@@ -874,6 +874,434 @@ html[data-manga-mode="true"] svg {
     inset 0 0 72px rgba(0, 0, 0, 0.48);
 }
 
+/* ==========================================================================
+   Rareté ULTRA MYTHIQUE — Cartes holographiques prismatiques
+   ========================================================================== */
+@keyframes nx-ultra-prism {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.nx-ultra-mythic-card {
+  position: relative;
+  background-image: linear-gradient(
+    125deg,
+    rgba(250, 204, 21, 0.16) 0%,
+    rgba(56, 189, 248, 0.15) 32%,
+    rgba(192, 132, 252, 0.18) 66%,
+    rgba(251, 113, 133, 0.16) 100%
+  );
+  background-size: 240% 240%;
+  animation: nx-ultra-prism 7s ease-in-out infinite;
+}
+
+.nx-ultra-mythic-icon {
+  background-image: linear-gradient(135deg, #fde047 0%, #38bdf8 35%, #e879f9 70%, #fb7185 100%);
+  background-size: 220% 220%;
+  animation: nx-ultra-prism 5s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   5 Univers Secrets Ultra Mythiques — Transformation complète Thème & Interface
+   ========================================================================== */
+
+/* 1. NEO-TOKYO 2088 — Cockpit Mecha, coins biseautés & HUD cyan/cramoisi */
+html[data-theme="neotokyo"] {
+  --primary: #22d3ee;
+  --primary-foreground: #031117;
+  --background: #040710;
+  --surface: #0a101f;
+  --card: #0c1324;
+  --popover: #0e162a;
+  --glass: rgba(8, 14, 28, 0.84);
+  --glass-strong: rgba(5, 9, 19, 0.92);
+  --line: rgba(34, 211, 238, 0.22);
+  --border: rgba(34, 211, 238, 0.24);
+  --foreground: #e6f9ff;
+  --muted-foreground: #84a7bc;
+  --radius: 0.25rem;
+  --chart-1: #22d3ee;
+  --chart-2: #f43f5e;
+  --chart-3: #38bdf8;
+  --chart-4: #a855f7;
+  --chart-5: #14b8a6;
+}
+
+html[data-theme="neotokyo"] body {
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    radial-gradient(64rem 34rem at 50% -8rem, rgba(34, 211, 238, 0.14), transparent 65%);
+  background-size:
+    42px 42px,
+    42px 42px,
+    100% 100%;
+}
+
+html[data-theme="neotokyo"] h1,
+html[data-theme="neotokyo"] h2,
+html[data-theme="neotokyo"] .nx-display {
+  font-family: var(--font-mono) !important;
+  letter-spacing: -0.025em;
+  text-shadow: 0 0 24px rgba(34, 211, 238, 0.25);
+}
+
+html[data-theme="neotokyo"] header {
+  border-bottom: 1px solid rgba(34, 211, 238, 0.22);
+}
+
+html[data-theme="neotokyo"] .nx-card,
+html[data-theme="neotokyo"] .nx-gradient-panel {
+  border-radius: 0.25rem;
+  border-color: rgba(34, 211, 238, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(34, 211, 238, 0.22),
+    0 18px 40px -24px rgba(34, 211, 238, 0.32);
+}
+
+html[data-theme="neotokyo"] .nx-gradient-btn {
+  border-radius: 0.25rem;
+  background-image: linear-gradient(135deg, #06b6d4 0%, #22d3ee 60%, #38bdf8 100%);
+  color: #031117;
+  border-color: rgba(165, 243, 252, 0.65);
+  box-shadow:
+    0 0 24px -6px rgba(34, 211, 238, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+html[data-theme="neotokyo"] .nx-nav-active {
+  border-radius: 0.25rem;
+  background-color: rgba(34, 211, 238, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
+}
+
+/* 2. CARNET AQUARELLE — Thème Clair Papier Crème & Brise d'Été */
+html[data-theme="kaze"] {
+  color-scheme: light;
+  --primary: #256c4f;
+  --primary-foreground: #fffdf7;
+  --background: #f6f1e6;
+  --surface: #fffdf8;
+  --card: #fffdf8;
+  --card-foreground: #1d2621;
+  --popover: #fffdf8;
+  --popover-foreground: #1d2621;
+  --glass: rgba(255, 252, 245, 0.88);
+  --glass-strong: rgba(255, 252, 245, 0.96);
+  --line: rgba(33, 52, 41, 0.14);
+  --border: rgba(33, 52, 41, 0.16);
+  --input: rgba(33, 52, 41, 0.2);
+  --foreground: #1d2621;
+  --secondary: rgba(33, 52, 41, 0.07);
+  --secondary-foreground: #1d2621;
+  --muted: rgba(33, 52, 41, 0.055);
+  --muted-foreground: #516158;
+  --accent: rgba(37, 108, 79, 0.11);
+  --accent-foreground: #1d2621;
+  --chart-1: #256c4f;
+  --chart-2: #d97706;
+  --chart-3: #0284c7;
+  --chart-4: #be123c;
+  --chart-5: #65a30d;
+}
+
+html[data-theme="kaze"] body {
+  background-image:
+    radial-gradient(68rem 32rem at 20% -6rem, rgba(253, 224, 71, 0.24), transparent 62%),
+    radial-gradient(56rem 28rem at 85% 0%, rgba(125, 211, 252, 0.24), transparent 58%);
+}
+
+html[data-theme="kaze"] header {
+  background-color: rgba(246, 241, 230, 0.88);
+  border-bottom: 1px solid rgba(33, 52, 41, 0.12);
+}
+
+html[data-theme="kaze"] footer {
+  background-color: #ece5d5;
+  border-top-color: rgba(33, 52, 41, 0.14);
+}
+
+html[data-theme="kaze"] .nx-card,
+html[data-theme="kaze"] .nx-gradient-panel {
+  box-shadow: 0 14px 32px -22px rgba(45, 62, 50, 0.24);
+  border-color: rgba(33, 52, 41, 0.14);
+}
+
+html[data-theme="kaze"] .nx-nav-active {
+  background-color: rgba(37, 108, 79, 0.14);
+  color: #164934 !important;
+  box-shadow: inset 0 0 0 1px rgba(37, 108, 79, 0.34);
+}
+
+html[data-theme="kaze"] header button,
+html[data-theme="kaze"] header nav a,
+html[data-theme="kaze"] footer button,
+html[data-theme="kaze"] main button[class*="border-white"],
+html[data-theme="kaze"] main div[class*="border-white"] {
+  border-color: rgba(33, 52, 41, 0.16);
+}
+
+html[data-theme="kaze"] .nx-hero-stage .cinema-vignette {
+  background: radial-gradient(
+    ellipse 85% 75% at 62% 40%,
+    transparent 35%,
+    rgba(246, 241, 230, 0.52) 100%
+  );
+}
+
+html[data-theme="kaze"] .nx-hero-stage .nx-hero-scrim-t {
+  background-image: linear-gradient(
+    to top,
+    #f6f1e6 0%,
+    rgba(246, 241, 230, 0.72) 48%,
+    rgba(246, 241, 230, 0.34) 100%
+  );
+}
+
+html[data-theme="kaze"] .nx-hero-stage .nx-hero-scrim-r {
+  background-image: linear-gradient(
+    to right,
+    rgba(246, 241, 230, 0.94) 0%,
+    rgba(246, 241, 230, 0.66) 46%,
+    rgba(246, 241, 230, 0.12) 100%
+  );
+}
+
+html[data-theme="kaze"] .nx-hero-stage .nx-hero-scrim-bottom {
+  background-image: linear-gradient(
+    to top,
+    #f6f1e6 0%,
+    rgba(246, 241, 230, 0.88) 54%,
+    transparent 100%
+  );
+}
+
+html[data-theme="kaze"] .nx-hero-stage a[class*="bg-black"],
+html[data-theme="kaze"] .nx-hero-stage button[class*="bg-black"] {
+  background-color: rgba(255, 253, 248, 0.86);
+  border-color: rgba(33, 52, 41, 0.18);
+  color: #1d2621;
+}
+
+html[data-theme="kaze"] .nx-hero-stage a[class*="bg-black"]:hover,
+html[data-theme="kaze"] .nx-hero-stage button[class*="bg-black"]:hover {
+  background-color: #fffdf8;
+  border-color: rgba(37, 108, 79, 0.42);
+}
+
+html[data-theme="kaze"] .nx-hero-stage span[class*="bg-white/25"] {
+  background-color: rgba(33, 52, 41, 0.18);
+}
+
+html[data-theme="kaze"] .nx-hero-stage span[class*="bg-white"] {
+  background-color: #256c4f;
+}
+
+html[data-theme="kaze"] .nx-gradient-btn {
+  background-image: linear-gradient(135deg, #1f5c43 0%, #256c4f 60%, #348765 100%);
+  color: #fffdf7;
+  border-color: rgba(255, 253, 247, 0.3);
+}
+
+/* 3. SANCTUAIRE DU TORII — Encre obsidienne, feuille d'or & sceaux vermillon */
+html[data-theme="torii"] {
+  --primary: #eab308;
+  --primary-foreground: #1a1004;
+  --background: #090507;
+  --surface: #140c0f;
+  --card: #160d10;
+  --popover: #1a0f13;
+  --glass: rgba(20, 12, 15, 0.84);
+  --glass-strong: rgba(14, 8, 10, 0.92);
+  --line: rgba(234, 179, 8, 0.22);
+  --border: rgba(234, 179, 8, 0.24);
+  --foreground: #fcf7eb;
+  --muted-foreground: #b5a693;
+  --chart-1: #eab308;
+  --chart-2: #dc2626;
+  --chart-3: #f97316;
+  --chart-4: #fbbf24;
+  --chart-5: #f87171;
+}
+
+html[data-theme="torii"] body {
+  background-image:
+    radial-gradient(58rem 30rem at 50% -10rem, rgba(220, 38, 38, 0.16), transparent 60%),
+    radial-gradient(46rem 24rem at 80% 100%, rgba(234, 179, 8, 0.1), transparent 62%),
+    repeating-linear-gradient(
+      60deg,
+      rgba(234, 179, 8, 0.028) 0px,
+      rgba(234, 179, 8, 0.028) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    repeating-linear-gradient(
+      -60deg,
+      rgba(234, 179, 8, 0.028) 0px,
+      rgba(234, 179, 8, 0.028) 1px,
+      transparent 1px,
+      transparent 28px
+    );
+}
+
+html[data-theme="torii"] .nx-card,
+html[data-theme="torii"] .nx-gradient-panel {
+  border-color: rgba(234, 179, 8, 0.28);
+  box-shadow:
+    inset 0 0 0 1px rgba(220, 38, 38, 0.14),
+    0 18px 36px -22px rgba(234, 179, 8, 0.22);
+}
+
+html[data-theme="torii"] .nx-nav-active {
+  background-color: rgba(220, 38, 38, 0.24);
+  color: #fef3c7 !important;
+  box-shadow: inset 0 0 0 1px rgba(234, 179, 8, 0.55);
+}
+
+html[data-theme="torii"] .nx-gradient-btn {
+  background-image: linear-gradient(135deg, #b91c1c 0%, #dc2626 48%, #eab308 100%);
+  color: #fffbeb;
+  border-color: rgba(253, 224, 71, 0.5);
+  box-shadow: 0 12px 30px -10px rgba(220, 38, 38, 0.55);
+}
+
+/* 4. NOCTURIA ARCADE 16-BIT — Console Rétro 1996, angles pixels & ombres franches */
+html[data-theme="arcade"] {
+  --primary: #facc15;
+  --primary-foreground: #120d26;
+  --background: #0c0b22;
+  --surface: #17153b;
+  --card: #1a1842;
+  --popover: #1d1a4a;
+  --glass: rgba(23, 21, 59, 0.92);
+  --glass-strong: rgba(16, 14, 44, 0.96);
+  --line: rgba(250, 204, 21, 0.32);
+  --border: rgba(250, 204, 21, 0.34);
+  --foreground: #f8fafc;
+  --muted-foreground: #a5b4fc;
+  --radius: 0px;
+  --chart-1: #facc15;
+  --chart-2: #e879f9;
+  --chart-3: #38bdf8;
+  --chart-4: #4ade80;
+  --chart-5: #fb7185;
+}
+
+html[data-theme="arcade"] body {
+  background-image:
+    radial-gradient(rgba(250, 204, 21, 0.14) 1px, transparent 1px),
+    radial-gradient(rgba(232, 121, 249, 0.12) 1px, transparent 1px);
+  background-size:
+    36px 36px,
+    54px 54px;
+  background-position:
+    0 0,
+    18px 24px;
+}
+
+html[data-theme="arcade"] h1,
+html[data-theme="arcade"] h2,
+html[data-theme="arcade"] h3,
+html[data-theme="arcade"] .nx-display {
+  font-family: var(--font-mono) !important;
+  letter-spacing: -0.02em;
+}
+
+html[data-theme="arcade"] .rounded-3xl,
+html[data-theme="arcade"] .rounded-2xl,
+html[data-theme="arcade"] .rounded-xl,
+html[data-theme="arcade"] .rounded-full {
+  border-radius: 0px !important;
+}
+
+html[data-theme="arcade"] .nx-card,
+html[data-theme="arcade"] .nx-gradient-panel {
+  border-width: 2px;
+  border-color: rgba(250, 204, 21, 0.42);
+  box-shadow: 4px 4px 0px rgba(232, 121, 249, 0.38);
+}
+
+html[data-theme="arcade"] .nx-gradient-btn {
+  background-color: #facc15;
+  color: #120d26;
+  border: 2px solid #fef08a;
+  box-shadow: 4px 4px 0px #c026d3;
+}
+
+html[data-theme="arcade"] .nx-nav-active {
+  background-color: #facc15;
+  color: #120d26 !important;
+  box-shadow: 3px 3px 0px #c026d3;
+}
+
+/* 5. L'ÉVEIL ASTRAL — Observatoire céleste, verre iridescent & constellation */
+html[data-theme="astral"] {
+  --primary: #c4b5fd;
+  --primary-foreground: #090618;
+  --background: #050512;
+  --surface: #0d0d24;
+  --card: #10102b;
+  --popover: #131333;
+  --glass: rgba(14, 14, 38, 0.8);
+  --glass-strong: rgba(9, 9, 26, 0.9);
+  --line: rgba(196, 181, 253, 0.24);
+  --border: rgba(196, 181, 253, 0.24);
+  --foreground: #f5f3ff;
+  --muted-foreground: #a5a3c7;
+  --chart-1: #c4b5fd;
+  --chart-2: #fde68a;
+  --chart-3: #818cf8;
+  --chart-4: #f0abfc;
+  --chart-5: #93c5fd;
+}
+
+html[data-theme="astral"] body {
+  background-image:
+    radial-gradient(64rem 34rem at 22% -8rem, rgba(99, 102, 241, 0.22), transparent 62%),
+    radial-gradient(52rem 28rem at 82% 8%, rgba(217, 70, 239, 0.14), transparent 58%),
+    radial-gradient(40rem 24rem at 50% 100%, rgba(253, 230, 138, 0.1), transparent 64%);
+}
+
+html[data-theme="astral"] .nx-card,
+html[data-theme="astral"] .nx-gradient-panel {
+  border-color: rgba(196, 181, 253, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.22),
+    0 20px 44px -22px rgba(139, 92, 246, 0.42);
+}
+
+html[data-theme="astral"] .nx-gradient-btn {
+  background-image: linear-gradient(135deg, #6366f1 0%, #a855f7 52%, #f5d0fe 100%);
+  color: #ffffff;
+  border-color: rgba(253, 230, 138, 0.55);
+  box-shadow:
+    0 12px 32px -10px rgba(139, 92, 246, 0.65),
+    0 0 18px -6px rgba(253, 230, 138, 0.45);
+}
+
+html[data-theme="astral"] .nx-nav-active {
+  background-image: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(192, 132, 252, 0.24));
+  box-shadow: inset 0 0 0 1px rgba(253, 230, 138, 0.45);
+}
+
+.nx-universe-aura-astral {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 83;
+  box-shadow:
+    inset 0 28px 90px -36px rgba(129, 140, 248, 0.35),
+    inset 0 -24px 80px -36px rgba(253, 230, 138, 0.2),
+    inset 0 0 0 1px rgba(253, 230, 138, 0.16);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cinema-grain {
     display: none;
@@ -884,7 +1312,9 @@ html[data-manga-mode="true"] svg {
   .nx-send-breathe,
   .nx-gemini-text-shimmer,
   .nx-gemini-site-glow,
-  .nx-vhs-tracking-bar {
+  .nx-vhs-tracking-bar,
+  .nx-ultra-mythic-card,
+  .nx-ultra-mythic-icon {
     animation: none;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, Mail, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -10,12 +10,20 @@ import {
   FOOTER_GEMINI_SECRET_ID,
   hasUnlockedEclipseTheme,
   hasUnlockedGeminiTheme,
+  hasUnlockedUniverseTheme,
   unlockGeminiThemeSecret,
   unlockSecretBadge,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
-import { getNightOwlQuote, isNightOwlWindow } from "@/lib/easter-eggs";
-import { THEMES, useThemePreferences } from "@/lib/theme";
+import {
+  FOOTER_KAZE_TARGET_CLICKS,
+  FOOTER_KAZE_WINDOW_MS,
+  advanceLogoClickWindow,
+  dispatchEasterEggTrigger,
+  getNightOwlQuote,
+  isNightOwlWindow,
+} from "@/lib/easter-eggs";
+import { THEMES, UNIVERSE_THEMES_META, useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 
@@ -114,10 +122,14 @@ export function Footer() {
   const extras = useNocturiaExtras();
   const geminiUnlocked = hasUnlockedGeminiTheme(extras);
   const eclipseUnlocked = hasUnlockedEclipseTheme(extras);
+  const unlockedUniverses = UNIVERSE_THEMES_META.filter((u) =>
+    hasUnlockedUniverseTheme(extras, u.id),
+  );
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [nightOwlMode, setNightOwlMode] = useState(false);
   const [hasCycledQuote, setHasCycledQuote] = useState(false);
   const [copied, setCopied] = useState(false);
+  const quoteClicksRef = useRef<number[]>([]);
 
   useEffect(() => {
     const now = new Date();
@@ -129,6 +141,19 @@ export function Footer() {
     nightOwlMode && !hasCycledQuote
       ? getNightOwlQuote()
       : ANIME_QUOTES[quoteIndex % ANIME_QUOTES.length]!;
+
+  const handleQuoteSecretClick = () => {
+    const res = advanceLogoClickWindow(
+      quoteClicksRef.current,
+      Date.now(),
+      FOOTER_KAZE_WINDOW_MS,
+      FOOTER_KAZE_TARGET_CLICKS,
+    );
+    quoteClicksRef.current = res.nextTimestamps;
+    if (res.triggered) {
+      dispatchEasterEggTrigger("kaze", "footer-quote");
+    }
+  };
 
   const handleCopyQuote = async () => {
     try {
@@ -146,14 +171,19 @@ export function Footer() {
         {/* Bandeau Citation discrète */}
         {preferences.showFooterQuotes ? (
           <div className="mb-10 flex flex-col justify-between gap-3 rounded-3xl border border-white/[0.07] bg-white/[0.02] px-5 py-4 sm:flex-row sm:items-center">
-            <div className="min-w-0">
+            <button
+              type="button"
+              onClick={handleQuoteSecretClick}
+              aria-label="Citation animée du jour"
+              className="min-w-0 cursor-pointer text-left focus-visible:outline-none"
+            >
               <p className="font-serif text-sm italic text-foreground/90 sm:text-base">
                 « {quote.text} »
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 — {quote.author}, <span className="text-foreground/70">{quote.anime}</span>
               </p>
-            </div>
+            </button>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
@@ -238,6 +268,21 @@ export function Footer() {
                   }}
                 />
               ) : null}
+              {unlockedUniverses.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  title={`Univers Ultra Mythique · ${u.label}`}
+                  aria-label={`Thème ${u.label}`}
+                  onClick={() => setTheme(u.id)}
+                  className={cn(
+                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
+                    preferences.theme === u.id &&
+                      "ring-2 ring-amber-300 ring-offset-2 ring-offset-[#070709]",
+                  )}
+                  style={{ background: u.swatchGradient }}
+                />
+              ))}
             </div>
             <p className="mt-6 font-mono text-xs text-muted-foreground/75 tabular-nums">
               Données AniList · © {year} Nocturia · v{siteConfig.changelogVersion}
@@ -372,6 +417,20 @@ export function Footer() {
                 }}
               />
             ) : null}
+            {unlockedUniverses.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                aria-label={`Thème ${u.label}`}
+                onClick={() => setTheme(u.id)}
+                className={cn(
+                  "h-5 w-5 rounded-full transition-transform active:scale-95",
+                  preferences.theme === u.id &&
+                    "ring-2 ring-amber-300 ring-offset-2 ring-offset-[#070709]",
+                )}
+                style={{ background: u.swatchGradient }}
+              />
+            ))}
           </div>
           <nav
             aria-label="Liens rapides"

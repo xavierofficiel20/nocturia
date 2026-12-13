@@ -17,9 +17,11 @@ import {
   MonitorPlay,
   Moon,
   Palette,
+  Play,
   RotateCcw,
   Shield,
   Sliders,
+  Sparkles,
   Sun,
   Wrench,
   type LucideIcon,
@@ -40,9 +42,11 @@ import {
   hasUnlockedGeminiTheme,
   hasUnlockedMangaMode,
   hasUnlockedSakuraPetals,
+  hasUnlockedUniverseTheme,
   hasUnlockedVhsMode,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
+import { dispatchEasterEggTrigger } from "@/lib/easter-eggs";
 import {
   ECLIPSE_THEME_META,
   GEMINI_THEME_META,
@@ -50,6 +54,7 @@ import {
   STYLE_PRESETS,
   SURFACE_MOODS,
   THEMES,
+  UNIVERSE_THEMES_META,
   useThemePreferences,
   type AmbientIntensity,
   type DefaultLanguage,
@@ -130,12 +135,12 @@ export function MobileSettings() {
   const vhsUnlocked = hasUnlockedVhsMode(extras);
   const sakuraUnlocked = hasUnlockedSakuraPetals(extras);
   const mangaUnlocked = hasUnlockedMangaMode(extras);
-  const unlockedSecretModesCount = [
-    eclipseUnlocked,
-    vhsUnlocked,
-    sakuraUnlocked,
-    mangaUnlocked,
-  ].filter(Boolean).length;
+  const unlockedUniverses = UNIVERSE_THEMES_META.filter((u) =>
+    hasUnlockedUniverseTheme(extras, u.id),
+  );
+  const unlockedSecretModesCount =
+    [eclipseUnlocked, vhsUnlocked, sakuraUnlocked, mangaUnlocked].filter(Boolean).length +
+    unlockedUniverses.length;
   const [section, setSection] = useState<MobileSection>(null);
   const [resetDone, setResetDone] = useState(false);
 
@@ -146,7 +151,9 @@ export function MobileSettings() {
         ? GEMINI_THEME_META.label
         : preferences.theme === "eclipse"
           ? ECLIPSE_THEME_META.label
-          : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
+          : (UNIVERSE_THEMES_META.find((u) => u.id === preferences.theme)?.label ??
+            THEMES.find((t) => t.id === preferences.theme)?.label ??
+            "Violet");
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
   const visibleBlocksCount = preferences.homeBlocks.filter((b) => b.visible).length;
@@ -635,7 +642,7 @@ export function MobileSettings() {
                           Collection Secrète
                         </p>
                         <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {unlockedSecretModesCount} / 4 découverts
+                          {unlockedSecretModesCount} / 9 découverts
                         </p>
                       </div>
                       {eclipseUnlocked ? (
@@ -661,6 +668,61 @@ export function MobileSettings() {
                         </button>
                       ) : null}
                     </div>
+
+                    {unlockedUniverses.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {unlockedUniverses.map((u) => {
+                          const active = preferences.theme === u.id;
+                          return (
+                            <div
+                              key={u.id}
+                              className={cn(
+                                "flex items-center justify-between gap-2.5 rounded-2xl border p-2.5",
+                                active
+                                  ? "border-amber-300/65 bg-amber-400/12"
+                                  : "border-white/[0.1] bg-background/45",
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setTheme(u.id)}
+                                aria-pressed={active}
+                                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                              >
+                                <span
+                                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full"
+                                  style={{ background: u.swatchGradient }}
+                                >
+                                  {active ? (
+                                    <Check className="h-3.5 w-3.5 text-zinc-950" />
+                                  ) : (
+                                    <Sparkles className="h-3.5 w-3.5 text-white" />
+                                  )}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block truncate text-xs font-semibold text-foreground">
+                                    {u.label}
+                                  </span>
+                                  <span className="block truncate text-[10px] text-muted-foreground">
+                                    {u.tagline}
+                                  </span>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  dispatchEasterEggTrigger(u.id, "settings-replay", true)
+                                }
+                                aria-label={`Rejouer la cinématique ${u.label}`}
+                                className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/[0.12] bg-white/[0.04] text-muted-foreground"
+                              >
+                                <Play className="h-3 w-3 fill-current" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
 
                     {vhsUnlocked || sakuraUnlocked || mangaUnlocked ? (
                       <div className="mt-3 divide-y divide-white/[0.06] border-t border-white/[0.08] pt-1">

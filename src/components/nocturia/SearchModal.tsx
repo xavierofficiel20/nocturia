@@ -29,12 +29,19 @@ import {
   X,
 } from "lucide-react";
 import { genreLabel, scoreOf, searchQuery, titleOf } from "@/lib/anilist";
-import { ECLIPSE_THEME_META, GEMINI_THEME_META, THEMES, useThemePreferences } from "@/lib/theme";
+import {
+  ECLIPSE_THEME_META,
+  GEMINI_THEME_META,
+  THEMES,
+  UNIVERSE_THEMES_META,
+  useThemePreferences,
+} from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
   hasUnlockedEclipseTheme,
   hasUnlockedGeminiTheme,
+  hasUnlockedUniverseTheme,
   openComparatorModal,
   setGlobalSleepTimer,
   useNocturiaExtras,
@@ -397,14 +404,23 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                         onClick={() => runSecretCommand(secretCmd)}
                         className={cn(
                           "flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors",
-                          selected
-                            ? "border-primary/50 bg-primary/20 text-foreground"
-                            : "border-primary/25 bg-primary/10 text-foreground/95 hover:bg-primary/16",
+                          secretCmd.ultraMythic
+                            ? selected
+                              ? "border-amber-300/65 bg-amber-400/18 text-foreground"
+                              : "border-amber-300/35 bg-amber-400/10 text-foreground/95 hover:bg-amber-400/15"
+                            : selected
+                              ? "border-primary/50 bg-primary/20 text-foreground"
+                              : "border-primary/25 bg-primary/10 text-foreground/95 hover:bg-primary/16",
                         )}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+                            <Sparkles
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0",
+                                secretCmd.ultraMythic ? "text-amber-300" : "text-primary",
+                              )}
+                            />
                             <p className="truncate text-sm font-semibold text-foreground">
                               {secretCmd.label}
                             </p>
@@ -413,7 +429,14 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                             {secretCmd.description}
                           </p>
                         </div>
-                        <span className="shrink-0 rounded-full border border-primary/35 bg-primary/15 px-2.5 py-0.5 font-mono text-[11px] text-primary">
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[11px]",
+                            secretCmd.ultraMythic
+                              ? "border-amber-300/45 bg-amber-400/15 text-amber-200"
+                              : "border-primary/35 bg-primary/15 text-primary",
+                          )}
+                        >
                           {secretCmd.slash}
                         </span>
                       </button>
@@ -610,6 +633,33 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                       ) : null}
                     </button>
                   ) : null}
+                  {UNIVERSE_THEMES_META.filter((u) => hasUnlockedUniverseTheme(extras, u.id)).map(
+                    (u) => {
+                      const active = preferences.theme === u.id;
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => setTheme(u.id)}
+                          aria-label={`Appliquer l'univers ${u.label}`}
+                          aria-pressed={active}
+                          className={cn(
+                            "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+                            active
+                              ? "border-amber-300/65 bg-amber-400/18 text-foreground"
+                              : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-amber-300/40 hover:text-foreground",
+                          )}
+                        >
+                          <span
+                            className="h-3 w-3 rounded-full ring-1 ring-amber-200/45"
+                            style={{ background: u.swatchGradient }}
+                          />
+                          <span>{u.label}</span>
+                          {active ? <Check className="h-3 w-3 text-amber-300" /> : null}
+                        </button>
+                      );
+                    },
+                  )}
                 </div>
               </div>
 

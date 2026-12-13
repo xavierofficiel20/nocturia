@@ -22,7 +22,7 @@ export function InfoBannerOverlay() {
 
   return (
     <div className="fixed bottom-[76px] left-4 z-40 w-[calc(100%-2rem)] max-w-md pointer-events-auto lg:bottom-5 lg:left-5">
-      <div className="relative rounded-2xl border border-white/[0.12] bg-[#111118]/96 p-4 shadow-[0_20px_50px_-16px_rgba(0,0,0,0.85)] backdrop-blur-md">
+      <div className="relative rounded-2xl border border-border bg-popover/96 p-4 shadow-[0_20px_50px_-16px_rgba(0,0,0,0.45)] backdrop-blur-md">
         <button
           onClick={handleDismiss}
           aria-label="Fermer le bandeau d'information"

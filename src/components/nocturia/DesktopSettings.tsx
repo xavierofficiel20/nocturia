@@ -15,6 +15,7 @@ import {
   Lock,
   MonitorPlay,
   Palette,
+  Play,
   RotateCcw,
   Search,
   Shield,
@@ -40,9 +41,11 @@ import {
   hasUnlockedGeminiTheme,
   hasUnlockedMangaMode,
   hasUnlockedSakuraPetals,
+  hasUnlockedUniverseTheme,
   hasUnlockedVhsMode,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
+import { dispatchEasterEggTrigger } from "@/lib/easter-eggs";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
   ECLIPSE_THEME_META,
@@ -51,6 +54,7 @@ import {
   STYLE_PRESETS,
   SURFACE_MOODS,
   THEMES,
+  UNIVERSE_THEMES_META,
   useThemePreferences,
   type AmbientIntensity,
   type DefaultLanguage,
@@ -201,12 +205,12 @@ export function DesktopSettings() {
   const vhsUnlocked = hasUnlockedVhsMode(extras);
   const sakuraUnlocked = hasUnlockedSakuraPetals(extras);
   const mangaUnlocked = hasUnlockedMangaMode(extras);
-  const unlockedSecretModesCount = [
-    eclipseUnlocked,
-    vhsUnlocked,
-    sakuraUnlocked,
-    mangaUnlocked,
-  ].filter(Boolean).length;
+  const unlockedUniverses = UNIVERSE_THEMES_META.filter((u) =>
+    hasUnlockedUniverseTheme(extras, u.id),
+  );
+  const unlockedSecretModesCount =
+    [eclipseUnlocked, vhsUnlocked, sakuraUnlocked, mangaUnlocked].filter(Boolean).length +
+    unlockedUniverses.length;
   const [category, setCategory] = useState<DesktopCategory>("ambiance");
   const [query, setQuery] = useState("");
   const [draggedBlock, setDraggedBlock] = useState<HomeBlockId | null>(null);
@@ -542,11 +546,12 @@ export function DesktopSettings() {
                             Collection Secrète
                           </h2>
                           <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                            {unlockedSecretModesCount} / 4 découverts
+                            {unlockedSecretModesCount} / 9 découverts
                           </span>
                         </div>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Thèmes et effets visuels cachés que tu as débloqués en explorant Nocturia.
+                          Univers Ultra Mythiques, thèmes et effets visuels cachés que tu as
+                          débloqués en explorant Nocturia.
                         </p>
                       </div>
                       {eclipseUnlocked ? (
@@ -579,6 +584,62 @@ export function DesktopSettings() {
                         </button>
                       ) : null}
                     </div>
+
+                    {unlockedUniverses.length > 0 ? (
+                      <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {unlockedUniverses.map((u) => {
+                          const active = preferences.theme === u.id;
+                          return (
+                            <div
+                              key={u.id}
+                              className={cn(
+                                "flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition-all",
+                                active
+                                  ? "border-amber-300/65 bg-amber-400/12"
+                                  : "border-white/[0.1] bg-background/45 hover:border-amber-300/35",
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setTheme(u.id)}
+                                aria-pressed={active}
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                              >
+                                <span
+                                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full ring-1 ring-white/30"
+                                  style={{ background: u.swatchGradient }}
+                                >
+                                  {active ? (
+                                    <Check className="h-4 w-4 text-zinc-950" />
+                                  ) : (
+                                    <Sparkles className="h-3.5 w-3.5 text-white drop-shadow" />
+                                  )}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block truncate text-xs font-semibold text-foreground">
+                                    {u.label}
+                                  </span>
+                                  <span className="block truncate text-[11px] text-muted-foreground">
+                                    {u.tagline}
+                                  </span>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  dispatchEasterEggTrigger(u.id, "settings-replay", true)
+                                }
+                                aria-label={`Rejouer la cinématique ${u.label}`}
+                                title="Rejouer la cinématique"
+                                className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/[0.12] bg-white/[0.04] text-muted-foreground transition-colors hover:border-amber-300/45 hover:text-amber-200"
+                              >
+                                <Play className="h-3.5 w-3.5 fill-current" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
 
                     {vhsUnlocked || sakuraUnlocked || mangaUnlocked ? (
                       <div className="mt-5 divide-y divide-white/[0.06] border-t border-white/[0.08] pt-2">

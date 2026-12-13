@@ -969,7 +969,7 @@ function ProfilPage() {
                 </div>
 
                 {/* Répartition par rareté */}
-                <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                   {BADGE_RARITY_ORDER.map((rarity) => {
                     const meta = BADGE_RARITY_META[rarity];
                     const ofRarity = badges.filter((b) => b.rarity === rarity);
