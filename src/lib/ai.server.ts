@@ -58,6 +58,21 @@ import {
   type HubStudio,
   type HubThemeTrack,
 } from "./external-apis.routes";
+import {
+  convertCurrencyAmount,
+  convertUnitValue,
+  defineOrTranslateTerm,
+  evaluateMathExpression,
+  fetchPublicWebpage,
+  getCountryInfo,
+  getDatetimeSnapshot,
+  getTechOrWorldNews,
+  getWeatherForCity,
+  searchBooksOpenLibrary,
+  searchGitHubRepos,
+  searchRecipesMealDb,
+  searchWikipediaArticle,
+} from "./ai-external-tools";
 
 export { AI_TOOL_COOLDOWN_MS };
 
@@ -968,7 +983,19 @@ export const TOOL_LABELS: Record<string, string> = {
   search_catalogue: "Recherche dans le catalogue",
   anime_details: "Consultation de la fiche",
   trending: "Tendances et saison en cours",
-  web_search: "Recherche complémentaire",
+  web_search: "Recherche web",
+  fetch_webpage: "Lecture de la page web",
+  get_weather: "Bulletin météo",
+  convert_currency: "Conversion de devises",
+  calculate_math: "Calcul et conversion d'unités",
+  check_datetime: "Date et fuseau horaire",
+  search_wikipedia: "Consultation Wikipédia",
+  search_github_repos: "Recherche GitHub",
+  get_tech_world_news: "Actualités tech, science & monde",
+  search_books: "Recherche de livres",
+  get_country_info: "Données géographiques du pays",
+  define_or_translate: "Dictionnaire & vocabulaire",
+  search_recipes: "Recherche de recette",
   my_account: "Lecture de votre historique",
   identify_anime_scene: "Analyse de la scène",
   search_anime_themes: "Recherche des musiques",
@@ -987,8 +1014,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_catalogue",
-      description:
-        "Recherche d'animés dans le catalogue AniList (titre, genre, année, format, tri).",
+      description: "Cherche des animés (titre, genre, année, format, tri).",
       parameters: {
         type: "object",
         properties: {
@@ -1015,7 +1041,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "anime_details",
-      description: "Fiche détaillée d'un animé par son identifiant AniList.",
+      description: "Fiche détaillée d'un animé par ID AniList.",
       parameters: {
         type: "object",
         properties: { id: { type: "number" } },
@@ -1027,7 +1053,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "trending",
-      description: "Animés populaires ou sorties de la saison en cours.",
+      description: "Animés populaires ou sorties de saison.",
       parameters: {
         type: "object",
         properties: {
@@ -1042,7 +1068,181 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "web_search",
-      description: "Recherche web (DuckDuckGo et Wikipédia) hors catalogue.",
+      description: "Recherche web DuckDuckGo et Wikipédia.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "fetch_webpage",
+      description: "Lit le texte ou JSON d'une page web publique http(s).",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string" } },
+        required: ["url"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "get_weather",
+      description: "Météo actuelle et prévisions (jusqu'à 7 jours) pour une ville.",
+      parameters: {
+        type: "object",
+        properties: {
+          city: { type: "string" },
+          days: { type: "number" },
+        },
+        required: ["city"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "convert_currency",
+      description: "Convertit devises (EUR, USD, JPY...) et cryptos (BTC, ETH, SOL).",
+      parameters: {
+        type: "object",
+        properties: {
+          amount: { type: "number" },
+          from: { type: "string" },
+          to: { type: "string" },
+        },
+        required: ["amount", "from", "to"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "calculate_math",
+      description:
+        "Évalue un calcul mathématique ou convertit des unités (km/mi, c/f, kg/lb, gb/mb).",
+      parameters: {
+        type: "object",
+        properties: {
+          expression: { type: "string" },
+          value: { type: "number" },
+          fromUnit: { type: "string" },
+          toUnit: { type: "string" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "check_datetime",
+      description: "Date, heure exacte et comparaison entre fuseaux horaires ou villes.",
+      parameters: {
+        type: "object",
+        properties: {
+          timezone: { type: "string" },
+          targetTimezone: { type: "string" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_wikipedia",
+      description: "Résume un article Wikipédia (science, histoire, culture, code).",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          lang: { type: "string", enum: ["fr", "en"] },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_github_repos",
+      description: "Cherche des dépôts open-source GitHub (étoiles, langage, licence).",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          language: { type: "string" },
+          limit: { type: "number" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "get_tech_world_news",
+      description:
+        "Actualités récentes hors animé : tech (Hacker News), espace ou monde (France 24).",
+      parameters: {
+        type: "object",
+        properties: {
+          topic: { type: "string", enum: ["tech", "space", "world"] },
+          limit: { type: "number" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_books",
+      description: "Cherche des livres, romans ou essais sur OpenLibrary.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          limit: { type: "number" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "get_country_info",
+      description: "Infos d'un pays : capitale, population, langues, monnaie, fuseaux.",
+      parameters: {
+        type: "object",
+        properties: { country: { type: "string" } },
+        required: ["country"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "define_or_translate",
+      description: "Définition Wiktionnaire FR, dictionnaire EN ou japonais (kanji/Jisho).",
+      parameters: {
+        type: "object",
+        properties: {
+          term: { type: "string" },
+          kind: { type: "string", enum: ["french", "english", "japanese"] },
+        },
+        required: ["term"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_recipes",
+      description: "Cherche une recette de cuisine (ingrédients et préparation).",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
@@ -1054,7 +1254,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "my_account",
-      description: "Historique, liste de suivi, favoris, notes et statistiques du compte.",
+      description: "Historique, liste, favoris, notes et stats du compte Nocturia.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -1062,7 +1262,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "identify_anime_scene",
-      description: "Identifie un animé et l'épisode depuis l'URL http(s) d'une image.",
+      description: "Identifie un animé depuis l'URL http(s) d'une capture d'écran.",
       parameters: {
         type: "object",
         properties: {
@@ -1077,13 +1277,10 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_anime_themes",
-      description: "Recherche d'openings, endings et OST avec extraits audio.",
+      description: "Openings, endings et OST avec extraits audio.",
       parameters: {
         type: "object",
-        properties: {
-          query: { type: "string" },
-          limit: { type: "number" },
-        },
+        properties: { query: { type: "string" }, limit: { type: "number" } },
         required: ["query"],
       },
     },
@@ -1092,7 +1289,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_characters",
-      description: "Recherche de personnages ou anniversaires du jour (mode 'birthday').",
+      description: "Personnages d'animé ou anniversaires du jour ('birthday').",
       parameters: {
         type: "object",
         properties: {
@@ -1107,13 +1304,10 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_studios",
-      description: "Recherche un studio d'animation et ses œuvres phares.",
+      description: "Studios d'animation et œuvres phares.",
       parameters: {
         type: "object",
-        properties: {
-          query: { type: "string" },
-          limit: { type: "number" },
-        },
+        properties: { query: { type: "string" }, limit: { type: "number" } },
         required: ["query"],
       },
     },
@@ -1125,10 +1319,7 @@ const TOOLS = [
       description: "Infos croisées Kitsu, AniZip et Wikipédia FR sur un animé.",
       parameters: {
         type: "object",
-        properties: {
-          query: { type: "string" },
-          anilistId: { type: "number" },
-        },
+        properties: { query: { type: "string" }, anilistId: { type: "number" } },
       },
     },
   },
@@ -1139,9 +1330,7 @@ const TOOLS = [
       description: "Dernières actualités animé francophones.",
       parameters: {
         type: "object",
-        properties: {
-          limit: { type: "number" },
-        },
+        properties: { limit: { type: "number" } },
       },
     },
   },
@@ -1149,7 +1338,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "plan_marathon",
-      description: "Calcule la durée et la date de fin d'un marathon d'épisodes.",
+      description: "Durée et date de fin d'un marathon d'épisodes.",
       parameters: {
         type: "object",
         properties: {
@@ -1199,7 +1388,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "open_site_tool",
-      description: "Affiche un bouton direct vers un outil ou une page Nocturia.",
+      description: "Affiche un bouton direct vers une page/outil Nocturia.",
       parameters: {
         type: "object",
         properties: {
@@ -1235,13 +1424,13 @@ export const AI_TOOL_COUNT = TOOLS.length;
 /* ------------------------------------------------------------------ Prompt */
 
 const MODE_HINTS: Record<string, string> = {
-  conseil: "Orientation demandée : privilégie des recommandations personnalisées et ciblées.",
-  musiques:
-    "Orientation demandée : privilégie les extraits musicaux, openings et OST via search_anime_themes.",
-  comparateur: "Orientation demandée : privilégie une comparaison structurée via compare_animes.",
-  marathon:
-    "Orientation demandée : privilégie la planification d'épisodes et de rythme via plan_marathon.",
-  scene: "Orientation demandée : privilégie l'identification de scène ou de fiche anime.",
+  conseil: "Orientation : recommandations personnalisées et ciblées.",
+  musiques: "Orientation : extraits musicaux, openings et OST via search_anime_themes.",
+  comparateur: "Orientation : comparaison structurée (tableau) via compare_animes.",
+  marathon: "Orientation : planification d'épisodes via plan_marathon.",
+  general:
+    "Orientation : question libre/externe — utilise les outils web, météo, finance, code, Wikipédia, maths ou actualités.",
+  scene: "Orientation : identification de scène ou de fiche anime.",
 };
 
 function buildSystemPrompt(
@@ -1249,12 +1438,13 @@ function buildSystemPrompt(
   options?: { mode?: string; imageUrl?: string },
 ): string {
   const lines = [
-    "Tu es Nocturia IA, le conseiller animé francophone du site Nocturia. Ton naturel, direct et chaleureux, sans mentionner de modèle technique.",
+    "Tu es Nocturia IA, un assistant francophone polyvalent (experts animés Nocturia + outils généraux : météo, web, lecture d'URL, devises/crypto, maths/unités, fuseaux horaires, Wikipédia, GitHub, actus tech/espace/monde, livres, pays, dictionnaire/japonais, recettes).",
     "Règles :",
-    "- Vérifie toujours les faits avec l'outil adapté. N'invente ni titre, ni date, ni note, ni piste audio, ni lien de streaming.",
-    "- Un délai de 2 secondes sépare deux appels d'outils consécutifs : choisis l'outil le plus ciblé sans appels redondants.",
-    "- Correspondances : actus -> latest_anime_news ; musiques -> search_anime_themes ; duel -> compare_animes ; marathon -> plan_marathon ; personnages/anniversaires -> search_characters ; studio -> search_studios ; outil du site (tierlist, calendrier, import_export, arcade, scene_finder) -> open_site_tool ; profil/historique/liste -> my_account.",
-    "- Cite les animés avec [anime:<id>] quand tu connais l'identifiant. Réponse concise en français (3 à 6 phrases ou courte liste).",
+    "- Vérifie toujours les faits avec l'outil adapté avant de répondre. N'invente ni chiffre, ni date, ni titre, ni lien.",
+    "- Réponds librement sur TOUS les sujets (pas seulement les animés) grâce à tes outils externes.",
+    "- Mise en forme riche Markdown : utilise titres (## / ###), listes, tableaux (| Col | Col |), blocs de code (```lang), citations (> [!TIP], > [!NOTE], > [!WARNING], > [!IMPORTANT]), surlignage (==texte==) et texte coloré :",
+    "  Couleurs disponibles : {color:violet}...{/color}, {color:vert}...{/color}, {color:bleu}...{/color}, {color:jaune}...{/color}, {color:orange}...{/color}, {color:rouge}...{/color}, {color:cyan}...{/color}, {color:rose}...{/color}, ou {badge:vert}...{/badge} / {badge:bleu}...{/badge} / {badge:jaune}...{/badge} pour mettre en valeur des points clés, notes, alertes ou valeurs.",
+    "- Cite les animés avec [anime:<id>] quand tu as l'ID AniList. Adapte la longueur à la question, en français clair et agréable.",
   ];
   const modeHint = options?.mode ? MODE_HINTS[options.mode] : undefined;
   if (modeHint) lines.push(modeHint);
@@ -1377,7 +1567,7 @@ async function callModel(
     : available[0]!;
   const fallbackForProvider = targetProvider === "nvidia" ? AUTO_NVIDIA_MODEL : AUTO_GROQ_MODEL;
 
-  const desiredMax = Math.min(reasoningProfile(plan.reasoning).maxTokens, 950);
+  const desiredMax = Math.min(reasoningProfile(plan.reasoning).maxTokens, 1_150);
   const compacted = compactMessagesToBudget({
     messages,
     tools: TOOLS,
@@ -1473,10 +1663,35 @@ export function summarizeToolResult(name: string, result: unknown): string {
     if (name === "search_characters") return `${result.length} personnage(s) trouvé(s)`;
     if (name === "search_studios") return `${result.length} studio(s) trouvé(s)`;
     if (name === "latest_anime_news") return `${result.length} actu(s) FR chargée(s)`;
-    return `${result.length} animé(s) trouvé(s)`;
+    if (name === "search_github_repos") return `${result.length} dépôt(s) GitHub trouvé(s)`;
+    if (name === "get_tech_world_news") return `${result.length} actualité(s) chargée(s)`;
+    if (name === "search_books") return `${result.length} livre(s) trouvé(s)`;
+    if (name === "search_recipes") return `${result.length} recette(s) trouvée(s)`;
+    return `${result.length} élément(s) trouvé(s)`;
   }
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
+    if (name === "fetch_webpage") return "Page web lue";
+    if (name === "get_weather") {
+      return typeof record["location"] === "string"
+        ? `Météo : ${record["location"]}`
+        : "Météo chargée";
+    }
+    if (name === "convert_currency") {
+      return record["to"] ? `Converti en ${String(record["to"])}` : "Conversion calculée";
+    }
+    if (name === "calculate_math") {
+      return record["result"] !== undefined ? `Résultat : ${String(record["result"])}` : "Calculé";
+    }
+    if (name === "check_datetime") return "Heure et date vérifiées";
+    if (name === "search_wikipedia") {
+      const count = Array.isArray(record["articles"]) ? record["articles"].length : 0;
+      return count > 0 ? `${count} article(s) Wikipédia` : "Aucun article trouvé";
+    }
+    if (name === "get_country_info") {
+      return typeof record["name"] === "string" ? `Pays : ${record["name"]}` : "Infos pays lues";
+    }
+    if (name === "define_or_translate") return "Définition trouvée";
     if (name === "my_account") {
       return record["authenticated"] ? "Compte connecté lu" : "Profil local lu";
     }
@@ -1781,6 +1996,63 @@ export async function runAgent(
           });
         } else if (name === "web_search") {
           result = await webSearch(String(args["query"] ?? "").slice(0, 160));
+        } else if (name === "fetch_webpage") {
+          result = await fetchPublicWebpage(String(args["url"] ?? ""));
+        } else if (name === "get_weather") {
+          const days = typeof args["days"] === "number" ? args["days"] : 4;
+          result = await getWeatherForCity(String(args["city"] ?? ""), days);
+        } else if (name === "convert_currency") {
+          const amount =
+            typeof args["amount"] === "number" ? args["amount"] : Number(args["amount"] ?? 1);
+          result = await convertCurrencyAmount(
+            amount,
+            String(args["from"] ?? "EUR"),
+            String(args["to"] ?? "USD"),
+          );
+        } else if (name === "calculate_math") {
+          const expr = typeof args["expression"] === "string" ? args["expression"].trim() : "";
+          const fromUnit = typeof args["fromUnit"] === "string" ? args["fromUnit"].trim() : "";
+          const toUnit = typeof args["toUnit"] === "string" ? args["toUnit"].trim() : "";
+          if (fromUnit && toUnit && typeof args["value"] === "number") {
+            const converted = convertUnitValue(args["value"], fromUnit, toUnit);
+            result = { value: args["value"], fromUnit, toUnit, result: converted };
+          } else if (expr) {
+            result = { expression: expr, result: evaluateMathExpression(expr) };
+          } else {
+            throw new Error("Fournis une expression mathématique ou une conversion d'unités.");
+          }
+        } else if (name === "check_datetime") {
+          const tz = typeof args["timezone"] === "string" ? args["timezone"] : undefined;
+          const targetTz =
+            typeof args["targetTimezone"] === "string" ? args["targetTimezone"] : undefined;
+          result = getDatetimeSnapshot(tz, targetTz);
+        } else if (name === "search_wikipedia") {
+          const lang = args["lang"] === "en" ? "en" : "fr";
+          result = await searchWikipediaArticle(String(args["query"] ?? ""), lang);
+        } else if (name === "search_github_repos") {
+          const lang = typeof args["language"] === "string" ? args["language"] : undefined;
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 5;
+          result = await searchGitHubRepos(String(args["query"] ?? ""), lang, limit);
+        } else if (name === "get_tech_world_news") {
+          const rawTopic = args["topic"];
+          const topic =
+            rawTopic === "space" || rawTopic === "world" || rawTopic === "tech" ? rawTopic : "tech";
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 6;
+          result = await getTechOrWorldNews(topic, limit);
+        } else if (name === "search_books") {
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 5;
+          result = await searchBooksOpenLibrary(String(args["query"] ?? ""), limit);
+        } else if (name === "get_country_info") {
+          result = await getCountryInfo(String(args["country"] ?? ""));
+        } else if (name === "define_or_translate") {
+          const rawKind = args["kind"];
+          const kind =
+            rawKind === "english" || rawKind === "japanese" || rawKind === "french"
+              ? rawKind
+              : "french";
+          result = await defineOrTranslateTerm(String(args["term"] ?? ""), kind);
+        } else if (name === "search_recipes") {
+          result = await searchRecipesMealDb(String(args["query"] ?? ""));
         } else if (name === "my_account") {
           result = account;
         } else if (name === "identify_anime_scene") {
@@ -2060,6 +2332,79 @@ export async function runAgent(
       } else if (name === "open_site_tool" && result && typeof result === "object") {
         const payload = result as { action?: AiSiteAction };
         addActionOnce(payload.action ?? null);
+      } else if (name === "fetch_webpage" && result && typeof result === "object") {
+        const page = result as { url?: string; title?: string; excerpt?: string };
+        if (page.url) {
+          addSources([
+            {
+              title: page.title ?? page.url,
+              url: page.url,
+              snippet: (page.excerpt ?? "").slice(0, 220),
+              source: new URL(page.url).hostname.replace(/^www\./, ""),
+            },
+          ]);
+        }
+      } else if (name === "search_wikipedia" && result && typeof result === "object") {
+        const wiki = result as {
+          articles?: Array<{ title: string; url: string; extract: string; lang?: string }>;
+        };
+        if (Array.isArray(wiki.articles)) {
+          addSources(
+            wiki.articles.map((a) => ({
+              title: a.title,
+              url: a.url,
+              snippet: a.extract.slice(0, 220),
+              source: `Wikipédia ${(a.lang ?? "fr").toUpperCase()}`,
+            })),
+          );
+        }
+      } else if (name === "search_github_repos" && Array.isArray(result)) {
+        addSources(
+          (
+            result as Array<{
+              name: string;
+              url: string;
+              description: string | null;
+              stars: number;
+            }>
+          ).map((r) => ({
+            title: `${r.name} (${r.stars.toLocaleString("fr-FR")} ★)`,
+            url: r.url,
+            snippet: r.description ?? "",
+            source: "GitHub",
+          })),
+        );
+      } else if (name === "get_tech_world_news" && Array.isArray(result)) {
+        addSources(
+          (result as Array<{ title: string; url: string; source: string; summary: string }>).map(
+            (item) => ({
+              title: item.title,
+              url: item.url,
+              snippet: item.summary,
+              source: item.source,
+            }),
+          ),
+        );
+      } else if (name === "search_books" && Array.isArray(result)) {
+        addSources(
+          (
+            result as Array<{ title: string; url: string; authors: string[]; year: number | null }>
+          ).map((b) => ({
+            title: b.title,
+            url: b.url,
+            snippet: `${b.authors.join(", ")}${b.year ? ` (${b.year})` : ""}`,
+            source: "OpenLibrary",
+          })),
+        );
+      } else if (name === "search_recipes" && Array.isArray(result)) {
+        addSources(
+          (result as Array<{ title: string; url: string; cuisine: string | null }>).map((m) => ({
+            title: m.title,
+            url: m.url,
+            snippet: m.cuisine ? `Cuisine ${m.cuisine}` : "Recette",
+            source: "TheMealDB",
+          })),
+        );
       }
 
       messages.push({

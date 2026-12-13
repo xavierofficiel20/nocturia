@@ -17,6 +17,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { AiThinkingCard } from "@/components/ui/ai-thinking-card";
+import { AiRichMarkdown } from "@/components/ui/ai-rich-markdown";
 import type { AiToolStep } from "@/components/ui/ai-tool-steps";
 import { ChatReasoning } from "@/components/ui/chat-reasoning";
 import {
@@ -153,22 +154,23 @@ const CURATED_PROMPTS = [
   },
   {
     index: "02",
-    title: "Écouter des génériques",
-    mode: "musiques" as ComposerModeId,
-    prompt: "Fais-moi écouter les musiques et génériques les plus connus de Jujutsu Kaisen",
+    title: "Météo, heure & devises",
+    mode: "general" as ComposerModeId,
+    prompt:
+      "Donne-moi la météo à Tokyo cette semaine, l'heure actuelle là-bas et combien font 150 EUR en JPY",
   },
   {
     index: "03",
     title: "Départager deux séries",
     mode: "comparateur" as ComposerModeId,
-    prompt: "Aide-moi à choisir entre Frieren et Vinland Saga pour ma prochaine série",
+    prompt: "Aide-moi à choisir entre Frieren et Vinland Saga avec un tableau comparatif coloré",
   },
   {
     index: "04",
-    title: "Préparer un marathon",
-    mode: "marathon" as ComposerModeId,
+    title: "Actus tech & dépôts GitHub",
+    mode: "general" as ComposerModeId,
     prompt:
-      "Combien de temps pour regarder Fullmetal Alchemist Brotherhood à 4 épisodes par jour ?",
+      "Quelles sont les dernières actualités tech du moment et les meilleurs projets GitHub en IA ?",
   },
 ] as const;
 
@@ -187,94 +189,41 @@ function newId(): string {
 
 /* ------------------------------------------------------- rendu du texte */
 
-function renderInline(text: string, keyPrefix: string) {
-  const nodes: React.ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[anime:\d+\])/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let index = 0;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
-    const token = match[0];
-    const key = `${keyPrefix}-${index++}`;
-    if (token.startsWith("**")) {
-      nodes.push(
-        <strong key={key} className="font-semibold text-foreground">
-          {token.slice(2, -2)}
-        </strong>,
-      );
-    } else if (token.startsWith("`")) {
-      nodes.push(
-        <code key={key} className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.85em]">
-          {token.slice(1, -1)}
-        </code>,
-      );
-    } else {
-      const id = Number(token.slice(7, -1));
-      nodes.push(
-        <Link
-          key={key}
-          to="/anime/$id"
-          params={{ id: String(id) }}
-          className="mx-0.5 inline-flex items-center gap-0.5 font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:decoration-primary"
-        >
-          Voir la fiche
-          <ArrowUpRight className="h-3 w-3" />
-        </Link>,
-      );
-    }
-    lastIndex = match.index + token.length;
-  }
-  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
-  return nodes;
-}
-
 const RichText = memo(function RichText({ text }: { text: string }) {
-  const blocks = useMemo(() => text.split(/\n{2,}/).filter((block) => block.trim()), [text]);
+  const renderAnimeLink = useCallback(
+    (animeId: number, key: string) => (
+      <Link
+        key={key}
+        to="/anime/$id"
+        params={{ id: String(animeId) }}
+        className="mx-0.5 inline-flex items-center gap-0.5 font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:decoration-primary"
+      >
+        Voir la fiche
+        <ArrowUpRight className="h-3 w-3" />
+      </Link>
+    ),
+    [],
+  );
+
+  const renderInternalLink = useCallback(
+    (href: string, children: React.ReactNode, key: string) => (
+      <Link
+        key={key}
+        to={href}
+        className="font-medium text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:decoration-primary"
+      >
+        {children}
+      </Link>
+    ),
+    [],
+  );
+
   return (
-    <div className="space-y-3 text-[15px] leading-[1.72] text-foreground/85">
-      {blocks.map((block, blockIndex) => {
-        const lines = block.split("\n").filter((line) => line.trim());
-        const isList = lines.length > 0 && lines.every((line) => /^\s*[-*•]\s+/.test(line));
-        if (isList) {
-          return (
-            <ul key={blockIndex} className="space-y-2">
-              {lines.map((line, lineIndex) => (
-                <li key={lineIndex} className="flex gap-3">
-                  <span className="mt-[10px] h-[3px] w-2 shrink-0 bg-primary/80" />
-                  <span>
-                    {renderInline(line.replace(/^\s*[-*•]\s+/, ""), `${blockIndex}-${lineIndex}`)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          );
-        }
-        const trimmed = block.trim();
-        const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-        if (headingMatch && !trimmed.includes("\n")) {
-          const level = headingMatch[1]?.length ?? 2;
-          const headingText = headingMatch[2] ?? "";
-          return (
-            <h3
-              key={blockIndex}
-              className={
-                level === 1
-                  ? "text-lg font-semibold tracking-tight text-foreground"
-                  : "text-[16px] font-semibold tracking-tight text-foreground"
-              }
-            >
-              {renderInline(headingText, String(blockIndex))}
-            </h3>
-          );
-        }
-        return (
-          <p key={blockIndex} className="whitespace-pre-wrap">
-            {renderInline(block, String(blockIndex))}
-          </p>
-        );
-      })}
-    </div>
+    <AiRichMarkdown
+      text={text}
+      onRenderAnimeLink={renderAnimeLink}
+      onRenderInternalLink={renderInternalLink}
+    />
   );
 });
 
@@ -1129,13 +1078,13 @@ function AssistantIa() {
         {/* ——— RAIL ÉDITORIAL GAUCHE (Desktop uniquement) ——— */}
         <aside className="hidden flex-col justify-between border-r border-white/[0.08] bg-[#0b0b0f] p-7 lg:flex">
           <div>
-            <p className="nx-eyebrow text-primary">Conseiller animé</p>
+            <p className="nx-eyebrow text-primary">Assistant polyvalent</p>
             <h1 className="mt-2.5 font-serif text-3xl font-medium leading-tight text-foreground">
               Assistant
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Demandez-lui conseil comme à un ami passionné : un animé pour ce soir, un générique à
-              écouter ou deux séries à départager.
+              Conseils animés, recherche web, lecture de liens, météo, devises, calculs, GitHub ou
+              Wikipédia — tout au même endroit.
             </p>
             {!status.configured ? (
               <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs text-amber-200">
@@ -1186,7 +1135,7 @@ function AssistantIa() {
                         ? String(status.toolCooldownMs / 1000)
                         : (status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")
                     } s entre deux recherches.`
-                  : "NVIDIA Build · Réponses directes sans attente."}
+                  : `NVIDIA Build · ${status.toolsCount} outils connectés sans attente.`}
               </span>
             </p>
             <AnimatePresence>
@@ -1215,7 +1164,7 @@ function AssistantIa() {
               <h1 className="font-serif text-lg font-medium text-foreground">Assistant</h1>
               <p className="truncate text-xs text-muted-foreground">
                 {status.configured
-                  ? "Votre conseiller animé au quotidien"
+                  ? "Animés, web, météo, code & outils"
                   : "Momentanément indisponible"}
               </p>
             </div>
@@ -1241,11 +1190,11 @@ function AssistantIa() {
             {empty ? (
               <div className="mx-auto flex max-w-2xl flex-col py-1 lg:h-full lg:justify-center lg:py-4">
                 <h2 className="font-serif text-2xl font-medium leading-[1.16] tracking-tight text-balance text-foreground sm:text-4xl">
-                  De quoi avez-vous envie ce soir&nbsp;?
+                  Comment puis-je vous aider&nbsp;?
                 </h2>
                 <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                  Écrivez simplement ce que vous cherchez — une ambiance, une musique, deux animés à
-                  comparer ou un marathon à organiser.
+                  Posez n&apos;importe quelle question — animés, génériques, météo, devises,
+                  calculs, GitHub, Wikipédia ou lecture d&apos;une page web.
                 </p>
 
                 {/* Raccourcis simples et humains */}

@@ -3,6 +3,7 @@ import {
   ArrowUp,
   CalendarClock,
   ChevronDown,
+  Globe,
   Image as ImageIcon,
   Link2,
   Music,
@@ -16,7 +17,7 @@ import {
 import type { ReasoningLevel } from "@/lib/ai.catalog";
 import { cn } from "@/lib/utils";
 
-export type ComposerModeId = "conseil" | "musiques" | "comparateur" | "marathon";
+export type ComposerModeId = "conseil" | "musiques" | "comparateur" | "marathon" | "general";
 
 export interface ComposerAttachment {
   kind: "file" | "url";
@@ -80,6 +81,16 @@ const MODE_ITEMS: readonly ModeItem[] = [
       "Conseille-moi un animé court et marquant en 12 épisodes pour ce soir...",
       "Un thriller psychologique sombre dans la veine de Death Note ou Monster...",
       "Un animé contemplatif et apaisant à regarder le soir...",
+    ],
+  },
+  {
+    id: "general",
+    label: "Outils & Web",
+    icon: Globe,
+    prompts: [
+      "Quelle météo fait-il à Tokyo cette semaine et quelle heure est-il là-bas ?...",
+      "Convertis 120 EUR en JPY et résume les dernières actus tech...",
+      "Trouve les meilleurs dépôts GitHub TypeScript du moment en tableau...",
     ],
   },
   {

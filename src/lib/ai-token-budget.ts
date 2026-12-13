@@ -180,11 +180,92 @@ function compactUnknownValue(value: unknown, toolName: string): unknown {
         };
       });
     }
+    if (toolName === "search_github_repos") {
+      return value.slice(0, 5).map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const r = item as Record<string, unknown>;
+        return {
+          name: r["name"],
+          stars: r["stars"],
+          language: r["language"],
+          description: truncateText(r["description"], 120),
+          url: r["url"],
+        };
+      });
+    }
+    if (toolName === "get_tech_world_news") {
+      return value.slice(0, 6).map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const r = item as Record<string, unknown>;
+        return {
+          title: truncateText(r["title"], 100),
+          source: r["source"],
+          summary: truncateText(r["summary"], 120),
+          publishedAt: r["publishedAt"],
+          url: r["url"],
+        };
+      });
+    }
+    if (toolName === "search_books") {
+      return value.slice(0, 5).map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const r = item as Record<string, unknown>;
+        return {
+          title: truncateText(r["title"], 90),
+          authors: r["authors"],
+          year: r["year"],
+          pages: r["pages"],
+          url: r["url"],
+        };
+      });
+    }
+    if (toolName === "search_recipes") {
+      return value.slice(0, 2).map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const r = item as Record<string, unknown>;
+        return {
+          title: r["title"],
+          category: r["category"],
+          cuisine: r["cuisine"],
+          ingredients: Array.isArray(r["ingredients"]) ? r["ingredients"].slice(0, 10) : [],
+          instructions: truncateText(r["instructions"], 260),
+          url: r["url"],
+        };
+      });
+    }
     return value.slice(0, 6);
   }
 
   if (typeof value === "object") {
     const obj = value as Record<string, unknown>;
+
+    if (toolName === "fetch_webpage") {
+      return {
+        url: obj["url"],
+        title: truncateText(obj["title"], 100),
+        excerpt: truncateText(obj["excerpt"], 1_100),
+      };
+    }
+
+    if (toolName === "search_wikipedia") {
+      const articles = Array.isArray(obj["articles"])
+        ? (obj["articles"] as Record<string, unknown>[]).slice(0, 2).map((a) => ({
+            title: a["title"],
+            description: truncateText(a["description"], 100),
+            extract: truncateText(a["extract"], 460),
+            url: a["url"],
+          }))
+        : [];
+      return { found: obj["found"], articles };
+    }
+
+    if (toolName === "get_weather") {
+      return {
+        location: obj["location"],
+        current: obj["current"],
+        forecast: Array.isArray(obj["forecast"]) ? obj["forecast"].slice(0, 5) : [],
+      };
+    }
 
     if (toolName === "anime_details") {
       return {

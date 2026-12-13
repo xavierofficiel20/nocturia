@@ -111,6 +111,9 @@ describe("Nouvelle interface IA (ChatReasoning, AiThinkingCard, PromptComposer)"
       />,
     );
 
+    fireEvent.click(screen.getByRole("radio", { name: "Outils & Web" }));
+    expect(onModeChange).toHaveBeenCalledWith("general");
+
     fireEvent.click(screen.getByRole("radio", { name: "Comparateur" }));
     expect(onModeChange).toHaveBeenCalledWith("comparateur");
 
