@@ -82,18 +82,19 @@ describe("AnimePlayer ZPLAYER", () => {
     });
     expect(iframe).toHaveAttribute("allow", "autoplay; fullscreen; picture-in-picture");
     expect(iframe).toHaveAttribute("allowfullscreen");
-    // L'iframe remplit exactement la scène 16:9 (sans bordure qui rogne le ratio ni décalage horizontal)
-    // avec scrolling="no" pour éviter toute barre de défilement/bande noire à droite sur grand écran.
+    // L'iframe remplit exactement la hauteur et déborde légèrement à droite (w-[102.8%])
+    // avec scrolling="no" pour masquer la bande noire latérale de l'embed sans rogner haut/bas.
     expect(iframe).toHaveAttribute("scrolling", "no");
     expect(iframe).toHaveClass(
       "absolute",
-      "-top-[1.5%]",
-      "-left-[1.5%]",
+      "inset-y-0",
+      "left-0",
       "block",
-      "h-[103%]",
-      "w-[103%]",
+      "h-full",
+      "w-[102.8%]",
       "border-0",
     );
+    expect(screen.getByRole("button", { name: "Plein écran sans bordure" })).toBeInTheDocument();
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(
       0,

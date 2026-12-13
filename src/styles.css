@@ -690,3 +690,22 @@ h3,
     animation: none;
   }
 }
+
+/* Plein écran lecteur : supprime les arrondis et recadre la bande noire latérale de l'embed */
+[data-testid="anime-player-stage"]:fullscreen,
+[data-testid="anime-player-stage"]:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+  overflow: hidden;
+  background-color: #000;
+}
+
+[data-testid="anime-player-stage"] iframe:fullscreen,
+[data-testid="anime-player-stage"] iframe:-webkit-full-screen {
+  transform-origin: 0 50%;
+  transform: scaleX(1.03);
+}
