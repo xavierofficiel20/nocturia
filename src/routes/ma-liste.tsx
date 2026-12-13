@@ -6,6 +6,7 @@ import {
   Download,
   Folder,
   FolderPlus,
+  Layers,
   LayoutGrid,
   List,
   Play,
@@ -30,6 +31,7 @@ import {
   setYearlyGoalEpisodes,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
+import { exportWatchListCsv, exportWatchListMarkdown } from "@/lib/nocturia-tools";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/ma-liste")({
@@ -180,6 +182,28 @@ function MaListe() {
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadCsv = () => {
+    const csv = exportWatchListCsv(watchList);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nocturia-ma-liste.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadMarkdown = () => {
+    const md = exportWatchListMarkdown(watchList);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nocturia-ma-liste.md";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (!activeProfile) {
     return (
       <div className="flex min-h-[80svh] items-center justify-center px-4 pt-20 sm:px-6">
@@ -277,11 +301,35 @@ function MaListe() {
                 <button
                   type="button"
                   onClick={handleDownloadJson}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground hover:bg-white/[0.09]"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 text-xs font-semibold text-foreground hover:bg-white/[0.09]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   JSON
                 </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCsv}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 text-xs font-semibold text-foreground hover:bg-white/[0.09]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadMarkdown}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 text-xs font-semibold text-foreground hover:bg-white/[0.09]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  MD
+                </button>
+                <Link
+                  to="/outils"
+                  search={{ tab: "tierlist" }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-primary/35 bg-primary/14 px-4 text-xs font-semibold text-foreground hover:bg-primary/22"
+                >
+                  <Layers className="h-3.5 w-3.5 text-primary" />
+                  Tier List
+                </Link>
               </div>
             </div>
 

@@ -49,7 +49,7 @@ export function AiCompanion({ pathname }: { pathname: string }) {
   const seenAnimeIdsRef = useRef<number[]>([]);
   const fetchedRef = useRef(false);
 
-  const suppressed = isSuppressedPath(pathname);
+  const suppressed = isSuppressedPath(pathname) || preferences.showAiCompanion === false;
 
   // Enregistre toujours la visite au montage, même si l'utilisateur atterrit sur une fiche animé
   useEffect(() => {
@@ -196,7 +196,7 @@ export function AiCompanion({ pathname }: { pathname: string }) {
           aria-label="Suggestion Nocturia IA"
           className={`fixed left-4 right-4 z-[64] sm:right-auto sm:w-[372px] lg:left-6 ${bottomOffsetClass}`}
         >
-          <div className="relative overflow-hidden rounded-3xl border border-white/[0.13] bg-[#111118]/95 p-4 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
+          <div className="relative overflow-hidden rounded-3xl border border-white/[0.13] bg-[#111118]/96 p-4 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary/70 to-transparent"
@@ -208,13 +208,10 @@ export function AiCompanion({ pathname }: { pathname: string }) {
                   <Sparkles className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] tracking-[0.14em] text-primary uppercase">
-                      Nocturia IA
-                    </span>
-                    <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                      {KIND_LABELS[proactive.kind]}
-                    </span>
+                  <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span className="font-medium text-primary">Conseil du soir</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{KIND_LABELS[proactive.kind]}</span>
                   </div>
                   <p className="mt-0.5 truncate text-[13.5px] font-semibold text-foreground">
                     {proactive.headline}

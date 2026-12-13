@@ -129,7 +129,7 @@ export function ProfileEditor({ open, onClose, profile, onSave }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl border border-white/[0.1] bg-[#0e0e14]/95 p-6 backdrop-blur-2xl sm:max-w-[580px] sm:p-7">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl border border-white/[0.1] bg-[#0e0e14] p-6 sm:max-w-[580px] sm:p-7">
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-medium tracking-tight text-foreground">
             {isCreate ? "Créer un profil" : "Modifier le profil"}

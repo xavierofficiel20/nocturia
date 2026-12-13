@@ -30,6 +30,28 @@ import {
   type ProviderMessage,
   type ProviderResponse,
 } from "./ai.providers";
+import {
+  AI_TOOL_COOLDOWN_MS,
+  computeAnimeComparison,
+  createToolCooldownGate,
+  pickRouletteCandidate,
+  resolveSiteToolAction,
+  type AiSiteAction,
+} from "./ai-tools-engine";
+import { computeWatchPlan, validatePublicImageUrl } from "./nocturia-tools";
+import {
+  fetchCrossIntelData,
+  fetchLatestAnimeNewsData,
+  searchAnimeThemesData,
+  searchCharactersData,
+  searchStudiosData,
+  searchTraceSceneByUrl,
+  type HubCharacter,
+  type HubStudio,
+  type HubThemeTrack,
+} from "./external-apis.routes";
+
+export { AI_TOOL_COOLDOWN_MS };
 
 export const AI_MODEL = "llama-3.3-70b-versatile";
 
@@ -63,6 +85,8 @@ export interface AgentOptions {
   model?: unknown;
   reasoning?: unknown;
   clientContext?: ClientUserContext;
+  /** Temps d'attente minimum (en ms) entre deux appels d'outils consécutifs par l'IA. */
+  toolCooldownMs?: number;
 }
 
 /* ------------------------------------------------------------------ AniList */
@@ -921,10 +945,20 @@ export function mergeAccountWithClientContext(
 
 export const TOOL_LABELS: Record<string, string> = {
   search_catalogue: "Recherche dans le catalogue",
-  anime_details: "Fiche détaillée",
-  trending: "Tendances et saison",
-  web_search: "Recherche sur internet",
-  my_account: "Compte et historique",
+  anime_details: "Consultation de la fiche",
+  trending: "Tendances et saison en cours",
+  web_search: "Recherche complémentaire",
+  my_account: "Lecture de votre historique",
+  identify_anime_scene: "Analyse de la scène",
+  search_anime_themes: "Recherche des musiques",
+  search_characters: "Recherche de personnages",
+  search_studios: "Exploration des studios",
+  anime_cross_intel: "Infos détaillées et Wikipédia",
+  latest_anime_news: "Dernières actualités animé",
+  plan_marathon: "Calcul du marathon",
+  compare_animes: "Comparaison des deux titres",
+  spin_anime_roulette: "Tirage au sort",
+  open_site_tool: "Raccourci vers l'Atelier",
 };
 
 const TOOLS = [
@@ -938,7 +972,7 @@ const TOOLS = [
         type: "object",
         properties: {
           query: { type: "string", description: "Titre ou mots-clés recherchés" },
-          genre: { type: "string", description: "Genre exact, ex. Action, Romance, Isekai" },
+          genre: { type: "string", description: "Genre exact, ex. Action, Romance, Fantasy" },
           year: { type: "number", description: "Année de diffusion" },
           format: { type: "string", enum: ["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"] },
           sort: {
@@ -989,7 +1023,7 @@ const TOOLS = [
     function: {
       name: "web_search",
       description:
-        "Recherche sur internet (DuckDuckGo et Wikipédia). À utiliser pour l'actualité, les dates de sortie, les studios, les annonces.",
+        "Recherche sur internet (DuckDuckGo et Wikipédia). À utiliser pour vérifier une information générale hors catalogue.",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
@@ -1002,28 +1036,246 @@ const TOOLS = [
     function: {
       name: "my_account",
       description:
-        "Donne les données du compte connecté : profil actif, paramètres, historique des derniers épisodes vus, liste de suivi et statistiques.",
+        "Donne les données du compte connecté : profil actif, paramètres, historique des derniers épisodes vus, liste de suivi, notes perso et statistiques.",
       parameters: { type: "object", properties: {} },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "identify_anime_scene",
+      description:
+        "Outil Scene Finder (trace.moe) : identifie l'animé, l'épisode et le timecode exact à partir d'une URL publique d'image / capture d'écran.",
+      parameters: {
+        type: "object",
+        properties: {
+          imageUrl: {
+            type: "string",
+            description: "URL publique http(s) de la capture d'écran à analyser",
+          },
+          cutBorders: {
+            type: "boolean",
+            description: "Supprimer les bandes noires avant l'analyse (true par défaut)",
+          },
+        },
+        required: ["imageUrl"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_anime_themes",
+      description:
+        "Outil Jukebox OP / ED / OST : recherche des openings, endings et bandes originales d'un animé avec extraits audio écoutables directement dans le chat.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Nom de l'animé, chanson ou artiste (ex. Jujutsu Kaisen opening, Yoasobi)",
+          },
+          limit: { type: "number", description: "Nombre de pistes (1-8)" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_characters",
+      description:
+        "Outil Encyclopédie Personnages : recherche un personnage d'animé par nom ou liste les personnages qui fêtent leur anniversaire aujourd'hui.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Nom du personnage recherché (optionnel)" },
+          mode: {
+            type: "string",
+            enum: ["top", "birthday"],
+            description: "Utilise 'birthday' pour les anniversaires du jour, sinon 'top'",
+          },
+          limit: { type: "number", description: "Nombre de personnages (1-8)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "search_studios",
+      description:
+        "Outil Encyclopédie Studios : recherche un studio d'animation (MAPPA, ufotable, Kyoto Animation, Madhouse…) avec ses meilleures œuvres.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Nom du studio d'animation" },
+          limit: { type: "number", description: "Nombre de studios (1-6)" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "anime_cross_intel",
+      description:
+        "Outil Multi-Sources (Kitsu + AniZip + Wikipédia FR) : récupère le titre français officiel, le guide des épisodes, la classification d'âge, les classements Kitsu et un résumé Wikipédia FR.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Titre de l'animé" },
+          anilistId: {
+            type: "number",
+            description: "ID AniList de l'animé (recommandé pour le guide d'épisodes)",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "latest_anime_news",
+      description:
+        "Outil Actus Animé FR en direct : récupère les dernières actualités animé francophones depuis Adala News et AnimOtaku.",
+      parameters: {
+        type: "object",
+        properties: {
+          limit: { type: "number", description: "Nombre d'articles (1-12)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "plan_marathon",
+      description:
+        "Outil Planificateur Marathon : calcule le nombre de jours, d'heures et la date de fin pour finir un animé selon le rythme choisi.",
+      parameters: {
+        type: "object",
+        properties: {
+          animeTitle: {
+            type: "string",
+            description: "Titre de l'animé (optionnel si totalEpisodes est fourni)",
+          },
+          totalEpisodes: { type: "number", description: "Nombre total d'épisodes" },
+          currentEpisode: { type: "number", description: "Épisode déjà vu (0 par défaut)" },
+          episodesPerDay: { type: "number", description: "Nombre d'épisodes par jour (ex. 3)" },
+          minutesPerEpisode: {
+            type: "number",
+            description: "Durée moyenne d'un épisode en minutes (24 par défaut)",
+          },
+          skipIntroOutro: {
+            type: "boolean",
+            description: "Retirer 3 min par épisode (OP/ED passés)",
+          },
+        },
+        required: ["episodesPerDay"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "compare_animes",
+      description:
+        "Outil Comparateur 1v1 : compare deux animés côte à côte (score, popularité, épisodes, studio, genres communs et verdict).",
+      parameters: {
+        type: "object",
+        properties: {
+          firstTitle: { type: "string", description: "Titre du premier animé" },
+          secondTitle: { type: "string", description: "Titre du second animé" },
+          firstId: { type: "number", description: "ID AniList du premier animé (optionnel)" },
+          secondId: { type: "number", description: "ID AniList du second animé (optionnel)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "spin_anime_roulette",
+      description:
+        "Outil Roue de la Fortune : tire au sort un animé surprise dans la liste 'À voir' de l'utilisateur ou dans le catalogue filtré (genre, année).",
+      parameters: {
+        type: "object",
+        properties: {
+          source: {
+            type: "string",
+            enum: ["watchlist", "catalogue"],
+            description: "Tirer dans 'watchlist' (liste À voir de l'utilisateur) ou 'catalogue'",
+          },
+          genre: { type: "string", description: "Genre souhaité si tirage dans le catalogue" },
+          year: { type: "number", description: "Année souhaitée (optionnel)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "open_site_tool",
+      description:
+        "Affiche un bouton interactif en 1 clic pour ouvrir un outil ou une page de Nocturia : scene_finder, jukebox, encyclopedie, studios, actus, planificateur, comparateur, roue, tierlist, calendrier, import_export, arcade, catalogue, saison, profil.",
+      parameters: {
+        type: "object",
+        properties: {
+          toolId: {
+            type: "string",
+            enum: [
+              "scene_finder",
+              "jukebox",
+              "encyclopedie",
+              "studios",
+              "actus",
+              "planificateur",
+              "comparateur",
+              "roue",
+              "tierlist",
+              "calendrier",
+              "import_export",
+              "arcade",
+              "catalogue",
+              "saison",
+              "profil",
+            ],
+            description: "Identifiant de l'outil Nocturia à ouvrir",
+          },
+        },
+        required: ["toolId"],
+      },
+    },
+  },
 ];
+
+export const AI_TOOL_COUNT = TOOLS.length;
 
 /* ------------------------------------------------------------------ Prompt */
 
 function buildSystemPrompt(account: AccountSnapshot): string {
   const lines = [
-    "Tu es Nocturia IA, l'assistant intégré au site Nocturia (streaming et catalogue d'animés francophone).",
+    "Tu es Nocturia IA, l'assistant intégré au site Nocturia (streaming, catalogue et studio d'outils animé francophone).",
     "Tu réponds toujours en français, avec un ton naturel, direct et chaleureux — jamais robotique.",
     "Tu ne dis jamais que tu es un modèle de langage ni quel modèle tu utilises. Tu es simplement Nocturia IA.",
     "",
+    "Tes outils Nocturia intégrés :",
+    "- Catalogue & Fiches : search_catalogue, anime_details, trending, anime_cross_intel (Kitsu + AniZip + Wikipédia FR).",
+    "- Studio Créatif & Musique : search_anime_themes (Jukebox OP/ED/OST audio), identify_anime_scene (Scene Finder trace.moe par URL d'image), plan_marathon (calculateur de binge), compare_animes (duel 1v1), spin_anime_roulette (Roue de la Fortune).",
+    "- Encyclopédie & Actus : search_characters (personnages et anniversaires du jour), search_studios (studios d'animation), latest_anime_news (Adala News + AnimOtaku en direct), web_search.",
+    "- Compte & Navigation : my_account (historique, liste, notes, stats) et open_site_tool (boutons d'accès direct vers Tier List Maker, Calendrier .ics, Import/Export MAL/AniList, Arcade 9 mini-jeux, Scene Finder upload, Jukebox, etc.).",
+    "",
     "Règles :",
-    "- Utilise les outils pour vérifier les faits. N'invente jamais un titre, une date ou un score.",
-    "- Pour toute question sur un animé, appelle search_catalogue ou anime_details avant de répondre.",
-    "- Pour l'actualité, les annonces ou les dates de sortie, appelle web_search.",
-    "- Pour des conseils personnalisés, appelle my_account pour connaître les goûts de l'utilisateur.",
-    "- Dès que l'utilisateur parle de « mes animés », « mon historique », « ma liste » ou « mes goûts », appelle my_account AVANT de répondre : tu as réellement accès à ses données, ne dis jamais le contraire.",
+    "- Utilise l'outil le plus adapté pour vérifier les faits. N'invente jamais un titre, une date, un score ou une piste musicale.",
+    "- Un délai de pause automatique sépare deux appels d'outils consécutifs : choisis l'outil le plus pertinent plutôt que d'enchaîner des appels redondants.",
+    "- Pour les actualités animé françaises récentes, privilégie latest_anime_news ; pour écouter un opening/ending/OST, appelle search_anime_themes ; pour un duel entre deux animés, appelle compare_animes ; pour un calcul de marathon, appelle plan_marathon ; pour les anniversaires ou personnages, appelle search_characters ; pour un studio, appelle search_studios.",
+    "- Dès que l'utilisateur veut ouvrir un outil interactif du site (Tier List, Calendrier .ics, Import/Export, Arcade / Mini-jeux, upload d'image Scene Finder…), appelle open_site_tool pour afficher un bouton d'accès direct.",
+    "- Dès que l'utilisateur parle de « mes animés », « mon historique », « ma liste » ou « mes goûts », appelle my_account AVANT de répondre : tu as réellement accès à ses données.",
     "- Quand tu cites un animé, écris son titre exact et son identifiant sous la forme [anime:<id>] pour que l'interface affiche une carte.",
-    "- Reste concis : 3 à 6 phrases, ou une courte liste. Pas de préambule inutile.",
+    "- Reste concis : 3 à 6 phrases, ou une courte liste claire. Pas de préambule inutile.",
     "- N'invente pas de liens de streaming.",
   ];
   const hasUserContext =
@@ -1147,7 +1399,18 @@ function buildSystemPrompt(account: AccountSnapshot): string {
 /* ------------------------------------------------------------------ Boucle agent */
 
 export interface AiEvent {
-  type: "meta" | "step" | "text" | "anime" | "sources" | "error" | "done";
+  type:
+    | "meta"
+    | "step"
+    | "text"
+    | "anime"
+    | "sources"
+    | "themes"
+    | "characters"
+    | "studios"
+    | "actions"
+    | "error"
+    | "done";
   [key: string]: unknown;
 }
 
@@ -1205,12 +1468,40 @@ async function callModel(messages: GroqMessage[], plan: AiPlan): Promise<CallOut
 function summarizeToolResult(name: string, result: unknown): string {
   if (Array.isArray(result)) {
     if (name === "web_search") return `${result.length} source(s) trouvée(s)`;
+    if (name === "search_anime_themes") return `${result.length} piste(s) audio prête(s)`;
+    if (name === "search_characters") return `${result.length} personnage(s) trouvé(s)`;
+    if (name === "search_studios") return `${result.length} studio(s) trouvé(s)`;
+    if (name === "latest_anime_news") return `${result.length} actu(s) FR chargée(s)`;
     return `${result.length} animé(s) trouvé(s)`;
   }
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
     if (name === "my_account") {
-      return record["authenticated"] ? "Compte connecté lu" : "Aucune session active";
+      return record["authenticated"] ? "Compte connecté lu" : "Profil local lu";
+    }
+    if (name === "identify_anime_scene") {
+      const matches = Array.isArray(record["matches"]) ? record["matches"].length : 0;
+      return matches > 0 ? `${matches} correspondance(s) identifiée(s)` : "Aucune scène trouvée";
+    }
+    if (name === "anime_cross_intel") {
+      const sourcesCount =
+        (record["kitsu"] ? 1 : 0) + (record["mappings"] ? 1 : 0) + (record["wikipedia"] ? 1 : 0);
+      return `${sourcesCount} source(s) croisée(s)`;
+    }
+    if (name === "plan_marathon") {
+      const days = typeof record["daysNeeded"] === "number" ? record["daysNeeded"] : null;
+      return days !== null ? `${days} jour(s) estimé(s)` : "Planning calculé";
+    }
+    if (name === "compare_animes") {
+      return "Duel 1v1 calculé";
+    }
+    if (name === "spin_anime_roulette") {
+      const picked = record["picked"] as { title?: string } | undefined;
+      return picked?.title ? `Tirage : ${picked.title}` : "Tirage effectué";
+    }
+    if (name === "open_site_tool") {
+      const action = record["action"] as { label?: string } | undefined;
+      return action?.label ? `Bouton prêt : ${action.label}` : "Accès outil prêt";
     }
     if (record["anime"]) return "Fiche chargée";
   }
@@ -1278,8 +1569,36 @@ export async function runAgent(
 
   const collectedAnime = new Map<number, AiAnime>();
   const collectedSources: WebResult[] = [];
+  const emittedActions = new Set<string>();
+  const toolCooldownMs =
+    typeof _options.toolCooldownMs === "number" && Number.isFinite(_options.toolCooldownMs)
+      ? Math.max(0, _options.toolCooldownMs)
+      : AI_TOOL_COOLDOWN_MS;
+  const toolGate = createToolCooldownGate({ cooldownMs: toolCooldownMs });
 
-  for (let turn = 0; turn < 4; turn += 1) {
+  const emitActionOnce = (action: AiSiteAction | null) => {
+    if (!action || emittedActions.has(action.id)) return;
+    emittedActions.add(action.id);
+    emit({ type: "actions", items: [action] });
+  };
+
+  const resolveAnimeByIdOrTitle = async (
+    idArg: unknown,
+    titleArg: unknown,
+  ): Promise<AiAnime | null> => {
+    const numId = typeof idArg === "number" && Number.isInteger(idArg) && idArg > 0 ? idArg : null;
+    if (numId) {
+      const details = await getAnimeDetails(numId);
+      return details?.anime ?? null;
+    }
+    const title = typeof titleArg === "string" ? titleArg.trim().slice(0, 100) : "";
+    if (!title) return null;
+    const found = await searchAnime({ query: title, limit: 1 });
+    return found[0] ?? null;
+  };
+
+  for (let turn = 0; turn < 5; turn += 1) {
+    if (request.signal.aborted) break;
     const outcome = await callModel(messages, plan);
     plan = outcome.plan;
     if (turn === 0 && (plan.provider !== announced.provider || plan.model !== announced.model)) {
@@ -1312,8 +1631,27 @@ export async function runAgent(
     });
 
     for (const call of toolCalls) {
+      if (request.signal.aborted) break;
       const name = call.function.name;
       const label = TOOL_LABELS[name] ?? name;
+
+      // Pause obligatoire entre deux utilisations d'outils par l'IA
+      try {
+        await toolGate.waitBeforeTool((waitMs) => {
+          const secs = (waitMs / 1000).toFixed(1).replace(".", ",");
+          emit({
+            type: "step",
+            name,
+            label,
+            status: "waiting",
+            waitMs,
+            summary: `Petite pause de ${secs} s avant l'étape suivante…`,
+          });
+        }, request.signal);
+      } catch {
+        break;
+      }
+
       emit({ type: "step", name, label, status: "running", summary: "" });
       let args: Record<string, unknown> = {};
       try {
@@ -1325,8 +1663,8 @@ export async function runAgent(
       let result: unknown;
       try {
         if (name === "search_catalogue") {
-          const query = typeof args["query"] === "string" ? args["query"] : undefined;
-          const genre = typeof args["genre"] === "string" ? args["genre"] : undefined;
+          const query = typeof args["query"] === "string" ? args["query"].slice(0, 120) : undefined;
+          const genre = typeof args["genre"] === "string" ? args["genre"].slice(0, 50) : undefined;
           const year = typeof args["year"] === "number" ? args["year"] : undefined;
           const format = typeof args["format"] === "string" ? args["format"] : undefined;
           const sort = typeof args["sort"] === "string" ? args["sort"] : undefined;
@@ -1352,9 +1690,169 @@ export async function runAgent(
             ...(year ? { year } : {}),
           });
         } else if (name === "web_search") {
-          result = await webSearch(String(args["query"] ?? ""));
+          result = await webSearch(String(args["query"] ?? "").slice(0, 160));
         } else if (name === "my_account") {
           result = account;
+        } else if (name === "identify_anime_scene") {
+          const rawUrl = typeof args["imageUrl"] === "string" ? args["imageUrl"] : "";
+          const checked = validatePublicImageUrl(rawUrl);
+          if (!checked.ok) {
+            throw new Error(checked.error);
+          }
+          const cutBorders = args["cutBorders"] !== false;
+          result = await searchTraceSceneByUrl(checked.url, cutBorders);
+        } else if (name === "search_anime_themes") {
+          const query = String(args["query"] ?? "")
+            .trim()
+            .slice(0, 80);
+          if (!query) throw new Error("Précise un titre d'animé ou de chanson.");
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 6;
+          result = await searchAnimeThemesData(query, limit);
+        } else if (name === "search_characters") {
+          const query =
+            typeof args["query"] === "string" ? args["query"].trim().slice(0, 80) : undefined;
+          const mode = args["mode"] === "birthday" ? "birthday" : "top";
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 6;
+          result = await searchCharactersData({
+            ...(query ? { query } : {}),
+            mode,
+            limit,
+          });
+        } else if (name === "search_studios") {
+          const query = String(args["query"] ?? "")
+            .trim()
+            .slice(0, 80);
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 5;
+          result = await searchStudiosData(query, limit);
+        } else if (name === "anime_cross_intel") {
+          const query =
+            typeof args["query"] === "string" ? args["query"].trim().slice(0, 100) : undefined;
+          const anilistId =
+            typeof args["anilistId"] === "number" && Number.isInteger(args["anilistId"])
+              ? args["anilistId"]
+              : undefined;
+          if (!query && !anilistId) {
+            throw new Error("Spécifie un titre ou un identifiant AniList.");
+          }
+          result = await fetchCrossIntelData({
+            ...(query ? { query } : {}),
+            ...(anilistId ? { anilistId } : {}),
+          });
+        } else if (name === "latest_anime_news") {
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 8;
+          result = await fetchLatestAnimeNewsData(limit);
+        } else if (name === "plan_marathon") {
+          const animeTitle =
+            typeof args["animeTitle"] === "string" ? args["animeTitle"].trim().slice(0, 100) : "";
+          let totalEpisodes =
+            typeof args["totalEpisodes"] === "number" && args["totalEpisodes"] > 0
+              ? args["totalEpisodes"]
+              : 0;
+          let minutesPerEpisode =
+            typeof args["minutesPerEpisode"] === "number" && args["minutesPerEpisode"] > 0
+              ? args["minutesPerEpisode"]
+              : 24;
+          let matchedAnime: AiAnime | null = null;
+          if (animeTitle && totalEpisodes === 0) {
+            const matches = await searchAnime({ query: animeTitle, limit: 1 });
+            matchedAnime = matches[0] ?? null;
+            if (matchedAnime?.episodes) totalEpisodes = matchedAnime.episodes;
+            if (matchedAnime?.duration) minutesPerEpisode = matchedAnime.duration;
+          }
+          if (totalEpisodes <= 0) totalEpisodes = 24;
+          const currentEpisode =
+            typeof args["currentEpisode"] === "number" && args["currentEpisode"] >= 0
+              ? args["currentEpisode"]
+              : 0;
+          const episodesPerDay =
+            typeof args["episodesPerDay"] === "number" && args["episodesPerDay"] > 0
+              ? args["episodesPerDay"]
+              : 3;
+          const skipIntroOutro = args["skipIntroOutro"] === true;
+          const planResult = computeWatchPlan({
+            totalEpisodes,
+            currentEpisode,
+            episodesPerDay,
+            minutesPerEpisode,
+            skipIntroOutro,
+          });
+          result = {
+            animeTitle: matchedAnime?.title ?? (animeTitle || "Marathon animé"),
+            totalEpisodes,
+            currentEpisode,
+            episodesPerDay,
+            minutesPerEpisode,
+            skipIntroOutro,
+            ...planResult,
+            ...(matchedAnime ? { anime: matchedAnime } : {}),
+          };
+        } else if (name === "compare_animes") {
+          const [first, second] = await Promise.all([
+            resolveAnimeByIdOrTitle(args["firstId"], args["firstTitle"]),
+            resolveAnimeByIdOrTitle(args["secondId"], args["secondTitle"]),
+          ]);
+          if (!first || !second) {
+            throw new Error("Impossible de trouver les deux animés à comparer.");
+          }
+          const comparison = computeAnimeComparison(
+            {
+              id: first.id,
+              title: first.title,
+              score: first.score ?? null,
+              episodes: first.episodes ?? null,
+              popularity: first.popularity ?? null,
+              seasonYear: first.year ?? null,
+              genres: first.genres,
+              studio: first.studio ?? null,
+            },
+            {
+              id: second.id,
+              title: second.title,
+              score: second.score ?? null,
+              episodes: second.episodes ?? null,
+              popularity: second.popularity ?? null,
+              seasonYear: second.year ?? null,
+              genres: second.genres,
+              studio: second.studio ?? null,
+            },
+          );
+          result = { comparison, animes: [first, second] };
+        } else if (name === "spin_anime_roulette") {
+          const source = args["source"] === "watchlist" ? "watchlist" : "catalogue";
+          const genre =
+            typeof args["genre"] === "string" ? args["genre"].trim().slice(0, 50) : undefined;
+          const year = typeof args["year"] === "number" ? args["year"] : undefined;
+          if (source === "watchlist" && account.list && account.list.length > 0) {
+            const planned = account.list.filter((entry) => entry.status === "À voir");
+            const pool = planned.length > 0 ? planned : account.list;
+            const chosen = pickRouletteCandidate(pool);
+            if (!chosen) throw new Error("Aucun animé disponible dans la liste.");
+            const details = await getAnimeDetails(chosen.animeId).catch(() => null);
+            result = {
+              source: "watchlist",
+              poolSize: pool.length,
+              picked: details?.anime ?? { id: chosen.animeId, title: chosen.title, genres: [] },
+            };
+          } else {
+            const candidates = await searchAnime({
+              ...(genre ? { genre } : {}),
+              ...(year ? { year } : {}),
+              sort: "SCORE_DESC",
+              limit: 20,
+            });
+            const chosen = pickRouletteCandidate(candidates);
+            if (!chosen) throw new Error("Aucun animé trouvé pour ce tirage.");
+            result = {
+              source: "catalogue",
+              poolSize: candidates.length,
+              picked: chosen,
+            };
+          }
+        } else if (name === "open_site_tool") {
+          const toolId = typeof args["toolId"] === "string" ? args["toolId"] : "";
+          const action = resolveSiteToolAction(toolId);
+          if (!action) throw new Error("Outil Nocturia introuvable.");
+          result = { action };
         } else {
           result = { error: "Outil inconnu" };
         }
@@ -1367,9 +1865,11 @@ export async function runAgent(
           content: JSON.stringify({ error: detail }),
         });
         continue;
+      } finally {
+        toolGate.markToolFinished();
       }
 
-      if (Array.isArray(result) && name !== "web_search") {
+      if (Array.isArray(result) && (name === "search_catalogue" || name === "trending")) {
         for (const anime of result as AiAnime[]) collectedAnime.set(anime.id, anime);
         emit({ type: "anime", items: result as AiAnime[] });
       } else if (name === "web_search") {
@@ -1382,6 +1882,91 @@ export async function runAgent(
         const recommended = details.recommendations.filter((item) => !collectedAnime.has(item.id));
         for (const item of recommended) collectedAnime.set(item.id, item);
         emit({ type: "anime", items: [details.anime, ...recommended] });
+      } else if (name === "search_anime_themes" && Array.isArray(result)) {
+        const tracks = result as HubThemeTrack[];
+        if (tracks.length > 0) emit({ type: "themes", items: tracks });
+        emitActionOnce(resolveSiteToolAction("jukebox"));
+      } else if (name === "search_characters" && Array.isArray(result)) {
+        const characters = result as HubCharacter[];
+        if (characters.length > 0) emit({ type: "characters", items: characters });
+        emitActionOnce(resolveSiteToolAction("encyclopedie"));
+      } else if (name === "search_studios" && Array.isArray(result)) {
+        const studios = result as HubStudio[];
+        if (studios.length > 0) emit({ type: "studios", items: studios });
+        emitActionOnce(resolveSiteToolAction("studios"));
+      } else if (name === "latest_anime_news" && Array.isArray(result)) {
+        const newsSources: WebResult[] = (
+          result as Array<{ title: string; link: string; excerpt: string; source: string }>
+        ).map((item) => ({
+          title: `${item.source} — ${item.title}`,
+          url: item.link,
+          snippet: item.excerpt,
+          source: item.source,
+        }));
+        collectedSources.push(...newsSources);
+        if (newsSources.length > 0) emit({ type: "sources", items: newsSources });
+        emitActionOnce(resolveSiteToolAction("actus"));
+      } else if (name === "anime_cross_intel" && result && typeof result === "object") {
+        const intel = result as {
+          wikipedia?: { title: string; url: string | null; extract: string } | null;
+          kitsu?: { slug: string; url: string | null } | null;
+        };
+        const intelSources: WebResult[] = [];
+        if (intel.wikipedia?.url) {
+          intelSources.push({
+            title: `Wikipédia FR — ${intel.wikipedia.title}`,
+            url: intel.wikipedia.url,
+            snippet: intel.wikipedia.extract,
+            source: "Wikipédia FR",
+          });
+        }
+        if (intel.kitsu?.url) {
+          intelSources.push({
+            title: `Fiche Kitsu — ${intel.kitsu.slug}`,
+            url: intel.kitsu.url,
+            snippet: "Classement et classification d'âge Kitsu",
+            source: "Kitsu",
+          });
+        }
+        if (intelSources.length > 0) {
+          collectedSources.push(...intelSources);
+          emit({ type: "sources", items: intelSources });
+        }
+      } else if (name === "identify_anime_scene" && result && typeof result === "object") {
+        const trace = result as { matches?: Array<{ anilistId: number | null }> };
+        const topId = trace.matches?.[0]?.anilistId;
+        if (typeof topId === "number" && topId > 0) {
+          const details = await getAnimeDetails(topId).catch(() => null);
+          if (details?.anime) {
+            collectedAnime.set(details.anime.id, details.anime);
+            emit({ type: "anime", items: [details.anime] });
+          }
+        }
+        emitActionOnce(resolveSiteToolAction("scene_finder"));
+      } else if (name === "plan_marathon" && result && typeof result === "object") {
+        const planned = result as { anime?: AiAnime };
+        if (planned.anime) {
+          collectedAnime.set(planned.anime.id, planned.anime);
+          emit({ type: "anime", items: [planned.anime] });
+        }
+        emitActionOnce(resolveSiteToolAction("planificateur"));
+      } else if (name === "compare_animes" && result && typeof result === "object") {
+        const duel = result as { animes?: AiAnime[] };
+        if (Array.isArray(duel.animes) && duel.animes.length > 0) {
+          for (const anime of duel.animes) collectedAnime.set(anime.id, anime);
+          emit({ type: "anime", items: duel.animes });
+        }
+        emitActionOnce(resolveSiteToolAction("comparateur"));
+      } else if (name === "spin_anime_roulette" && result && typeof result === "object") {
+        const spin = result as { picked?: AiAnime };
+        if (spin.picked && typeof spin.picked.id === "number") {
+          collectedAnime.set(spin.picked.id, spin.picked);
+          emit({ type: "anime", items: [spin.picked] });
+        }
+        emitActionOnce(resolveSiteToolAction("roue"));
+      } else if (name === "open_site_tool" && result && typeof result === "object") {
+        const payload = result as { action?: AiSiteAction };
+        emitActionOnce(payload.action ?? null);
       }
 
       emit({
@@ -1404,5 +1989,7 @@ export async function runAgent(
     type: "done",
     animeIds: [...collectedAnime.keys()],
     sourceCount: collectedSources.length,
+    toolCooldownMs,
+    toolsExecuted: toolGate.getCompletedCount(),
   });
 }

@@ -190,9 +190,9 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
       role="dialog"
       aria-modal="true"
       aria-label={mode === "avatar" ? "Choisir un avatar" : "Choisir une bannière"}
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/80 p-0 backdrop-blur-md sm:items-center sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
     >
-      <div className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/[0.1] bg-[#0e0e14]/96 shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] backdrop-blur-2xl sm:rounded-3xl">
+      <div className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/[0.1] bg-[#0e0e14] shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] sm:rounded-3xl">
         {/* En-tête */}
         <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-5 py-4 sm:px-6">
           <div>

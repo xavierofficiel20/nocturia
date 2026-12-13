@@ -1,21 +1,31 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Star, Users } from "lucide-react";
+import { BookmarkCheck, ChevronRight, EyeOff, Scale, Star, Trophy, Users } from "lucide-react";
 import { browseQuery, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
 import { PageHeader, ErrorNote } from "@/components/nocturia/PageHeader";
 import { AnimeGrid } from "@/components/nocturia/AnimeCard";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { useThemePreferences } from "@/lib/theme";
+import { useProfile } from "@/lib/profiles";
+import { clearCompareAnime, openComparatorModal, toggleCompareAnime } from "@/lib/nocturia-extras";
+import {
+  computeRankingProgress,
+  DECADE_OPTIONS,
+  filterCatalogueMedia,
+  type DecadeId,
+} from "@/lib/nocturia-wave2";
 import { cn } from "@/lib/utils";
 
-type ChartTab = "popular" | "score" | "trending" | "movies";
+type ChartTab =
+  "popular" | "score" | "trending" | "movies" | "action" | "romance" | "fantasy" | "short";
 
 const CHART_TABS: {
   id: ChartTab;
   label: string;
   subtitle: string;
   query: Parameters<typeof browseQuery>[0];
+  maxEpisodes?: number;
 }[] = [
   {
     id: "popular",
@@ -41,6 +51,31 @@ const CHART_TABS: {
     subtitle: "Les meilleurs longs-métrages d'animation japonais.",
     query: { page: 1, perPage: 33, sort: "SCORE_DESC", format: "MOVIE" },
   },
+  {
+    id: "action",
+    label: "Top Action",
+    subtitle: "Les combats, shōnen et thrillers d'action les mieux notés.",
+    query: { page: 1, perPage: 33, sort: "SCORE_DESC", genre: "Action" },
+  },
+  {
+    id: "romance",
+    label: "Top Romance",
+    subtitle: "Les plus belles histoires d'amour et drames sentimentaux.",
+    query: { page: 1, perPage: 33, sort: "SCORE_DESC", genre: "Romance" },
+  },
+  {
+    id: "fantasy",
+    label: "Top Fantasy",
+    subtitle: "Les univers magiques, épopées et récits d'aventure incontournables.",
+    query: { page: 1, perPage: 33, sort: "SCORE_DESC", genre: "Fantasy" },
+  },
+  {
+    id: "short",
+    label: "Courts ≤ 13 ép.",
+    subtitle: "Les chefs-d'œuvre intenses qui se dévorent en un week-end.",
+    query: { page: 1, perPage: 50, sort: "SCORE_DESC", format: "TV" },
+    maxEpisodes: 13,
+  },
 ];
 
 export const Route = createFileRoute("/populaires")({
@@ -50,7 +85,7 @@ export const Route = createFileRoute("/populaires")({
       {
         name: "description",
         content:
-          "Les classements Nocturia : plus populaires, mieux notés, tendances et films cultes.",
+          "Les classements Nocturia : plus populaires, mieux notés, tendances, genres, époques et suivi de complétion.",
       },
       { property: "og:title", content: "Classements & Populaires — Nocturia" },
       { property: "og:description", content: "Le top des animés les plus suivis et mieux notés." },
@@ -61,7 +96,15 @@ export const Route = createFileRoute("/populaires")({
   component: Populaires,
 });
 
-function DesktopPodiumCard({ media, rank }: { media: Media; rank: number }) {
+function DesktopPodiumCard({
+  media,
+  rank,
+  inWatchList,
+}: {
+  media: Media;
+  rank: number;
+  inWatchList: boolean;
+}) {
   const { preferences } = useThemePreferences();
   const score = scoreOf(media);
   return (
@@ -81,6 +124,12 @@ function DesktopPodiumCard({ media, rank }: { media: Media; rank: number }) {
         className="absolute inset-0 -z-10 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
       />
       <div className="absolute inset-0 -z-10 bg-gradient-to-t from-background via-background/65 to-transparent" />
+      {inWatchList ? (
+        <span className="absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-black/65 px-3 py-1 text-[11px] font-semibold text-foreground backdrop-blur-md">
+          <BookmarkCheck className="h-3.5 w-3.5 text-primary" />
+          Suivi
+        </span>
+      ) : null}
       <div className="flex items-end gap-5 p-6 lg:p-7">
         <img
           src={media.coverImage.large ?? ""}
@@ -131,12 +180,56 @@ function DesktopPodiumCard({ media, rank }: { media: Media; rank: number }) {
 
 function Populaires() {
   const { preferences } = useThemePreferences();
+  const { watchList } = useProfile();
   const [chartTab, setChartTab] = useState<ChartTab>("popular");
-  const currentTab = CHART_TABS.find((t) => t.id === chartTab) ?? CHART_TABS[0]!;
+  const [decade, setDecade] = useState<DecadeId>("all");
+  const [hideSeen, setHideSeen] = useState(false);
 
+  const currentTab = CHART_TABS.find((t) => t.id === chartTab) ?? CHART_TABS[0]!;
   const { data, isLoading, isError, error } = useQuery(browseQuery(currentTab.query));
-  const topThree = (data?.media ?? []).slice(0, 3);
+
+  const watchedIds = useMemo(() => new Set(watchList.map((w) => w.animeId)), [watchList]);
+
+  const baseChartMedia = useMemo(() => {
+    const raw = data?.media ?? [];
+    return filterCatalogueMedia(raw, {
+      decade,
+      maxEpisodes: currentTab.maxEpisodes ?? 0,
+    });
+  }, [data?.media, decade, currentTab.maxEpisodes]);
+
+  const stats = useMemo(
+    () => computeRankingProgress(baseChartMedia, watchedIds),
+    [baseChartMedia, watchedIds],
+  );
+
+  const visibleMedia = useMemo(() => {
+    if (!hideSeen) return baseChartMedia;
+    return baseChartMedia.filter((m) => !watchedIds.has(m.id));
+  }, [baseChartMedia, hideSeen, watchedIds]);
+
+  const topThree = visibleMedia.slice(0, 3);
   const [first, second, third] = topThree;
+
+  const handleComparePodium = () => {
+    if (!first || !second) return;
+    clearCompareAnime();
+    for (const item of [first, second]) {
+      toggleCompareAnime({
+        id: item.id,
+        title: titleOf(item, preferences.titleFormat),
+        coverImage: item.coverImage.large ?? item.coverImage.extraLarge ?? null,
+        score: item.averageScore,
+        episodes: item.episodes ?? 0,
+        year: item.seasonYear,
+        format: item.format,
+        popularity: item.popularity,
+        studio: item.studios?.nodes[0]?.name ?? null,
+        genres: item.genres,
+      });
+    }
+    openComparatorModal();
+  };
 
   return (
     <div>
@@ -145,50 +238,159 @@ function Populaires() {
       </PageHeader>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
         {/* Sélecteur de classement arrondi */}
-        <div
-          role="tablist"
-          aria-label="Type de classement"
-          className="no-scrollbar mb-9 inline-flex max-w-full gap-1.5 overflow-x-auto rounded-full border border-white/[0.09] bg-surface/90 p-1.5 backdrop-blur-md"
-        >
-          {CHART_TABS.map((t) => {
-            const active = t.id === chartTab;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setChartTab(t.id)}
-                className={cn(
-                  "h-10 shrink-0 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            role="tablist"
+            aria-label="Type de classement"
+            className="no-scrollbar inline-flex max-w-full gap-1.5 overflow-x-auto rounded-full border border-white/[0.09] bg-surface/90 p-1.5 backdrop-blur-md"
+          >
+            {CHART_TABS.map((t) => {
+              const active = t.id === chartTab;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setChartTab(t.id)}
+                  className={cn(
+                    "h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors sm:h-10 sm:text-sm sm:font-medium",
+                    active
+                      ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Filtre par époque + Barre de complétion personnelle */}
+        <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-surface/75 p-4 backdrop-blur-md lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DECADE_OPTIONS.map((opt) => {
+                const active = decade === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDecade(opt.id)}
+                    className={cn(
+                      "h-8 rounded-full px-3 text-xs font-medium transition-colors",
+                      active
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            {stats.total > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                  <Trophy className="h-3.5 w-3.5 text-primary" />
+                  Tu suis{" "}
+                  <strong className="font-mono tabular-nums">
+                    {stats.watchedCount}/{stats.total}
+                  </strong>{" "}
+                  œuvres ({stats.completionPct}%)
+                </span>
+                <div className="h-1.5 w-28 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-500"
+                    style={{ width: `${stats.completionPct}%` }}
+                  />
+                </div>
+                {stats.averageScore ? (
+                  <span className="font-mono tabular-nums">
+                    Moyenne ★ {stats.averageScore.toFixed(1)}
+                  </span>
+                ) : null}
+                {stats.scoreGapTop2 !== null && stats.scoreGapTop2 > 0 ? (
+                  <span className="hidden font-mono tabular-nums sm:inline">
+                    Écart #1/#2 : +{stats.scoreGapTop2.toFixed(1)}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHideSeen((v) => !v)}
+              aria-pressed={hideSeen}
+              className={cn(
+                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                hideSeen
+                  ? "border-primary/45 bg-primary/18 text-foreground"
+                  : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:border-white/25 hover:text-foreground",
+              )}
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+              {hideSeen ? "Déjà suivis masqués" : "Masquer déjà suivis"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleComparePodium}
+              disabled={!first || !second}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 active:scale-95 disabled:opacity-40"
+            >
+              <Scale className="h-3.5 w-3.5 text-primary" />
+              Comparer #1 vs #2
+            </button>
+          </div>
         </div>
 
         {isError ? (
           <ErrorNote message={error.message} />
+        ) : !isLoading && visibleMedia.length === 0 ? (
+          <div className="rounded-2xl border border-white/[0.08] bg-surface py-16 text-center text-sm text-muted-foreground">
+            <p>Aucune œuvre ne correspond à ce filtre d'époque ou de complétion.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setDecade("all");
+                setHideSeen(false);
+              }}
+              className="mt-4 inline-flex h-10 items-center rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.1]"
+            >
+              Afficher tout le classement
+            </button>
+          </div>
         ) : (
           <>
             {/* Podium Desktop asymétrique */}
             {first && second && third ? (
               <CinemaReveal
-                key={chartTab}
+                key={`${chartTab}-${decade}-${hideSeen}`}
                 immediate
                 className="mb-14 hidden gap-5 lg:grid lg:grid-cols-12"
               >
                 <div className="col-span-7">
-                  <DesktopPodiumCard media={first} rank={1} />
+                  <DesktopPodiumCard
+                    media={first}
+                    rank={1}
+                    inWatchList={watchedIds.has(first.id)}
+                  />
                 </div>
                 <div className="col-span-5 flex flex-col gap-5">
-                  <DesktopPodiumCard media={second} rank={2} />
-                  <DesktopPodiumCard media={third} rank={3} />
+                  <DesktopPodiumCard
+                    media={second}
+                    rank={2}
+                    inWatchList={watchedIds.has(second.id)}
+                  />
+                  <DesktopPodiumCard
+                    media={third}
+                    rank={3}
+                    inWatchList={watchedIds.has(third.id)}
+                  />
                 </div>
               </CinemaReveal>
             ) : isLoading ? (
@@ -198,7 +400,7 @@ function Populaires() {
             {/* Podium Mobile dédié : liste tactile cinéma */}
             {topThree.length > 0 ? (
               <CinemaReveal
-                key={`mobile-${chartTab}`}
+                key={`mobile-${chartTab}-${decade}`}
                 immediate
                 className="mb-10 divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.09] bg-surface lg:hidden"
               >
@@ -239,12 +441,19 @@ function Populaires() {
               </CinemaReveal>
             ) : null}
 
-            <div className="mb-6 border-t border-white/[0.08] pt-6">
+            <div className="mb-6 flex items-center justify-between border-t border-white/[0.08] pt-6">
               <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
                 Suite du classement
               </h2>
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                {visibleMedia.length} œuvres
+              </span>
             </div>
-            <AnimeGrid items={data?.media.slice(3)} loading={isLoading} rankOffset={3} />
+            <AnimeGrid
+              items={visibleMedia.length > 3 ? visibleMedia.slice(3) : visibleMedia}
+              loading={isLoading}
+              rankOffset={visibleMedia.length > 3 ? 3 : 0}
+            />
           </>
         )}
       </div>

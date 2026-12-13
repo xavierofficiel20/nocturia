@@ -32,38 +32,40 @@ export function Footer() {
     <footer className="relative z-20 mt-20 border-t border-white/[0.08] bg-[#070709] pb-28 pt-12 lg:mt-28 lg:pb-14 lg:pt-16">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
         {/* Bandeau Citation discrète */}
-        <div className="mb-10 flex flex-col justify-between gap-3 rounded-3xl border border-white/[0.07] bg-white/[0.02] px-5 py-4 sm:flex-row sm:items-center">
-          <div className="min-w-0">
-            <p className="font-serif text-sm italic text-foreground/90 sm:text-base">
-              « {quote.text} »
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              — {quote.author}, <span className="text-foreground/70">{quote.anime}</span>
-            </p>
+        {preferences.showFooterQuotes ? (
+          <div className="mb-10 flex flex-col justify-between gap-3 rounded-3xl border border-white/[0.07] bg-white/[0.02] px-5 py-4 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <p className="font-serif text-sm italic text-foreground/90 sm:text-base">
+                « {quote.text} »
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                — {quote.author}, <span className="text-foreground/70">{quote.anime}</span>
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setQuoteIndex((i) => (i + 1) % ANIME_QUOTES.length)}
+                aria-label="Citation suivante"
+                className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyQuote()}
+                aria-label="Copier la citation"
+                className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-primary" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setQuoteIndex((i) => (i + 1) % ANIME_QUOTES.length)}
-              aria-label="Citation suivante"
-              className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyQuote()}
-              aria-label="Copier la citation"
-              className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-primary" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
-        </div>
+        ) : null}
 
         {/* Desktop Editorial Colophon */}
         <div className="hidden grid-cols-[1.4fr_1fr_1fr] gap-12 lg:grid">
@@ -121,8 +123,17 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link
+                  to="/outils"
+                  search={{ tab: undefined }}
+                  className="transition-colors hover:text-foreground"
+                >
+                  Atelier & Outils
+                </Link>
+              </li>
+              <li>
                 <Link to="/communaute" className="transition-colors hover:text-foreground">
-                  Communauté & Bingo
+                  Communauté & Actus
                 </Link>
               </li>
             </ul>
@@ -186,6 +197,13 @@ export function Footer() {
           >
             <Link to="/jeux" className="py-1 transition-colors hover:text-foreground">
               Mini-Jeux
+            </Link>
+            <Link
+              to="/outils"
+              search={{ tab: undefined }}
+              className="py-1 transition-colors hover:text-foreground"
+            >
+              Outils
             </Link>
             <Link to="/communaute" className="py-1 transition-colors hover:text-foreground">
               Communauté

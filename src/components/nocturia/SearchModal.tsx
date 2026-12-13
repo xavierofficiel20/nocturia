@@ -1,28 +1,44 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   CalendarDays,
+  Check,
   Clock,
   Compass,
+  Disc3,
+  EyeOff,
+  Film,
   Gamepad2,
   Loader2,
   Moon,
+  Palette,
   Play,
   Scale,
+  ScanSearch,
   Search,
   Settings,
   Shield,
   Shuffle,
+  Sparkles,
   Star,
   Sun,
+  Terminal,
+  Timer,
+  Trophy,
   X,
 } from "lucide-react";
 import { genreLabel, scoreOf, searchQuery, titleOf } from "@/lib/anilist";
-import { useThemePreferences } from "@/lib/theme";
+import { THEMES, useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { pickSurpriseAnime } from "@/lib/surprise";
-import { openComparatorModal, useNocturiaExtras } from "@/lib/nocturia-extras";
+import { openComparatorModal, setGlobalSleepTimer, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  filterCommandActions,
+  isSlashCommandQuery,
+  type CommandAction,
+} from "@/lib/nocturia-wave2";
+import { cn } from "@/lib/utils";
 
 const RECENT_KEY = "nocturia.recent_searches";
 
@@ -45,50 +61,63 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
   const [debounced, setDebounced] = useState("");
   const [recents, setRecents] = useState<string[]>([]);
   const [surpriseLoading, setSurpriseLoading] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { preferences, setCinemaMode, setWarmFilter, setPrivacyMode } = useThemePreferences();
+  const {
+    preferences,
+    setTheme,
+    setCinemaMode,
+    setWarmFilter,
+    setPrivacyMode,
+    setSpoilerFree,
+    setFilmGrain,
+  } = useThemePreferences();
   const { watchHistory } = useProfile();
   const extras = useNocturiaExtras();
 
   const lastWatched = watchHistory[0] ?? null;
+  const slashMode = isSlashCommandQuery(text);
+
+  const matchedCommands = useMemo(() => {
+    if (!slashMode) return [];
+    return filterCommandActions(text);
+  }, [slashMode, text]);
 
   useEffect(() => {
-    if (open) setRecents(loadRecents());
+    if (open) {
+      setRecents(loadRecents());
+      setActiveIndex(0);
+    }
   }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [text]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(text.trim()), 260);
     return () => clearTimeout(t);
   }, [text]);
 
-  useEffect(() => {
-    if (!open) return;
-    inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [open, onClose]);
-
-  const saveRecent = (term: string) => {
-    const clean = term.trim();
-    if (clean.length < 2) return;
-    const next = [clean, ...recents.filter((r) => r.toLowerCase() !== clean.toLowerCase())].slice(
-      0,
-      5,
-    );
-    setRecents(next);
-    try {
-      window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
-  };
+  const saveRecent = useCallback(
+    (term: string) => {
+      const clean = term.trim();
+      if (clean.length < 2 || clean.startsWith("/")) return;
+      const next = [clean, ...recents.filter((r) => r.toLowerCase() !== clean.toLowerCase())].slice(
+        0,
+        5,
+      );
+      setRecents(next);
+      try {
+        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [recents],
+  );
 
   const clearRecents = () => {
     setRecents([]);
@@ -99,7 +128,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
     }
   };
 
-  const handleSurprise = async () => {
+  const handleSurprise = useCallback(async () => {
     if (surpriseLoading) return;
     setSurpriseLoading(true);
     const media = await pickSurpriseAnime(queryClient);
@@ -112,39 +141,181 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
         search: { season: undefined, episode: undefined },
       });
     }
-  };
+  }, [navigate, onClose, queryClient, surpriseLoading]);
+
+  const runCommandAction = useCallback(
+    (cmd: CommandAction) => {
+      if (cmd.routeTo) {
+        onClose();
+        setText("");
+        if (cmd.routeTo === "/outils") {
+          void navigate({ to: "/outils", search: { tab: cmd.routeTab } });
+        } else {
+          void navigate({ to: cmd.routeTo as "/" });
+        }
+        return;
+      }
+
+      if (cmd.actionId === "surprise") {
+        void handleSurprise();
+      } else if (cmd.actionId === "compare") {
+        onClose();
+        openComparatorModal();
+      } else if (cmd.actionId === "cinema") {
+        setCinemaMode(!preferences.cinemaMode);
+        onClose();
+      } else if (cmd.actionId === "warm") {
+        setWarmFilter(!preferences.warmFilter);
+        onClose();
+      } else if (cmd.actionId === "privacy") {
+        setPrivacyMode(!preferences.privacyMode);
+        onClose();
+      } else if (cmd.actionId === "spoiler") {
+        setSpoilerFree(!preferences.spoilerFree);
+        onClose();
+      } else if (cmd.actionId === "grain") {
+        setFilmGrain(!preferences.filmGrain);
+        onClose();
+      } else if (cmd.actionId === "sleep-15") {
+        setGlobalSleepTimer(15);
+        onClose();
+      } else if (cmd.actionId === "sleep-30") {
+        setGlobalSleepTimer(30);
+        onClose();
+      } else if (cmd.actionId === "sleep-60") {
+        setGlobalSleepTimer(60);
+        onClose();
+      } else if (cmd.actionId === "sleep-off") {
+        setGlobalSleepTimer(0);
+        onClose();
+      }
+      setText("");
+    },
+    [
+      handleSurprise,
+      navigate,
+      onClose,
+      preferences.cinemaMode,
+      preferences.filmGrain,
+      preferences.privacyMode,
+      preferences.spoilerFree,
+      preferences.warmFilter,
+      setCinemaMode,
+      setFilmGrain,
+      setPrivacyMode,
+      setSpoilerFree,
+      setWarmFilter,
+    ],
+  );
 
   const { data, isFetching, isError } = useQuery({
     ...searchQuery(debounced),
-    enabled: open && debounced.length > 1,
+    enabled: open && !slashMode && debounced.length > 1,
   });
+
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+
+      const listLen = slashMode ? matchedCommands.length : (data?.length ?? 0);
+      if (listLen <= 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIndex((i) => (i + 1) % listLen);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIndex((i) => (i - 1 + listLen) % listLen);
+      } else if (e.key === "Enter") {
+        if (slashMode) {
+          const picked = matchedCommands[activeIndex] ?? matchedCommands[0];
+          if (picked) {
+            e.preventDefault();
+            runCommandAction(picked);
+          }
+        } else if (data && data.length > 0) {
+          const picked = data[activeIndex] ?? data[0];
+          if (picked) {
+            e.preventDefault();
+            saveRecent(debounced);
+            onClose();
+            void navigate({
+              to: "/anime/$id",
+              params: { id: String(picked.id) },
+              search: { season: undefined, episode: undefined },
+            });
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [
+    activeIndex,
+    data,
+    debounced,
+    matchedCommands,
+    navigate,
+    onClose,
+    open,
+    runCommandAction,
+    saveRecent,
+    slashMode,
+  ]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-[11vh]"
+      className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-[9vh]"
       role="dialog"
       aria-modal="true"
-      aria-label="Recherche et actions rapides"
+      aria-label="Recherche et raccourcis"
     >
       <button
         type="button"
         aria-label="Fermer la recherche"
         onClick={onClose}
-        className="absolute inset-0 bg-black/75 backdrop-blur-xl animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200"
       />
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-white/[0.11] bg-[#101016]/96 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.9)] backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-white/[0.11] bg-[#101016] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.9)] animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 sm:px-5">
-          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+          {slashMode ? (
+            <Terminal className="h-4 w-4 shrink-0 text-primary" />
+          ) : (
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+          )}
           <input
             ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Rechercher un animé, un film ou lancer une action…"
+            placeholder="Rechercher un animé ou taper / pour une commande…"
+            aria-label="Rechercher un animé ou taper une commande"
             className="h-14 w-full bg-transparent text-[15px] text-foreground outline-hidden placeholder:text-muted-foreground/75"
           />
-          {text ? (
+          {!text ? (
+            <button
+              type="button"
+              onClick={() => {
+                setText("/");
+                inputRef.current?.focus();
+              }}
+              title="Afficher toutes les commandes slash"
+              className="hidden h-7 shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground sm:inline-flex"
+            >
+              <span>/</span>
+              <span>Commandes</span>
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => setText("")}
@@ -152,7 +323,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
             >
               Effacer
             </button>
-          ) : null}
+          )}
           {isFetching ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : null}
           <button
             type="button"
@@ -164,8 +335,48 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
           </button>
         </div>
 
-        <div className="max-h-[68svh] overflow-y-auto p-3 sm:max-h-[60vh]">
-          {debounced.length < 2 ? (
+        <div className="max-h-[68svh] overflow-y-auto p-3 sm:max-h-[62vh]">
+          {slashMode ? (
+            <div className="space-y-1 p-1">
+              <p className="mb-2 px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                Commandes rapides ({matchedCommands.length})
+              </p>
+              {matchedCommands.length === 0 ? (
+                <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                  Aucune commande ne correspond à « {text} ». Essaie <code>/jukebox</code>,{" "}
+                  <code>/scene</code> ou <code>/sommeil-30</code>.
+                </p>
+              ) : (
+                matchedCommands.map((cmd, index) => {
+                  const selected = index === activeIndex;
+                  return (
+                    <button
+                      key={cmd.id}
+                      type="button"
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => runCommandAction(cmd)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors",
+                        selected
+                          ? "bg-primary/18 text-foreground ring-1 ring-primary/40"
+                          : "text-foreground/90 hover:bg-white/[0.05]",
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {cmd.label}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">{cmd.description}</p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] text-primary">
+                        {cmd.slash}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          ) : debounced.length < 2 ? (
             <div className="space-y-5 p-1">
               {recents.length > 0 ? (
                 <div>
@@ -227,9 +438,140 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                 </div>
               ) : null}
 
+              {/* Thème instantané 1-clic */}
+              <div>
+                <div className="mb-2 flex items-center justify-between px-2">
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Palette className="h-3.5 w-3.5 text-primary" />
+                    Couleur d'accentuation
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setText("/");
+                      inputRef.current?.focus();
+                    }}
+                    className="font-mono text-[11px] text-primary hover:underline"
+                  >
+                    Toutes les commandes /
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 px-1">
+                  {THEMES.map((t) => {
+                    const active = preferences.theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTheme(t.id)}
+                        aria-label={`Appliquer le thème ${t.label}`}
+                        aria-pressed={active}
+                        className={cn(
+                          "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+                          active
+                            ? "border-white/30 bg-white/[0.1] text-foreground"
+                            : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-foreground",
+                        )}
+                      >
+                        <span
+                          className="h-3 w-3 rounded-full ring-1 ring-white/25"
+                          style={{ backgroundColor: t.hex }}
+                        />
+                        <span>{t.label}</span>
+                        {active ? <Check className="h-3 w-3 text-primary" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Raccourcis Atelier */}
+              {preferences.showAtelierShortcuts ? (
+                <div>
+                  <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">Atelier</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Link
+                      to="/outils"
+                      search={{ tab: "scene" }}
+                      onClick={onClose}
+                      className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                    >
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/18 text-primary">
+                        <ScanSearch className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">
+                          Retrouver une scène
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          Identifier un animé à partir d'une image
+                        </span>
+                      </span>
+                    </Link>
+
+                    <Link
+                      to="/outils"
+                      search={{ tab: "jukebox" }}
+                      onClick={onClose}
+                      className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                    >
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/18 text-primary">
+                        <Disc3 className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">
+                          Génériques & OST
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          Écouter les musiques et openings
+                        </span>
+                      </span>
+                    </Link>
+
+                    <Link
+                      to="/outils"
+                      search={{ tab: "tierlist" }}
+                      onClick={onClose}
+                      className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                    >
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.07] text-primary">
+                        <Trophy className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">
+                          Classement Tier List
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          Classer vos animés de S à D
+                        </span>
+                      </span>
+                    </Link>
+
+                    <Link
+                      to="/outils"
+                      search={{ tab: "roue" }}
+                      onClick={onClose}
+                      className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                    >
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.07] text-primary">
+                        <Sparkles className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">
+                          Roue & bilan
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          Tirage au sort et carte récapitulative
+                        </span>
+                      </span>
+                    </Link>
+                  </div>
+                </div>
+              ) : null}
+
               <div>
                 <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">
-                  Actions rapides
+                  Actions rapides & confort
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <button
@@ -308,7 +650,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                         Arcade Mini-Jeux
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        6 jeux animés · {extras.gameStats.totalXp} XP
+                        9 jeux animés · {extras.gameStats.totalXp} XP
                       </span>
                     </span>
                   </Link>
@@ -326,7 +668,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                         Calendrier de saison
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        Sorties hebdo jour par jour
+                        Sorties hebdo + export .ics
                       </span>
                     </span>
                   </Link>
@@ -354,6 +696,27 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
 
                   <button
                     type="button"
+                    onClick={() => {
+                      setGlobalSleepTimer(30);
+                      onClose();
+                    }}
+                    className="flex min-h-[54px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.07] text-primary">
+                      <Timer className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-foreground">
+                        Minuteur sommeil 30m
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        Pause repos automatique
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setCinemaMode(!preferences.cinemaMode)}
                     className="flex min-h-[54px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
                   >
@@ -365,7 +728,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                         Mode cinéma
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {preferences.cinemaMode ? "Activé · Cliquer pour couper" : "Désactivé"}
+                        {preferences.cinemaMode ? "Activé" : "Désactivé"}
                       </span>
                     </span>
                   </button>
@@ -406,20 +769,56 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                     </span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => setSpoilerFree(!preferences.spoilerFree)}
+                    className="flex min-h-[54px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.07] text-foreground">
+                      <EyeOff className="h-4 w-4 text-primary" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-foreground">
+                        Anti-Spoiler
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {preferences.spoilerFree ? "Synopsis masqués" : "Normal"}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFilmGrain(!preferences.filmGrain)}
+                    className="flex min-h-[54px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.07] text-foreground">
+                      <Film className="h-4 w-4 text-primary" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-foreground">
+                        Grain Pellicule 35mm
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {preferences.filmGrain ? "Activé" : "Désactivé"}
+                      </span>
+                    </span>
+                  </button>
+
                   <Link
                     to="/parametres"
                     onClick={onClose}
-                    className="flex min-h-[54px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/12 sm:col-span-2"
+                    className="flex min-h-[54px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/12"
                   >
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.07] text-foreground">
                       <Settings className="h-4 w-4 text-muted-foreground" />
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold text-foreground">
-                        Personnaliser tout le site
+                        Paramètres complets
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        Thème, éclairage cinéma, titres et confort
+                        Apparence, lecteur et confort
                       </span>
                     </span>
                   </Link>
@@ -436,44 +835,57 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
             </p>
           ) : (
             <div className="divide-y divide-white/[0.05]">
-              {data?.map((m) => (
-                <Link
-                  key={m.id}
-                  to="/anime/$id"
-                  params={{ id: String(m.id) }}
-                  search={{ season: undefined, episode: undefined }}
-                  onClick={() => {
-                    saveRecent(debounced);
-                    onClose();
-                  }}
-                  className="grid min-h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 rounded-2xl px-3 py-2.5 transition-colors hover:bg-white/[0.05] focus-visible:bg-white/[0.05] focus-visible:outline-hidden"
-                >
-                  <img
-                    src={m.coverImage.large ?? ""}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="h-14 w-10 rounded-lg object-cover ring-1 ring-white/10"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-foreground">{titleOf(m)}</p>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {[m.format, m.seasonYear, genreLabel(m.genres[0])]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  {scoreOf(m) ? (
-                    <span className="inline-flex items-center gap-1 pr-1 font-mono text-xs text-foreground/90 tabular-nums">
-                      <Star className="h-3 w-3 fill-primary text-primary" />
-                      {scoreOf(m)}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                </Link>
-              ))}
+              {data?.map((m, idx) => {
+                const selected = idx === activeIndex;
+                return (
+                  <Link
+                    key={m.id}
+                    to="/anime/$id"
+                    params={{ id: String(m.id) }}
+                    search={{ season: undefined, episode: undefined }}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => {
+                      saveRecent(debounced);
+                      onClose();
+                    }}
+                    className={cn(
+                      "grid min-h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 rounded-2xl px-3 py-2.5 transition-colors focus-visible:outline-hidden",
+                      selected ? "bg-primary/16 ring-1 ring-primary/35" : "hover:bg-white/[0.05]",
+                    )}
+                  >
+                    <img
+                      src={m.coverImage.large ?? ""}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-10 rounded-lg object-cover ring-1 ring-white/10"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{titleOf(m)}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {[m.format, m.seasonYear, genreLabel(m.genres[0])]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    {scoreOf(m) ? (
+                      <span className="inline-flex items-center gap-1 pr-1 font-mono text-xs text-foreground/90 tabular-nums">
+                        <Star className="h-3 w-3 fill-primary text-primary" />
+                        {scoreOf(m)}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                  </Link>
+                );
+              })}
             </div>
           )}
+        </div>
+
+        {/* Pied de barre clavier discret sur Desktop */}
+        <div className="hidden items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-5 py-2 font-mono text-[11px] text-muted-foreground sm:flex">
+          <span>↑↓ naviguer · ↵ ouvrir · / commandes</span>
+          <span>Échap fermer</span>
         </div>
       </div>
     </div>

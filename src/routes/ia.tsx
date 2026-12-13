@@ -1,7 +1,21 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpRight, CircleAlert, RotateCcw } from "lucide-react";
+import {
+  ArrowUpRight,
+  Building2,
+  CalendarClock,
+  CircleAlert,
+  Clock,
+  Dices,
+  Music,
+  Newspaper,
+  Pause,
+  Play,
+  RotateCcw,
+  Swords,
+  Wrench,
+} from "lucide-react";
 import { AiPromptBox } from "@/components/ui/ai-prompt-box";
 import { AiToolSteps, type AiToolStep } from "@/components/ui/ai-tool-steps";
 import { TextShimmer } from "@/components/ui/text-shimmer";
@@ -10,18 +24,25 @@ import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { AI_STARTER_PROMPT_KEY, buildClientUserContext } from "@/lib/ai-user-context";
+import {
+  AI_TOOL_COOLDOWN_MS,
+  SITE_TOOL_CATALOG,
+  isSafeInternalRoute,
+  type AiSiteAction,
+} from "@/lib/ai-tools-engine";
+import { setAmbientMusicDucked } from "@/lib/ambient-duck";
 
 export const Route = createFileRoute("/ia")({
   head: () => ({
     meta: [
-      { title: "Programmateur — Nocturia" },
+      { title: "Assistant — Nocturia" },
       {
         name: "description",
         content:
-          "Décrivez une ambiance, un studio ou une durée : le programmateur Nocturia explore le catalogue et votre historique.",
+          "Dites-nous ce dont vous avez envie ce soir : un genre, une durée, un générique ou deux titres à départager.",
       },
-      { property: "og:title", content: "Programmateur — Nocturia" },
-      { property: "og:description", content: "Trouver un animé à regarder ce soir." },
+      { property: "og:title", content: "Assistant — Nocturia" },
+      { property: "og:description", content: "Votre conseiller animé sur Nocturia." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -52,6 +73,46 @@ interface WebResult {
   source: string;
 }
 
+interface ThemeTrackResult {
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  previewUrl: string | null;
+  artwork: string | null;
+  releaseYear: string | null;
+}
+
+interface CharacterResult {
+  id: number;
+  name: string;
+  nativeName: string | null;
+  image: string | null;
+  favourites: number;
+  age: string | null;
+  birthday: string | null;
+  bio: string | null;
+  anime: {
+    id: number;
+    title: string;
+    cover: string | null;
+  } | null;
+}
+
+interface StudioResult {
+  id: number;
+  name: string;
+  favourites: number;
+  siteUrl: string | null;
+  topAnime: Array<{
+    id: number;
+    title: string;
+    cover: string | null;
+    score: number | null;
+    year: number | null;
+  }>;
+}
+
 interface Message {
   id: string;
   role: "user" | "assistant";
@@ -59,12 +120,18 @@ interface Message {
   steps?: AiToolStep[];
   anime?: AiAnime[];
   sources?: WebResult[];
+  themes?: ThemeTrackResult[];
+  characters?: CharacterResult[];
+  studios?: StudioResult[];
+  actions?: AiSiteAction[];
   error?: string;
 }
 
 interface AiStatus {
   configured: boolean;
   cooldownMs: number;
+  toolCooldownMs: number;
+  toolsCount: number;
 }
 
 const STORAGE_KEY = "nocturia.ai.conversation";
@@ -74,24 +141,34 @@ const DEFAULT_COOLDOWN_MS = 8_000;
 const CURATED_PROMPTS = [
   {
     index: "01",
-    title: "Thriller psychologique court",
-    prompt: "Un thriller psychologique en douze épisodes avec une vraie tension",
+    title: "Une pépite pour ce soir",
+    prompt: "Conseille-moi un animé court et marquant en 12 épisodes à commencer ce soir",
   },
   {
     index: "02",
-    title: "Dans la lignée de mes séances",
-    prompt: "Des animés proches de ce que j'ai regardé récemment",
+    title: "Écouter des génériques",
+    prompt: "Fais-moi écouter les musiques et génériques les plus connus de Jujutsu Kaisen",
   },
   {
     index: "03",
-    title: "Sorties marquantes de la saison",
-    prompt: "Les sorties de la saison en cours qui valent vraiment le détour",
+    title: "Départager deux séries",
+    prompt: "Aide-moi à choisir entre Frieren et Vinland Saga pour ma prochaine série",
   },
   {
     index: "04",
-    title: "Un film ou une série pour ce soir",
-    prompt: "Un animé court et marquant à commencer ce soir",
+    title: "Préparer un marathon",
+    prompt:
+      "Combien de temps pour regarder Fullmetal Alchemist Brotherhood à 4 épisodes par jour ?",
   },
+] as const;
+
+const FEATURED_TOOL_SHORTCUTS = [
+  { id: "jukebox", icon: Music },
+  { id: "comparateur", icon: Swords },
+  { id: "actus", icon: Newspaper },
+  { id: "planificateur", icon: CalendarClock },
+  { id: "studios", icon: Building2 },
+  { id: "roue", icon: Dices },
 ] as const;
 
 function newId(): string {
@@ -248,6 +325,231 @@ const SourceList = memo(function SourceList({ sources }: { sources: WebResult[] 
   );
 });
 
+const ThemeTrackList = memo(function ThemeTrackList({ tracks }: { tracks: ThemeTrackResult[] }) {
+  const [playingId, setPlayingId] = useState<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      setAmbientMusicDucked(false);
+    };
+  }, []);
+
+  const togglePlay = useCallback(
+    (track: ThemeTrackResult) => {
+      if (!track.previewUrl) return;
+      if (playingId === track.id && audioRef.current) {
+        audioRef.current.pause();
+        setPlayingId(null);
+        setAmbientMusicDucked(false);
+        return;
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      const audio = new Audio(track.previewUrl);
+      audio.volume = 0.72;
+      audio.onended = () => {
+        setPlayingId(null);
+        setAmbientMusicDucked(false);
+      };
+      audio.onerror = () => {
+        setPlayingId(null);
+        setAmbientMusicDucked(false);
+      };
+      audioRef.current = audio;
+      setAmbientMusicDucked(true);
+      setPlayingId(track.id);
+      void audio.play().catch(() => {
+        setPlayingId(null);
+        setAmbientMusicDucked(false);
+      });
+    },
+    [playingId],
+  );
+
+  if (tracks.length === 0) return null;
+
+  return (
+    <div className="mt-4 border-t border-white/[0.08] pt-3.5">
+      <p className="mb-2 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground/80 uppercase">
+        Extraits musicaux
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {tracks.slice(0, 6).map((track) => {
+          const active = playingId === track.id;
+          return (
+            <div
+              key={track.id}
+              className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-2.5 transition-colors hover:border-primary/40"
+            >
+              <button
+                type="button"
+                onClick={() => togglePlay(track)}
+                disabled={!track.previewUrl}
+                aria-label={active ? `Mettre en pause ${track.title}` : `Écouter ${track.title}`}
+                className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-white/[0.06] text-foreground transition-transform active:scale-95 disabled:opacity-40"
+              >
+                {track.artwork ? (
+                  <img
+                    src={track.artwork}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 h-full w-full object-cover opacity-55"
+                  />
+                ) : null}
+                <span className="relative grid h-7 w-7 place-items-center rounded-full bg-black/70 text-primary">
+                  {active ? (
+                    <Pause className="h-3.5 w-3.5" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 pl-0.5" />
+                  )}
+                </span>
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold text-foreground">{track.title}</p>
+                <p className="truncate text-[11.5px] text-muted-foreground">
+                  {track.artist}
+                  {track.releaseYear ? ` · ${track.releaseYear}` : ""}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+const CharacterResultList = memo(function CharacterResultList({
+  characters,
+}: {
+  characters: CharacterResult[];
+}) {
+  if (characters.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-white/[0.08] pt-3.5">
+      <p className="mb-2 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground/80 uppercase">
+        Personnages
+      </p>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {characters.slice(0, 6).map((character) => (
+          <div
+            key={character.id}
+            className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-2.5"
+          >
+            <div className="h-14 w-11 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
+              {character.image ? (
+                <img
+                  src={character.image}
+                  alt={character.name}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : null}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-semibold text-foreground">{character.name}</p>
+              <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted-foreground">
+                {[
+                  character.birthday ? `Anniv. ${character.birthday}` : null,
+                  character.favourites > 0
+                    ? `${character.favourites.toLocaleString("fr-FR")} fav.`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {character.anime ? (
+                <Link
+                  to="/anime/$id"
+                  params={{ id: String(character.anime.id) }}
+                  className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[11.5px] text-primary hover:underline"
+                >
+                  <span className="truncate">{character.anime.title}</span>
+                  <ArrowUpRight className="h-3 w-3 shrink-0" />
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
+
+const StudioResultList = memo(function StudioResultList({ studios }: { studios: StudioResult[] }) {
+  if (studios.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-white/[0.08] pt-3.5">
+      <p className="mb-2 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground/80 uppercase">
+        Studios d&apos;animation
+      </p>
+      <div className="space-y-2.5">
+        {studios.slice(0, 4).map((studio) => (
+          <div
+            key={studio.id}
+            className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-[13.5px] font-semibold text-foreground">{studio.name}</p>
+              <span className="font-mono text-[10.5px] text-muted-foreground">
+                {studio.favourites.toLocaleString("fr-FR")} favoris
+              </span>
+            </div>
+            {studio.topAnime.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {studio.topAnime.slice(0, 4).map((work) => (
+                  <Link
+                    key={work.id}
+                    to="/anime/$id"
+                    params={{ id: String(work.id) }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[11.5px] text-foreground/90 transition-colors hover:border-primary/40 hover:text-primary"
+                  >
+                    <span className="max-w-[180px] truncate">{work.title}</span>
+                    {work.score ? (
+                      <span className="font-mono text-[10px] text-primary">{work.score}%</span>
+                    ) : null}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
+
+const SiteActionList = memo(function SiteActionList({ actions }: { actions: AiSiteAction[] }) {
+  const router = useRouter();
+  const safeActions = actions.filter((action) => isSafeInternalRoute(action.href));
+  if (safeActions.length === 0) return null;
+
+  return (
+    <div className="mt-4 flex flex-wrap gap-2 border-t border-white/[0.08] pt-3.5">
+      {safeActions.slice(0, 4).map((action) => (
+        <button
+          key={action.id}
+          type="button"
+          onClick={() => router.history.push(action.href)}
+          className="inline-flex items-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary/20"
+        >
+          <Wrench className="h-3.5 w-3.5 text-primary" />
+          <span>{action.label}</span>
+          <ArrowUpRight className="h-3.5 w-3.5 text-primary" />
+        </button>
+      ))}
+    </div>
+  );
+});
+
 const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
   if (message.role === "user") {
     return (
@@ -271,9 +573,7 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
       transition={{ duration: 0.28, ease: CINEMA_EASE }}
       className="border-t border-white/[0.07] pt-5 first:border-t-0 first:pt-0"
     >
-      <p className="mb-2.5 font-mono text-[10.5px] tracking-[0.16em] text-primary uppercase">
-        Programmateur Nocturia
-      </p>
+      <p className="mb-2.5 text-xs font-medium text-primary">Assistant Nocturia</p>
 
       <AiToolSteps steps={message.steps ?? []} />
 
@@ -285,9 +585,7 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
       ) : message.content ? (
         <RichText text={message.content} />
       ) : (
-        <TextShimmer className="text-[13.5px] font-medium">
-          Consultation du catalogue et des archives…
-        </TextShimmer>
+        <TextShimmer className="text-[13.5px] font-medium">Je prépare votre réponse…</TextShimmer>
       )}
 
       {message.anime && message.anime.length > 0 ? (
@@ -298,6 +596,10 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
         </div>
       ) : null}
 
+      <ThemeTrackList tracks={message.themes ?? []} />
+      <CharacterResultList characters={message.characters ?? []} />
+      <StudioResultList studios={message.studios ?? []} />
+      <SiteActionList actions={message.actions ?? []} />
       <SourceList sources={message.sources ?? []} />
     </motion.div>
   );
@@ -316,6 +618,8 @@ function AssistantIa() {
   const [status, setStatus] = useState<AiStatus>({
     configured: true,
     cooldownMs: DEFAULT_COOLDOWN_MS,
+    toolCooldownMs: AI_TOOL_COOLDOWN_MS,
+    toolsCount: SITE_TOOL_CATALOG.length,
   });
   const [error, setError] = useState<string | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number>(0);
@@ -387,22 +691,39 @@ function AssistantIa() {
     const controller = new AbortController();
     void fetch("/api/ai/status", { credentials: "same-origin", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { configured?: boolean; cooldownMs?: number } | null) => {
-        if (!payload) return;
-        setStatus({
-          configured: Boolean(payload.configured),
-          cooldownMs:
-            typeof payload.cooldownMs === "number" && payload.cooldownMs > 0
-              ? payload.cooldownMs
-              : DEFAULT_COOLDOWN_MS,
-        });
-      })
+      .then(
+        (
+          payload: {
+            configured?: boolean;
+            cooldownMs?: number;
+            toolCooldownMs?: number;
+            toolsCount?: number;
+          } | null,
+        ) => {
+          if (!payload) return;
+          setStatus({
+            configured: Boolean(payload.configured),
+            cooldownMs:
+              typeof payload.cooldownMs === "number" && payload.cooldownMs > 0
+                ? payload.cooldownMs
+                : DEFAULT_COOLDOWN_MS,
+            toolCooldownMs:
+              typeof payload.toolCooldownMs === "number" && payload.toolCooldownMs >= 0
+                ? payload.toolCooldownMs
+                : AI_TOOL_COOLDOWN_MS,
+            toolsCount:
+              typeof payload.toolsCount === "number" && payload.toolsCount > 0
+                ? payload.toolsCount
+                : SITE_TOOL_CATALOG.length,
+          });
+        },
+      )
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!stickRef.current) return;
+    if (!stickRef.current || messages.length === 0) return;
     const node = scrollRef.current;
     if (!node) return;
     const frame = window.requestAnimationFrame(() => {
@@ -490,27 +811,36 @@ function AssistantIa() {
         const handleEvent = (event: Record<string, unknown>) => {
           const type = String(event["type"] ?? "");
           if (type === "step") {
+            const rawStatus = event["status"];
             const step: AiToolStep = {
               key: newId(),
               name: String(event["name"] ?? ""),
               label: String(event["label"] ?? ""),
               status:
-                event["status"] === "error"
-                  ? "error"
-                  : event["status"] === "done"
-                    ? "done"
-                    : "running",
+                rawStatus === "waiting"
+                  ? "waiting"
+                  : rawStatus === "error"
+                    ? "error"
+                    : rawStatus === "done"
+                      ? "done"
+                      : "running",
               summary: String(event["summary"] ?? ""),
             };
             patchLastAssistant((message) => {
               const steps = [...(message.steps ?? [])];
-              const runningIndex = steps.findIndex(
-                (item) => item.name === step.name && item.status === "running",
+              const activeIndex = steps.findIndex(
+                (item) =>
+                  item.name === step.name &&
+                  (item.status === "waiting" || item.status === "running"),
               );
-              const existing = runningIndex >= 0 ? steps[runningIndex] : undefined;
-              if (step.status === "running") steps.push(step);
-              else if (existing) steps[runningIndex] = { ...step, key: existing.key };
-              else steps.push(step);
+              const existing = activeIndex >= 0 ? steps[activeIndex] : undefined;
+              if (step.status === "waiting") {
+                steps.push(step);
+              } else if (existing) {
+                steps[activeIndex] = { ...step, key: existing.key };
+              } else {
+                steps.push(step);
+              }
               return { ...message, steps };
             });
           } else if (type === "text") {
@@ -536,6 +866,40 @@ function AssistantIa() {
                 }
               }
               return { ...message, sources: merged };
+            });
+          } else if (type === "themes") {
+            const items = (event["items"] ?? []) as ThemeTrackResult[];
+            patchLastAssistant((message) => {
+              const merged = new Map<number, ThemeTrackResult>();
+              for (const item of message.themes ?? []) merged.set(item.id, item);
+              for (const item of items) merged.set(item.id, item);
+              return { ...message, themes: [...merged.values()] };
+            });
+          } else if (type === "characters") {
+            const items = (event["items"] ?? []) as CharacterResult[];
+            patchLastAssistant((message) => {
+              const merged = new Map<number, CharacterResult>();
+              for (const item of message.characters ?? []) merged.set(item.id, item);
+              for (const item of items) merged.set(item.id, item);
+              return { ...message, characters: [...merged.values()] };
+            });
+          } else if (type === "studios") {
+            const items = (event["items"] ?? []) as StudioResult[];
+            patchLastAssistant((message) => {
+              const merged = new Map<number, StudioResult>();
+              for (const item of message.studios ?? []) merged.set(item.id, item);
+              for (const item of items) merged.set(item.id, item);
+              return { ...message, studios: [...merged.values()] };
+            });
+          } else if (type === "actions") {
+            const items = (event["items"] ?? []) as AiSiteAction[];
+            patchLastAssistant((message) => {
+              const merged = new Map<string, AiSiteAction>();
+              for (const item of message.actions ?? []) merged.set(item.id, item);
+              for (const item of items) {
+                if (isSafeInternalRoute(item.href)) merged.set(item.id, item);
+              }
+              return { ...message, actions: [...merged.values()] };
             });
           } else if (type === "error") {
             const failure = String(event["message"] ?? "Une erreur est survenue");
@@ -618,28 +982,28 @@ function AssistantIa() {
     <div className="mx-auto max-w-[1440px] px-4 pb-8 pt-20 sm:px-6 lg:px-10 lg:pb-16 lg:pt-28">
       <CinemaReveal
         immediate
-        className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e0e12]/90 backdrop-blur-2xl lg:grid lg:min-h-[76vh] lg:grid-cols-[320px_minmax(0,1fr)]"
+        className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e0e13] lg:grid lg:min-h-[76vh] lg:grid-cols-[310px_minmax(0,1fr)]"
       >
         {/* ——— RAIL ÉDITORIAL GAUCHE (Desktop uniquement) ——— */}
-        <aside className="hidden flex-col justify-between border-r border-white/[0.08] bg-[#0b0b0e] p-7 lg:flex">
+        <aside className="hidden flex-col justify-between border-r border-white/[0.08] bg-[#0b0b0f] p-7 lg:flex">
           <div>
-            <p className="nx-eyebrow text-primary">Conseil sur mesure</p>
+            <p className="nx-eyebrow text-primary">Conseiller animé</p>
             <h1 className="mt-2.5 font-serif text-3xl font-medium leading-tight text-foreground">
-              Programmateur
+              Assistant
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Décrivez une atmosphère, un studio ou une durée. Nous croisons le catalogue AniList et
-              votre historique pour trouver votre prochaine séance.
+              Demandez-lui conseil comme à un ami passionné : un animé pour ce soir, un générique à
+              écouter ou deux séries à départager.
             </p>
             {!status.configured ? (
-              <p className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs text-amber-200">
-                Clé GROQ_API_KEY requise dans les variables d&apos;environnement.
+              <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs text-amber-200">
+                L&apos;assistant est momentanément indisponible.
               </p>
             ) : null}
 
-            <div className="mt-8 border-t border-white/[0.08] pt-6">
-              <p className="mb-3 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                Idées de séances
+            <div className="mt-7 border-t border-white/[0.08] pt-5">
+              <p className="mb-2.5 text-xs font-medium text-muted-foreground">
+                Idées pour commencer
               </p>
               <div className="divide-y divide-white/[0.06]">
                 {CURATED_PROMPTS.map((item) => (
@@ -648,13 +1012,13 @@ function AssistantIa() {
                     type="button"
                     disabled={busy || coolingDown}
                     onClick={() => void send(item.prompt)}
-                    className="group flex w-full items-start gap-3 py-3 text-left transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+                    className="group flex w-full items-start gap-3 py-2.5 text-left transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span className="mt-0.5 font-mono text-[11px] text-primary tabular-nums">
                       {item.index}
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[13.5px] font-medium text-foreground/90 transition-colors group-hover:text-primary">
+                      <span className="block text-[13px] font-medium text-foreground/90 transition-colors group-hover:text-primary">
                         {item.title}
                       </span>
                       <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
@@ -667,42 +1031,53 @@ function AssistantIa() {
             </div>
           </div>
 
-          <AnimatePresence>
-            {!empty ? (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={reset}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.04] text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Nouvelle conversation
-              </motion.button>
-            ) : null}
-          </AnimatePresence>
+          <div className="space-y-3 border-t border-white/[0.07] pt-4">
+            <p className="flex items-center gap-2 text-[11.5px] leading-snug text-muted-foreground/75">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-primary/80" />
+              <span>
+                Courte pause de {(status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")}&nbsp;s
+                entre deux recherches.
+              </span>
+            </p>
+            <AnimatePresence>
+              {!empty ? (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={reset}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.04] text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Nouvelle discussion
+                </motion.button>
+              ) : null}
+            </AnimatePresence>
+          </div>
         </aside>
 
         {/* ——— ESPACE DE CONVERSATION PRINCIPAL (Desktop & Mobile) ——— */}
-        <section className="flex min-h-[calc(100dvh-10.5rem)] flex-col lg:min-h-0">
+        <section className="flex h-[calc(100dvh-10rem)] flex-col lg:h-auto lg:min-h-0">
           {/* En-tête compact Mobile uniquement */}
-          <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3.5 lg:hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3 lg:hidden">
             <div className="min-w-0">
-              <h1 className="font-serif text-xl font-medium text-foreground">Programmateur</h1>
+              <h1 className="font-serif text-lg font-medium text-foreground">Assistant</h1>
               <p className="truncate text-xs text-muted-foreground">
-                {status.configured ? "Conseils d'animés sur mesure" : "Clé GROQ_API_KEY requise"}
+                {status.configured
+                  ? "Votre conseiller animé au quotidien"
+                  : "Momentanément indisponible"}
               </p>
             </div>
             {!empty ? (
               <button
                 type="button"
                 onClick={reset}
-                aria-label="Nouvelle conversation"
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3.5 text-xs font-medium text-muted-foreground"
+                aria-label="Nouvelle discussion"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Réinitialiser</span>
+                <span>Recommencer</span>
               </button>
             ) : null}
           </div>
@@ -711,42 +1086,58 @@ function AssistantIa() {
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className="flex-1 overflow-y-auto px-4 py-6 sm:px-7 lg:px-10 lg:py-9"
+            className="flex-1 overflow-y-auto px-4 py-5 sm:px-7 lg:px-10 lg:py-9"
           >
             {empty ? (
-              <div className="mx-auto flex h-full max-w-2xl flex-col justify-center py-4">
-                <p className="nx-eyebrow text-primary lg:hidden">Séance du soir</p>
-                <h2 className="mt-2 font-serif text-3xl font-medium leading-[1.12] tracking-tight text-balance text-foreground sm:text-4xl">
-                  Quelle œuvre aimeriez-vous découvrir ce soir&nbsp;?
+              <div className="mx-auto flex max-w-2xl flex-col py-1 lg:h-full lg:justify-center lg:py-4">
+                <h2 className="font-serif text-2xl font-medium leading-[1.16] tracking-tight text-balance text-foreground sm:text-4xl">
+                  De quoi avez-vous envie ce soir&nbsp;?
                 </h2>
-                <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                  Indiquez une ambiance, une époque, un réalisateur ou le temps dont vous disposez —
-                  nous sélectionnons quelques titres précis plutôt qu&apos;une liste interminable.
+                <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+                  Écrivez simplement ce que vous cherchez — une ambiance, une musique, deux animés à
+                  comparer ou un marathon à organiser.
                 </p>
 
-                {/* Suggestions tactiles rapides sur Mobile (sur Desktop elles sont dans le rail gauche) */}
-                <div className="mt-7 divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/[0.09] bg-[#121217] lg:hidden">
-                  {CURATED_PROMPTS.map((item) => (
-                    <button
-                      key={item.index}
-                      type="button"
-                      disabled={busy || coolingDown}
-                      onClick={() => void send(item.prompt)}
-                      className="flex min-h-[58px] w-full items-center gap-3.5 px-4 py-3 text-left active:bg-white/[0.05] disabled:opacity-45"
+                {/* Raccourcis simples et humains */}
+                <div className="mt-6 lg:mt-8">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Ce que vous pouvez demander
+                    </p>
+                    <Link
+                      to="/outils"
+                      className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
-                      <span className="font-mono text-xs text-primary tabular-nums">
-                        {item.index}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold text-foreground">
-                          {item.title}
-                        </span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {item.prompt}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
+                      <span>Ouvrir l&apos;Atelier</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+                    {FEATURED_TOOL_SHORTCUTS.map(({ id, icon: Icon }) => {
+                      const tool = SITE_TOOL_CATALOG.find((item) => item.id === id);
+                      if (!tool) return null;
+                      return (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          disabled={busy || coolingDown}
+                          onClick={() => {
+                            setInput(tool.examplePrompt);
+                            inputRef.current?.focus();
+                          }}
+                          className="group flex flex-col items-start gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 text-left transition-colors hover:border-primary/40 hover:bg-white/[0.045] disabled:opacity-45 sm:gap-2 sm:p-3.5"
+                        >
+                          <Icon className="h-4 w-4 text-primary" />
+                          <span className="text-[12.5px] font-semibold leading-tight text-foreground group-hover:text-primary sm:text-[13px]">
+                            {tool.label}
+                          </span>
+                          <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground sm:text-[11.5px]">
+                            {tool.description}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -759,7 +1150,7 @@ function AssistantIa() {
           </div>
 
           {/* Zone de saisie ancrée en bas */}
-          <div className="border-t border-white/[0.08] bg-[#0a0a0d]/80 px-3 py-3.5 backdrop-blur-xl sm:px-6 lg:px-10 lg:py-5">
+          <div className="border-t border-white/[0.08] bg-[#0b0b0f] px-3 py-3.5 sm:px-6 lg:px-10 lg:py-5">
             <div className="mx-auto max-w-3xl">
               {error && !messages.some((message) => message.error) ? (
                 <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">

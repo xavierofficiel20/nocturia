@@ -4,19 +4,33 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { findHeiwaAnimeFromAniList } from "@/lib/heiwa.server.fn";
 import {
+  BookmarkPlus,
+  Check,
   Clock,
+  EyeOff,
   Focus,
+  Keyboard,
   Lightbulb,
   Maximize2,
   Minimize2,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Timer,
   Tv,
 } from "lucide-react";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
-import { setGlobalSleepTimer } from "@/lib/nocturia-extras";
+import { addEpisodeMoment, setGlobalSleepTimer } from "@/lib/nocturia-extras";
+import {
+  AMBIENT_GLOW_PRESETS,
+  getAmbientGlowHex,
+  getPlayerVideoFilterCss,
+  PLAYER_SHORTCUTS,
+  PLAYER_VIDEO_FILTERS,
+  type AmbientGlowPresetId,
+  type PlayerVideoFilterId,
+} from "@/lib/nocturia-wave2";
 import { cn } from "@/lib/utils";
 
 interface PlaybackProgress {
@@ -133,8 +147,9 @@ function AnimePlayer({
   isWatchHistoryReady,
 }: AnimePlayerProps) {
   const displayTitle = title.english ?? title.romaji ?? title.native ?? "Sans titre";
-  const { activeProfileId, addToHistory } = useProfile();
-  const { preferences } = useThemePreferences();
+  const { activeProfileId, addToHistory, watchList, addToWatchList, updateWatchEntry } =
+    useProfile();
+  const { preferences, setPlayerToolbarVisible } = useThemePreferences();
   const [initialProgress, setInitialProgress] = useState<PlaybackProgress | null>(null);
   const [isProgressReady, setIsProgressReady] = useState(false);
   const [currentProgress, setCurrentProgress] = useState<PlaybackProgress | null>(null);
@@ -144,9 +159,30 @@ function AnimePlayer({
   );
   const [wide, setWide] = useState(preferences.playerWidth === "cinema");
   const [focusMode, setFocusMode] = useState(preferences.playerFocusMode);
+  const [toolbarVisible, setToolbarVisible] = useState(preferences.playerToolbarVisible);
   const [sleepMinutes, setSleepMinutes] = useState<number>(0);
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [videoFilter, setVideoFilter] = useState<PlayerVideoFilterId>("standard");
+  const [glowPreset, setGlowPreset] = useState<AmbientGlowPresetId>("auto");
+  const [momentDraft, setMomentDraft] = useState("");
+  const [momentSaved, setMomentSaved] = useState(false);
+  const [episodeMarked, setEpisodeMarked] = useState(false);
+
+  useEffect(() => {
+    setToolbarVisible(preferences.playerToolbarVisible);
+    if (!preferences.playerToolbarVisible) {
+      setStudioOpen(false);
+    }
+  }, [preferences.playerToolbarVisible]);
+
+  const toggleToolbarVisibility = () => {
+    const next = !toolbarVisible;
+    setToolbarVisible(next);
+    if (!next) setStudioOpen(false);
+    setPlayerToolbarVisible(next);
+  };
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const progressRef = useRef<PlaybackProgress | null>(null);
   const savedProgressRef = useRef<PlaybackProgress | null>(null);
@@ -369,10 +405,49 @@ function AnimePlayer({
       if (k === "l") setLightsOff((v) => !v);
       else if (k === "g") setAmbientGlow((v) => !v);
       else if (k === "f") setFocusMode((v) => !v);
+      else if (k === "w") setWide((v) => !v);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [preferences.keyboardShortcuts]);
+
+  const handleMarkEpisodeWatched = () => {
+    const ep = currentProgress?.episode ?? 1;
+    const existing = watchList.find((w) => w.animeId === animeId);
+    const total = totalEpisodes > 0 ? totalEpisodes : (existing?.totalEpisodes ?? 12);
+    const reachedEnd = total > 0 && ep >= total;
+    if (existing) {
+      void updateWatchEntry(animeId, {
+        episode: Math.max(existing.episode, ep),
+        status: reachedEnd ? "Terminés" : "En cours",
+      });
+    } else {
+      void addToWatchList({
+        animeId,
+        title: displayTitle,
+        coverImage: coverImage ?? null,
+        status: reachedEnd ? "Terminés" : "En cours",
+        episode: ep,
+        totalEpisodes: total,
+        language: preferences.defaultLanguage ?? "VOSTFR",
+        isFavorite: false,
+      });
+    }
+    setEpisodeMarked(true);
+    window.setTimeout(() => setEpisodeMarked(false), 2000);
+  };
+
+  const handleSaveMoment = () => {
+    const clean = momentDraft.trim();
+    if (!clean) return;
+    addEpisodeMoment(animeId, currentProgress?.episode ?? 1, clean);
+    setMomentDraft("");
+    setMomentSaved(true);
+    window.setTimeout(() => setMomentSaved(false), 2000);
+  };
+
+  const customGlowHex = getAmbientGlowHex(glowPreset);
+  const videoFilterCss = getPlayerVideoFilterCss(videoFilter);
 
   const cycleSleepTimer = () => {
     const steps = [0, 15, 30, 45, 60];
@@ -463,98 +538,273 @@ function AnimePlayer({
             ) : (
               <p className="font-mono">Film · {displayTitle}</p>
             )}
-            <span className="hidden items-center gap-1 font-mono text-[11px] text-muted-foreground/80 tabular-nums sm:inline-flex">
-              <Clock className="h-3 w-3 text-primary" />
-              Séance {sessionLabel}
-            </span>
+            {preferences.showPlayerSessionTimer ? (
+              <span className="hidden items-center gap-1 font-mono text-[11px] text-muted-foreground/80 tabular-nums sm:inline-flex">
+                <Clock className="h-3 w-3 text-primary" />
+                Séance {sessionLabel}
+              </span>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {toolbarVisible ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAmbientGlow((v) => !v)}
+                  aria-pressed={ambientGlow}
+                  title="Éclairage cinéma (G)"
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    ambientGlow
+                      ? "border-primary/45 bg-primary/18 text-foreground"
+                      : "border-white/[0.11] bg-surface text-muted-foreground hover:border-white/25 hover:text-foreground",
+                  )}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  <span>Éclairage</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightsOff((v) => !v)}
+                  aria-pressed={lightsOff}
+                  title="Tamiser les lumières (L)"
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    lightsOff
+                      ? "border-primary/50 bg-primary text-primary-foreground"
+                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                  )}
+                >
+                  <Lightbulb className="h-3.5 w-3.5" />
+                  {lightsOff ? "Rallumer" : "Lumières"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFocusMode((v) => !v)}
+                  aria-pressed={focusMode}
+                  title="Mode Focus (F)"
+                  className={cn(
+                    "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:inline-flex",
+                    focusMode
+                      ? "border-primary/50 bg-primary/18 text-foreground"
+                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                  )}
+                >
+                  <Focus className="h-3.5 w-3.5 text-primary" />
+                  Focus
+                </button>
+                <button
+                  type="button"
+                  onClick={cycleSleepTimer}
+                  title="Minuteur de sommeil"
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    sleepMinutes > 0
+                      ? "border-primary/50 bg-primary/18 text-foreground"
+                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                  )}
+                >
+                  <Timer className="h-3.5 w-3.5 text-primary" />
+                  <span className="font-mono tabular-nums">
+                    {sleepMinutes > 0 ? `${sleepMinutes}m` : "Sommeil"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWide((v) => !v)}
+                  aria-pressed={wide}
+                  className={cn(
+                    "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
+                    wide
+                      ? "border-primary/50 bg-primary/18 text-foreground"
+                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                  )}
+                >
+                  {wide ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                  {wide ? "Standard" : "Cinéma"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleMarkEpisodeWatched}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    episodeMarked
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-primary/45",
+                  )}
+                >
+                  <Check className="h-3.5 w-3.5 text-primary" />
+                  <span>{episodeMarked ? "Ép. enregistré" : "Marquer vu"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioOpen((v) => !v)}
+                  aria-expanded={studioOpen}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    studioOpen || videoFilter !== "standard" || glowPreset !== "auto"
+                      ? "border-primary/50 bg-primary/18 text-foreground"
+                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                  )}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+                  <span>Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  aria-label="Recharger le lecteur"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.11] bg-surface px-3.5 text-xs font-semibold text-foreground/90 transition-colors hover:border-white/25 active:scale-95"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Recharger</span>
+                </button>
+              </>
+            ) : null}
+
             <button
               type="button"
-              onClick={() => setAmbientGlow((v) => !v)}
-              aria-pressed={ambientGlow}
-              title="Éclairage cinéma (G)"
-              className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
-                ambientGlow
-                  ? "border-primary/45 bg-primary/18 text-foreground"
-                  : "border-white/[0.11] bg-surface text-muted-foreground hover:border-white/25 hover:text-foreground",
+              onClick={toggleToolbarVisibility}
+              aria-expanded={toolbarVisible}
+              aria-label={
+                toolbarVisible ? "Masquer les outils du lecteur" : "Afficher les outils du lecteur"
+              }
+              title={
+                toolbarVisible ? "Masquer les outils du lecteur" : "Afficher les outils du lecteur"
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95"
+            >
+              {toolbarVisible ? (
+                <>
+                  <EyeOff className="h-3.5 w-3.5" />
+                  <span>Masquer</span>
+                </>
+              ) : (
+                <>
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+                  <span>Afficher les outils</span>
+                </>
               )}
-            >
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              <span>Éclairage</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLightsOff((v) => !v)}
-              aria-pressed={lightsOff}
-              title="Tamiser les lumières (L)"
-              className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
-                lightsOff
-                  ? "border-primary/50 bg-primary text-primary-foreground"
-                  : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
-              )}
-            >
-              <Lightbulb className="h-3.5 w-3.5" />
-              {lightsOff ? "Rallumer" : "Lumières"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFocusMode((v) => !v)}
-              aria-pressed={focusMode}
-              title="Mode Focus (F)"
-              className={cn(
-                "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:inline-flex",
-                focusMode
-                  ? "border-primary/50 bg-primary/18 text-foreground"
-                  : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
-              )}
-            >
-              <Focus className="h-3.5 w-3.5 text-primary" />
-              Focus
-            </button>
-            <button
-              type="button"
-              onClick={cycleSleepTimer}
-              title="Minuteur de sommeil"
-              className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
-                sleepMinutes > 0
-                  ? "border-primary/50 bg-primary/18 text-foreground"
-                  : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
-              )}
-            >
-              <Timer className="h-3.5 w-3.5 text-primary" />
-              <span className="font-mono tabular-nums">
-                {sleepMinutes > 0 ? `${sleepMinutes}m` : "Sommeil"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setWide((v) => !v)}
-              aria-pressed={wide}
-              className={cn(
-                "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
-                wide
-                  ? "border-primary/50 bg-primary/18 text-foreground"
-                  : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
-              )}
-            >
-              {wide ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-              {wide ? "Standard" : "Cinéma"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
-              aria-label="Recharger le lecteur"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.11] bg-surface px-3.5 text-xs font-semibold text-foreground/90 transition-colors hover:border-white/25 active:scale-95"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Recharger</span>
             </button>
           </div>
         </div>
+
+        {/* Panneau Studio Cinéma pliable : Filtres d'image, Halo ambiant, Marque-page, Raccourcis */}
+        {toolbarVisible && studioOpen ? (
+          <div className="mb-4 grid gap-4 rounded-2xl border border-white/[0.1] bg-surface/92 p-4 backdrop-blur-xl lg:grid-cols-3">
+            <div>
+              <p className="mb-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted-foreground">
+                Étalonnage image
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {PLAYER_VIDEO_FILTERS.map((preset) => {
+                  const active = videoFilter === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setVideoFilter(preset.id)}
+                      title={preset.desc}
+                      className={cn(
+                        "h-8 rounded-full px-3 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted-foreground">
+                Teinte du halo cinéma
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {AMBIENT_GLOW_PRESETS.map((preset) => {
+                  const active = glowPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setGlowPreset(preset.id);
+                        if (!ambientGlow) setAmbientGlow(true);
+                      }}
+                      className={cn(
+                        "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+                        active
+                          ? "border-white/30 bg-white/[0.1] text-foreground"
+                          : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                      )}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: preset.swatchHex }}
+                      />
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted-foreground">
+                Noter un moment culte (Ép. {currentProgress?.episode ?? 1})
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSaveMoment();
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  value={momentDraft}
+                  onChange={(e) => setMomentDraft(e.target.value)}
+                  placeholder="Ex. 14:20 combat final incroyable…"
+                  aria-label="Note de moment culte"
+                  maxLength={120}
+                  className="h-9 min-w-0 flex-1 rounded-full border border-white/[0.12] bg-background/80 px-3.5 text-xs text-foreground outline-hidden focus:border-primary"
+                />
+                <button
+                  type="submit"
+                  disabled={!momentDraft.trim()}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+                >
+                  {momentSaved ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <BookmarkPlus className="h-3.5 w-3.5" />
+                  )}
+                  {momentSaved ? "Ajouté" : "Noter"}
+                </button>
+              </form>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1 text-foreground/80">
+                  <Keyboard className="h-3 w-3 text-primary" />
+                  Raccourcis :
+                </span>
+                {PLAYER_SHORTCUTS.map((s) => (
+                  <span key={s.key}>
+                    <kbd className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                      {s.key}
+                    </kbd>{" "}
+                    {s.label.split(" ")[0]}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {/* Scène de projection avec éclairage cinéma (Ambilight) autour du lecteur */}
         <div className="relative">
@@ -562,35 +812,29 @@ function AnimePlayer({
             <div
               aria-hidden="true"
               className={cn(
-                "pointer-events-none absolute -inset-4 -z-10 transition-opacity duration-700 sm:-inset-8 lg:-inset-10",
+                "pointer-events-none absolute -inset-4 -z-10 transform-gpu transition-opacity duration-500 sm:-inset-7",
                 ambientOpacityClass,
               )}
             >
-              {/* Halo chromatique tiré de l'affiche de l'animé */}
-              {coverImage ? (
+              {coverImage && glowPreset === "auto" ? (
                 <img
                   src={coverImage}
                   alt=""
                   referrerPolicy="no-referrer"
-                  className="h-full w-full scale-105 rounded-[2.5rem] object-cover opacity-55 blur-[58px] saturate-150 sm:blur-[72px]"
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full scale-105 rounded-[2rem] object-cover opacity-55 blur-[42px] saturate-140"
                 />
-              ) : null}
-              {/* Halo cinéma principal doux autour du cadre */}
-              <div
-                className="absolute inset-0 rounded-[2.5rem] opacity-40 blur-[68px]"
-                style={{
-                  background:
-                    "radial-gradient(ellipse at 50% 50%, color-mix(in oklab, var(--primary) 72%, transparent), transparent 72%)",
-                }}
-              />
-              {/* Liseré lumineux doux collé au cadre */}
-              <div
-                className="absolute inset-3 rounded-3xl opacity-35 blur-2xl sm:inset-7 lg:inset-9"
-                style={{
-                  background:
-                    "linear-gradient(135deg, color-mix(in oklab, var(--primary) 65%, white 15%), transparent 55%, color-mix(in oklab, var(--primary) 55%, transparent))",
-                }}
-              />
+              ) : (
+                <div
+                  className="absolute inset-0 rounded-[2rem] opacity-50 blur-[44px]"
+                  style={{
+                    background: customGlowHex
+                      ? `radial-gradient(ellipse at 50% 50%, ${customGlowHex}99, transparent 72%)`
+                      : "radial-gradient(ellipse at 50% 50%, color-mix(in oklab, var(--primary) 72%, transparent), transparent 72%)",
+                  }}
+                />
+              )}
             </div>
           ) : null}
 
@@ -601,6 +845,7 @@ function AnimePlayer({
                 ? "border-white/[0.16] shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
                 : "border-white/[0.1] shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
             )}
+            style={videoFilterCss !== "none" ? { filter: videoFilterCss } : undefined}
           >
             <iframe
               ref={iframeRef}

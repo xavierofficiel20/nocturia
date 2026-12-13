@@ -18,18 +18,9 @@ import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
 import { useThemePreferences } from "@/lib/theme";
+import { resolveNavbarLinks } from "@/lib/navbar-preferences";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 import { cn } from "@/lib/utils";
-
-const LINKS = [
-  { to: "/", label: "Accueil" },
-  { to: "/catalogue", label: "Catalogue" },
-  { to: "/saison", label: "Saison" },
-  { to: "/populaires", label: "Populaires" },
-  { to: "/jeux", label: "Jeux" },
-  { to: "/communaute", label: "Communauté" },
-  { to: "/parametres", label: "Paramètres" },
-] as const;
 
 const linkCls =
   "flex h-9 items-center whitespace-nowrap shrink-0 rounded-full px-3.5 text-[13.5px] font-medium text-muted-foreground transition-colors duration-200 hover:bg-white/[0.06] hover:text-foreground";
@@ -43,6 +34,7 @@ export function Navbar() {
   const { user, signOut } = useAuth();
   const { preferences } = useThemePreferences();
   const floatingNav = preferences.navbarStyle === "flottante";
+  const navLinks = resolveNavbarLinks(preferences.navbarItems);
   const devRef = useRef<HTMLDivElement>(null);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
@@ -80,23 +72,23 @@ export function Navbar() {
     <>
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-50 transition-all duration-300",
+          "fixed inset-x-0 top-0 z-50 transition-colors duration-200",
           floatingNav
             ? "lg:px-6 lg:pt-3"
             : scrolled
-              ? "bg-background/78 backdrop-blur-2xl"
+              ? "bg-background/85 backdrop-blur-md"
               : "bg-gradient-to-b from-background/75 via-background/25 to-transparent",
           floatingNav &&
             scrolled &&
-            "bg-background/80 backdrop-blur-2xl lg:bg-transparent lg:backdrop-blur-none",
+            "bg-background/85 backdrop-blur-md lg:bg-transparent lg:backdrop-blur-none",
         )}
       >
         <nav
           aria-label="Navigation principale"
           className={cn(
-            "mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-6 px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:px-10 transition-all duration-300",
+            "mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-6 px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:px-10 transition-colors duration-200",
             floatingNav &&
-              "lg:h-12 lg:w-fit lg:max-w-[1120px] lg:gap-5 lg:rounded-full lg:border lg:border-white/[0.11] lg:bg-surface/82 lg:pl-5 lg:pr-1.5 lg:pt-0 lg:shadow-[0_16px_42px_-16px_rgba(0,0,0,0.85)] lg:backdrop-blur-2xl",
+              "lg:h-12 lg:w-fit lg:max-w-[1120px] lg:gap-5 lg:rounded-full lg:border lg:border-white/[0.11] lg:bg-surface/88 lg:pl-5 lg:pr-1.5 lg:pt-0 lg:shadow-[0_16px_42px_-16px_rgba(0,0,0,0.85)] lg:backdrop-blur-md",
           )}
         >
           {/* Zone 1 : Marque Nocturia */}
@@ -104,19 +96,31 @@ export function Navbar() {
             <Logo className={floatingNav ? "lg:gap-2 lg:text-[17.5px]" : ""} />
           </Link>
 
-          {/* Zone 2 : Navigation Desktop arrondie, sans barre horizontale parasite */}
+          {/* Zone 2 : Navigation Desktop personnalisable */}
           <div className="hidden items-center gap-1 lg:flex">
-            {LINKS.map((l) => (
-              <Link
-                key={l.to}
-                to={l.to}
-                className={cn(linkCls, floatingNav && "lg:h-9 lg:px-3 lg:text-[13px]")}
-                activeProps={{ className: activeCls }}
-                activeOptions={{ exact: l.to === "/" }}
-              >
-                {l.label}
-              </Link>
-            ))}
+            {navLinks.map((l) =>
+              "tab" in l ? (
+                <Link
+                  key={l.id}
+                  to="/outils"
+                  search={{ tab: l.tab }}
+                  className={cn(linkCls, floatingNav && "lg:h-9 lg:px-3 lg:text-[13px]")}
+                  activeProps={{ className: activeCls }}
+                >
+                  {l.label}
+                </Link>
+              ) : (
+                <Link
+                  key={l.id}
+                  to={l.to}
+                  className={cn(linkCls, floatingNav && "lg:h-9 lg:px-3 lg:text-[13px]")}
+                  activeProps={{ className: activeCls }}
+                  activeOptions={{ exact: l.exact }}
+                >
+                  {l.label}
+                </Link>
+              ),
+            )}
           </div>
 
           {/* Zone 3 : Recherche + Profil (tailles harmonisées et boutons arrondis) */}
@@ -217,7 +221,7 @@ export function Navbar() {
               </button>
 
               {devOpen ? (
-                <div className="absolute right-0 top-12 w-60 rounded-2xl border border-white/[0.1] bg-[#111118]/95 p-2 shadow-[0_24px_56px_-16px_rgba(0,0,0,0.85)] backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 top-12 w-60 rounded-2xl border border-white/[0.1] bg-[#111118]/98 p-2 shadow-[0_24px_56px_-16px_rgba(0,0,0,0.85)] backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
                   <p className="px-3 pb-1.5 pt-1.5 font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
                     Mon espace
                   </p>

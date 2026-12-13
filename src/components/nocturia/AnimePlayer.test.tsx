@@ -221,4 +221,56 @@ describe("AnimePlayer ZPLAYER", () => {
       "https://heiwastream.fr/embed/tv/220542/02/04?site=pk_ugCpAa3QbiMFjy7x",
     );
   });
+
+  it("hides and restores the player toolbar tools when clicking the Masquer toggle without setState-in-render warnings", async () => {
+    findHeiwaAnimeFromAniList.mockResolvedValue({
+      matched: true,
+      anime: {
+        tmdb: 220542,
+        type: "tv",
+        title: "The Apothecary Diaries",
+        embedUrl: "https://heiwastream.fr/embed/tv/220542/01/01?site=pk_ugCpAa3QbiMFjy7x",
+      },
+      initialSeason: 1,
+    });
+
+    const { fireEvent } = await import("@testing-library/react");
+    const { ThemeProvider } = await import("@/lib/theme");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      render(
+        <ThemeProvider>
+          <QueryClientProvider
+            client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+          >
+            <AnimePlayer {...props} />
+          </QueryClientProvider>
+        </ThemeProvider>,
+      );
+      await screen.findByTitle("The Apothecary Diaries");
+
+      expect(screen.getByText("Éclairage")).toBeInTheDocument();
+      expect(screen.getByText("Studio")).toBeInTheDocument();
+
+      const hideBtn = screen.getByRole("button", { name: "Masquer les outils du lecteur" });
+      fireEvent.click(hideBtn);
+
+      expect(screen.queryByText("Éclairage")).not.toBeInTheDocument();
+      expect(screen.queryByText("Studio")).not.toBeInTheDocument();
+
+      const showBtn = screen.getByRole("button", { name: "Afficher les outils du lecteur" });
+      fireEvent.click(showBtn);
+
+      expect(screen.getByText("Éclairage")).toBeInTheDocument();
+      expect(screen.getByText("Studio")).toBeInTheDocument();
+
+      const reactSetStateError = errorSpy.mock.calls.some((args) =>
+        args.some((arg) => typeof arg === "string" && arg.includes("Cannot update a component")),
+      );
+      expect(reactSetStateError).toBe(false);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });

@@ -10,6 +10,8 @@ import {
 import { getAvailableProviders, isProviderConfigured, listProviderModels } from "./ai.providers";
 import {
   AI_MODEL,
+  AI_TOOL_COOLDOWN_MS,
+  AI_TOOL_COUNT,
   getActiveModel,
   getGroqKey,
   loadAccountSnapshot,
@@ -313,23 +315,24 @@ async function handleChat(request: Request): Promise<Response> {
         const detail = error instanceof Error ? error.message : String(error);
         console.error("[AI] Échec de l'assistant:", detail);
         const lower = detail.toLowerCase();
-        let message = "L'assistant est momentanément indisponible. Réessaie dans un instant.";
+        let message = "L'assistant est momentanément indisponible. Réessayez dans un instant.";
         if (lower.includes("401") || lower.includes("invalid api key")) {
           message =
-            "La clé Groq est refusée. Vérifie GROQ_API_KEY dans les variables d'environnement.";
+            "L'assistant est temporairement indisponible. Merci de réessayer un peu plus tard.";
         } else if (
           lower.includes("429") ||
           lower.includes("rate limit") ||
           lower.includes("quota")
         ) {
           message =
-            "La limite temporaire de Groq est atteinte. Patiente quelques secondes avant de relancer.";
+            "Beaucoup de demandes en ce moment. Patientez quelques secondes avant de relancer.";
         } else if (lower.includes("403")) {
-          message = "Accès refusé par Groq (403).";
+          message = "Le service de l'assistant ne répond pas pour le moment.";
         } else if (lower.includes("decommission") || lower.includes("model")) {
-          message = "Le modèle Groq est en cours de mise à jour. Réessaie dans un instant.";
+          message = "L'assistant est en cours de mise à jour. Réessayez dans un instant.";
         } else if (lower.includes("timeout") || lower.includes("aborted")) {
-          message = "Groq met trop de temps à répondre. Réessaie avec une question plus courte.";
+          message =
+            "La réponse prend plus de temps que prévu. Essayez avec une demande plus courte.";
         }
         send({ type: "error", message, detail: detail.slice(0, 300) });
         send({ type: "done" });
@@ -546,6 +549,8 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
       configured: groqConfigured,
       provider: "groq",
       cooldownMs: AI_COOLDOWN_MS,
+      toolCooldownMs: AI_TOOL_COOLDOWN_MS,
+      toolsCount: AI_TOOL_COUNT,
       model: getActiveModel(),
       providers: {
         groq: groqConfigured,

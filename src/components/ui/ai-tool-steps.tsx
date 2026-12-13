@@ -2,14 +2,25 @@ import { memo } from "react";
 import { motion } from "motion/react";
 import {
   BookOpen,
+  Building2,
+  CalendarClock,
   Check,
   CircleAlert,
+  Clock,
+  Dices,
   Globe,
+  Layers,
   Loader2,
+  Music,
+  Newspaper,
+  ScanSearch,
   Search,
   Sparkles,
+  Swords,
   TrendingUp,
   User,
+  Users,
+  Wrench,
 } from "lucide-react";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 
@@ -17,7 +28,7 @@ export interface AiToolStep {
   key: string;
   name: string;
   label: string;
-  status: "running" | "done" | "error";
+  status: "waiting" | "running" | "done" | "error";
   summary: string;
 }
 
@@ -27,11 +38,21 @@ const STEP_ICONS: Record<string, typeof Search> = {
   trending: TrendingUp,
   web_search: Globe,
   my_account: User,
+  identify_anime_scene: ScanSearch,
+  search_anime_themes: Music,
+  search_characters: Users,
+  search_studios: Building2,
+  anime_cross_intel: Layers,
+  latest_anime_news: Newspaper,
+  plan_marathon: CalendarClock,
+  compare_animes: Swords,
+  spin_anime_roulette: Dices,
+  open_site_tool: Wrench,
 };
 
 /**
  * Fil d'actions de l'assistant (style 21st.dev agent timeline) :
- * sobre, lisible et sans surcharge de pastilles.
+ * sobre, lisible et transparent sur les pauses inter-outils.
  */
 export const AiToolSteps = memo(function AiToolSteps({ steps }: { steps: AiToolStep[] }) {
   if (steps.length === 0) return null;
@@ -40,6 +61,7 @@ export const AiToolSteps = memo(function AiToolSteps({ steps }: { steps: AiToolS
     <div className="mb-3 space-y-1.5 border-b border-white/[0.06] pb-3">
       {steps.map((step) => {
         const Icon = STEP_ICONS[step.name] ?? Sparkles;
+        const waiting = step.status === "waiting";
         const running = step.status === "running";
         const failed = step.status === "error";
 
@@ -51,7 +73,9 @@ export const AiToolSteps = memo(function AiToolSteps({ steps }: { steps: AiToolS
             transition={{ duration: 0.18 }}
             className="flex items-center gap-2 text-[12px]"
           >
-            {running ? (
+            {waiting ? (
+              <Clock className="h-3.5 w-3.5 shrink-0 animate-pulse text-amber-300" />
+            ) : running ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
             ) : failed ? (
               <CircleAlert className="h-3.5 w-3.5 shrink-0 text-red-400" />
@@ -63,7 +87,7 @@ export const AiToolSteps = memo(function AiToolSteps({ steps }: { steps: AiToolS
 
             <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
 
-            {running ? (
+            {waiting || running ? (
               <TextShimmer className="font-medium">{step.label}</TextShimmer>
             ) : (
               <span
@@ -76,7 +100,13 @@ export const AiToolSteps = memo(function AiToolSteps({ steps }: { steps: AiToolS
             )}
 
             {step.summary ? (
-              <span className="truncate text-muted-foreground/65">· {step.summary}</span>
+              <span
+                className={
+                  waiting ? "truncate text-amber-200/80" : "truncate text-muted-foreground/65"
+                }
+              >
+                · {step.summary}
+              </span>
             ) : null}
           </motion.div>
         );

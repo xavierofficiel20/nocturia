@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   Award,
+  BarChart3,
   Bookmark,
   Camera,
   Check,
   Clock,
+  Crown,
+  Disc3,
+  Download,
   Flame,
   Image as ImageIcon,
   Languages,
   Lock,
   Play,
   Settings,
+  Sparkles,
   Star,
   Trophy,
   Users,
@@ -26,6 +31,11 @@ import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 import { useAllAnimeNotes } from "@/lib/anime-notes";
 import { computeNocturiaBadges, getPlayerRank, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  buildActivityHeatmap,
+  computeStatusBreakdown,
+  getUnlockedProfileTitles,
+} from "@/lib/nocturia-wave2";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profil")({
@@ -80,10 +90,17 @@ function ProfilPage() {
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [bannerPickerOpen, setBannerPickerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "apercu" | "ma-liste" | "trophees" | "personnalisation"
+    "apercu" | "passeport" | "ma-liste" | "trophees" | "personnalisation"
   >("apercu");
+  const [selectedTitleId, setSelectedTitleId] = useState<string>("spectateur");
+  const [backupDownloaded, setBackupDownloaded] = useState(false);
+  const [hydratedNow, setHydratedNow] = useState<number>(0);
   const extras = useNocturiaExtras();
   const allNotes = useAllAnimeNotes();
+
+  useEffect(() => {
+    setHydratedNow(Date.now());
+  }, []);
 
   useEffect(() => {
     if (!activeProfile) {
@@ -91,9 +108,36 @@ function ProfilPage() {
       return;
     }
     setDraft({ name: activeProfile.name, bio: activeProfile.bio ?? "" });
+    try {
+      const savedTitle = window.localStorage.getItem(`nocturia:profile-title:${activeProfile.id}`);
+      if (savedTitle) setSelectedTitleId(savedTitle);
+    } catch {
+      // ignore storage errors
+    }
   }, [activeProfile, navigate]);
 
   const activeProfileId = activeProfile?.id ?? null;
+
+  const activityTimestamps = useMemo(() => {
+    const out: number[] = [];
+    for (const h of watchHistory) {
+      if (h.updatedAt) out.push(h.updatedAt);
+    }
+    for (const w of watchList) {
+      if (w.updatedAt) out.push(w.updatedAt);
+    }
+    for (const r of extras.gameStats.recentRounds) {
+      if (r.playedAt) out.push(r.playedAt);
+    }
+    return out;
+  }, [extras.gameStats.recentRounds, watchHistory, watchList]);
+
+  const statusBreakdown = useMemo(() => computeStatusBreakdown(watchList), [watchList]);
+
+  const heatmapCells = useMemo(() => {
+    if (!hydratedNow) return [];
+    return buildActivityHeatmap(activityTimestamps, 28, hydratedNow);
+  }, [activityTimestamps, hydratedNow]);
 
   const handleAvatarSelect = useCallback(
     (result: PickerResult) => {
@@ -164,12 +208,61 @@ function ProfilPage() {
   });
   const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
   const arcadeRank = getPlayerRank(extras.gameStats.totalXp);
+  const honorTitles = getUnlockedProfileTitles({
+    episodesWatched,
+    watchListCount: watchList.length,
+    xp: extras.gameStats.totalXp,
+    streakDays: extras.streakDays,
+    unlockedBadges: unlockedBadgesCount,
+  });
+  const equippedTitle =
+    honorTitles.find((t) => t.id === selectedTitleId && t.unlocked) ?? honorTitles[0]!;
+
+  const equipHonorTitle = (id: string) => {
+    setSelectedTitleId(id);
+    try {
+      window.localStorage.setItem(`nocturia:profile-title:${activeProfile.id}`, id);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleDownloadProfileBackup = () => {
+    const payload = {
+      app: "nocturia",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      profile: {
+        name: activeProfile.name,
+        bio: activeProfile.bio,
+        honorTitle: equippedTitle.label,
+      },
+      watchList,
+      watchHistory,
+      notes: allNotes,
+      extras,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nocturia-profil-${activeProfile.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "backup"}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupDownloaded(true);
+    window.setTimeout(() => setBackupDownloaded(false), 2200);
+  };
+
+  const topFourShowcase = [...watchList]
+    .sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || b.episode - a.episode)
+    .slice(0, 4);
 
   const TABS: {
-    id: "apercu" | "ma-liste" | "trophees" | "personnalisation";
+    id: "apercu" | "passeport" | "ma-liste" | "trophees" | "personnalisation";
     label: string;
   }[] = [
     { id: "apercu", label: "Aperçu" },
+    { id: "passeport", label: "Passeport" },
     { id: "ma-liste", label: `Ma Liste (${watchList.length})` },
     { id: "trophees", label: `Badges (${unlockedBadgesCount}/12)` },
     { id: "personnalisation", label: "Personnaliser" },
@@ -206,7 +299,7 @@ function ProfilPage() {
       <div className="mx-auto w-full max-w-[1200px] px-4 pb-20 pt-24 sm:px-6 lg:px-10 lg:pt-28">
         <CinemaReveal immediate>
           {/* Carte d'en-tête Cinéma : Bannière + Avatar + Identité + Actions */}
-          <div className="overflow-hidden rounded-[2rem] border border-white/[0.1] bg-surface/85 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
+          <div className="overflow-hidden rounded-[2rem] border border-white/[0.1] bg-surface/92 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.85)] backdrop-blur-md">
             {/* Bannière */}
             <div className="relative h-44 w-full sm:h-56 lg:h-64">
               {bannerUrl ? (
@@ -296,6 +389,10 @@ function ProfilPage() {
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/18 px-3 py-0.5 text-[11px] font-semibold text-primary">
                         <Award className="h-3 w-3" />
                         {arcadeRank.label} · {extras.gameStats.totalXp} XP
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-foreground/90">
+                        <Crown className="h-3 w-3 text-amber-400" />
+                        {equippedTitle.label}
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                         <Languages className="h-3 w-3 text-primary" />
@@ -486,6 +583,234 @@ function ProfilPage() {
                   </div>
                 )}
               </section>
+            </div>
+          ) : null}
+
+          {/* Onglet Passeport Cinéma : Statistiques, Activité 28j, Titres, Top 4 & Export */}
+          {activeTab === "passeport" ? (
+            <div className="mt-8 space-y-6">
+              <div className="grid gap-6 lg:grid-cols-2">
+                {/* Répartition des statuts */}
+                <section className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                  <div className="flex items-center gap-2.5">
+                    <BarChart3 className="h-4 w-4 text-primary" />
+                    <h2 className="font-serif text-xl font-medium text-foreground">
+                      Répartition de ta bibliothèque
+                    </h2>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {statusBreakdown.total} œuvres réparties par avancement.
+                  </p>
+
+                  {statusBreakdown.total > 0 ? (
+                    <>
+                      <div className="mt-5 flex h-3 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                        {statusBreakdown.segments.map((seg) =>
+                          seg.pct > 0 ? (
+                            <div
+                              key={seg.status}
+                              title={`${seg.status} : ${seg.count} (${seg.pct}%)`}
+                              className={cn("h-full transition-all", seg.colorClass)}
+                              style={{ width: `${seg.pct}%` }}
+                            />
+                          ) : null,
+                        )}
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-2.5">
+                        {statusBreakdown.segments.map((seg) => (
+                          <div
+                            key={seg.status}
+                            className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-2.5 text-xs"
+                          >
+                            <span className="inline-flex items-center gap-2 text-muted-foreground">
+                              <span className={cn("h-2.5 w-2.5 rounded-full", seg.colorClass)} />
+                              {seg.status}
+                            </span>
+                            <span className="font-mono font-semibold text-foreground tabular-nums">
+                              {seg.count} ({seg.pct}%)
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-6 text-xs text-muted-foreground">
+                      Ajoute tes premiers animés dans Ma Liste pour voir ta répartition ici.
+                    </p>
+                  )}
+                </section>
+
+                {/* Calendrier d'activité 28 jours */}
+                <section className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <Flame className="h-4 w-4 text-primary" />
+                      <h2 className="font-serif text-xl font-medium text-foreground">
+                        Activité sur 28 jours
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                      Record : {extras.bestStreakDays}j
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Épisodes suivis, reprises et parties d'arcade des 4 dernières semaines.
+                  </p>
+                  <div className="mt-5 grid grid-cols-7 gap-2">
+                    {heatmapCells.map((cell) => (
+                      <div
+                        key={cell.dateKey}
+                        title={`${cell.label} — ${cell.count} activité(s)`}
+                        className={cn(
+                          "flex h-9 flex-col items-center justify-center rounded-xl border font-mono text-[10px] tabular-nums transition-colors",
+                          cell.level === 0
+                            ? "border-white/[0.06] bg-white/[0.02] text-muted-foreground/50"
+                            : cell.level === 1
+                              ? "border-primary/25 bg-primary/20 text-foreground"
+                              : cell.level === 2
+                                ? "border-primary/45 bg-primary/40 text-foreground"
+                                : "border-primary bg-primary text-primary-foreground",
+                        )}
+                      >
+                        {cell.label.split("/")[0]}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              {/* Sélecteur de Titre Honorifique */}
+              <section className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                <div className="flex items-center gap-2.5">
+                  <Crown className="h-4 w-4 text-amber-400" />
+                  <h2 className="font-serif text-xl font-medium text-foreground">
+                    Titres honorifiques
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Choisis le titre affiché sur ton profil parmi ceux que tu as débloqués.
+                </p>
+                <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {honorTitles.map((item) => {
+                    const equipped = equippedTitle.id === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={!item.unlocked}
+                        onClick={() => equipHonorTitle(item.id)}
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                          equipped
+                            ? "border-primary/50 bg-primary/16"
+                            : item.unlocked
+                              ? "border-white/[0.09] bg-white/[0.03] hover:border-white/25"
+                              : "border-white/[0.06] bg-white/[0.01]",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {item.label}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {item.requirement}
+                          </p>
+                        </div>
+                        {equipped ? (
+                          <span className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
+                            Équipé
+                          </span>
+                        ) : !item.unlocked ? (
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Vitrine Top 4 + Sauvegarde JSON & Raccourcis Studio */}
+              <div className="grid gap-6 lg:grid-cols-2">
+                <section className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-serif text-xl font-medium text-foreground">
+                      Vitrine Top 4
+                    </h2>
+                    <Link
+                      to="/outils"
+                      search={{ tab: "tierlist" }}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Créer ma Tier List →
+                    </Link>
+                  </div>
+                  {topFourShowcase.length === 0 ? (
+                    <p className="mt-4 text-xs text-muted-foreground">
+                      Ajoute tes coups de cœur en favoris pour garnir ta vitrine.
+                    </p>
+                  ) : (
+                    <div className="mt-4 grid grid-cols-4 gap-2.5">
+                      {topFourShowcase.map((entry) => (
+                        <Link
+                          key={entry.animeId}
+                          to="/anime/$id"
+                          params={{ id: String(entry.animeId) }}
+                          search={{ season: undefined, episode: undefined }}
+                          className="group overflow-hidden rounded-xl border border-white/[0.1] bg-background"
+                        >
+                          <img
+                            src={entry.coverImage ?? ""}
+                            alt={entry.title}
+                            referrerPolicy="no-referrer"
+                            className="aspect-[2/3] w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="flex flex-col justify-between rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                  <div>
+                    <h2 className="font-serif text-xl font-medium text-foreground">
+                      Studio & Sauvegarde
+                    </h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Exporte ton passeport Nocturia ou crée une carte bilan prête à partager.
+                    </p>
+                  </div>
+                  <div className="mt-5 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleDownloadProfileBackup}
+                      className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+                    >
+                      {backupDownloaded ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      {backupDownloaded ? "Sauvegarde exportée" : "Exporter sauvegarde JSON"}
+                    </button>
+                    <Link
+                      to="/outils"
+                      search={{ tab: "roue" }}
+                      className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-primary" />
+                      Carte Wrapped PNG
+                    </Link>
+                    <Link
+                      to="/outils"
+                      search={{ tab: "jukebox" }}
+                      className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1]"
+                    >
+                      <Disc3 className="h-3.5 w-3.5 text-primary" />
+                      Jukebox OP/ED
+                    </Link>
+                  </div>
+                </section>
+              </div>
             </div>
           ) : null}
 

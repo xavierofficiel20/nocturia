@@ -25,75 +25,84 @@ export function ChristmasSnow() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
   const flakesRef = useRef<Flake[]>([]);
-  const mouseRef = useRef({ x: 0, y: 0 });
+  const mouseRef = useRef({ x: -999, y: -999 });
+  const isDesktopRef = useRef(false);
+  const lastFrameRef = useRef(0);
 
   const createFlakes = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return [];
     const width = canvas.width;
     const height = canvas.height;
-    const isMobile = window.innerWidth < 768;
-    const count = isMobile ? 35 : reducedMotion ? 15 : 80;
+    const isMobile = width < 768;
+    const count = isMobile ? 28 : reducedMotion ? 12 : 55;
 
     return Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
       z: Math.random(),
-      size: Math.random() * 3 + 1,
-      speed: Math.random() * 1 + 0.5,
+      size: Math.random() * 2.6 + 1,
+      speed: Math.random() * 1.1 + 0.5,
       drift: Math.random() * 2 - 1,
       driftSpeed: Math.random() * 0.02 + 0.01,
-      opacity: Math.random() * 0.6 + 0.2,
+      opacity: Math.random() * 0.55 + 0.2,
       sway: Math.random() * Math.PI * 2,
       swaySpeed: Math.random() * 0.02 + 0.01,
     }));
   }, [reducedMotion]);
 
-  const animate = useCallback(() => {
-    if (!enabled) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+  const animate = useCallback(
+    (now: number) => {
+      if (!enabled) return;
+      rafRef.current = requestAnimationFrame(animate);
+      if (now - lastFrameRef.current < 32) return;
+      lastFrameRef.current = now;
 
-    const width = canvas.width;
-    const height = canvas.height;
-    const flakes = flakesRef.current;
-    const { x: mouseX, y: mouseY } = mouseRef.current;
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d");
+      if (!canvas || !ctx) return;
 
-    ctx.clearRect(0, 0, width, height);
+      const width = canvas.width;
+      const height = canvas.height;
+      const flakes = flakesRef.current;
+      const { x: mouseX, y: mouseY } = mouseRef.current;
+      const reactToMouse = !reducedMotion && isDesktopRef.current;
 
-    for (const flake of flakes) {
-      flake.y += flake.speed * (1 + flake.z);
-      flake.x += Math.sin(flake.sway) * flake.drift * 0.5;
-      flake.sway += flake.swaySpeed;
-
-      if (!reducedMotion && window.innerWidth >= 768) {
-        const dx = mouseX - flake.x;
-        const dy = mouseY - flake.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 150) {
-          const force = (150 - dist) / 150;
-          flake.x += (dx / dist) * force * 0.5;
-          flake.y += (dy / dist) * force * 0.3;
-        }
-      }
-
-      if (flake.y > height) {
-        flake.y = -20;
-        flake.x = Math.random() * width;
-      }
-      if (flake.x < 0) flake.x = width;
-      if (flake.x > width) flake.x = 0;
-
-      ctx.globalAlpha = flake.opacity * (0.4 + flake.z * 0.6);
+      ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(flake.x, flake.y, flake.size * (0.5 + flake.z * 0.6), 0, Math.PI * 2);
-      ctx.fill();
-    }
 
-    rafRef.current = requestAnimationFrame(animate);
-  }, [enabled, reducedMotion]);
+      for (const flake of flakes) {
+        flake.y += flake.speed * (1 + flake.z);
+        flake.x += Math.sin(flake.sway) * flake.drift * 0.5;
+        flake.sway += flake.swaySpeed;
+
+        if (reactToMouse) {
+          const dx = mouseX - flake.x;
+          const dy = mouseY - flake.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > 1 && distSq < 22500) {
+            const dist = Math.sqrt(distSq);
+            const force = (150 - dist) / 150;
+            flake.x += (dx / dist) * force * 0.5;
+            flake.y += (dy / dist) * force * 0.3;
+          }
+        }
+
+        if (flake.y > height) {
+          flake.y = -20;
+          flake.x = Math.random() * width;
+        }
+        if (flake.x < 0) flake.x = width;
+        if (flake.x > width) flake.x = 0;
+
+        ctx.globalAlpha = flake.opacity * (0.4 + flake.z * 0.6);
+        ctx.beginPath();
+        ctx.arc(flake.x, flake.y, flake.size * (0.5 + flake.z * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    [enabled, reducedMotion],
+  );
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -110,14 +119,15 @@ export function ChristmasSnow() {
     const resize = () => {
       canvas.width = canvas.parentElement?.clientWidth ?? window.innerWidth;
       canvas.height = canvas.parentElement?.clientHeight ?? window.innerHeight;
+      isDesktopRef.current = canvas.width >= 768;
     };
     resize();
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", resize, { passive: true });
 
     const onMouseMove = (e: MouseEvent) => {
       mouseRef.current = { x: e.clientX, y: e.clientY };
     };
-    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mousemove", onMouseMove, { passive: true });
 
     flakesRef.current = createFlakes();
     if (enabled) {

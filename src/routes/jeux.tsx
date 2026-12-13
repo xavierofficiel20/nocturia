@@ -16,15 +16,22 @@ import {
   Gamepad2,
   HelpCircle,
   Layers,
+  Music2,
   Play,
   RotateCcw,
   Sparkles,
   Star,
   Swords,
   Trophy,
+  Users,
   Zap,
 } from "lucide-react";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import {
+  BlindTestGame,
+  CharacterQuizGame,
+  DailyChallengeGame,
+} from "@/components/nocturia/NewArcadeModes";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import {
   browseQuery,
@@ -44,7 +51,16 @@ export const Route = createFileRoute("/jeux")({
   component: JeuxPage,
 });
 
-type GameId = "blur" | "higher" | "year" | "synopsis" | "studio" | "tournament";
+type GameId =
+  | "blur"
+  | "higher"
+  | "year"
+  | "synopsis"
+  | "studio"
+  | "tournament"
+  | "blindtest"
+  | "characters"
+  | "daily";
 
 interface GameCardDef {
   id: GameId;
@@ -103,6 +119,30 @@ const GAMES: GameCardDef[] = [
     desc: "Quarts, demi-finales et finale : élimine tes adversaires en duel jusqu'à sacrer ton champion.",
     roundsLabel: "7 duels · Champion",
     icon: Swords,
+  },
+  {
+    id: "blindtest",
+    title: "Blind Test OP/ED",
+    subtitle: "Audio en direct",
+    desc: "Écoute de vrais extraits de génériques cultes et retrouve l'animé correspondant parmi 4 propositions.",
+    roundsLabel: "5 pistes audio",
+    icon: Music2,
+  },
+  {
+    id: "characters",
+    title: "Devine le Personnage",
+    subtitle: "Portraits AniList",
+    desc: "Un portrait de héros ou d'antagoniste célèbre s'affiche : identifie-le en 6 manches.",
+    roundsLabel: "6 portraits",
+    icon: Users,
+  },
+  {
+    id: "daily",
+    title: "Défi du Jour",
+    subtitle: "Série quotidienne",
+    desc: "Les mêmes 5 questions pour toute la communauté aujourd'hui avec ta grille emoji à partager.",
+    roundsLabel: "5 questions · 1×/jour",
+    icon: Sparkles,
   },
 ];
 
@@ -204,8 +244,8 @@ function JeuxPage() {
       {!activeGame ? (
         <>
           <PageHeader eyebrow="Arcade Nocturia" title="Mini-Jeux">
-            Six jeux interactifs basés sur le catalogue AniList. Gagne de l'XP, grimpe les rangs et
-            débloque des trophées.
+            Neuf jeux interactifs : quiz visuels, Blind Test musical, portraits AniList et défi du
+            jour. Gagne de l'XP, grimpe les rangs et débloque des trophées.
           </PageHeader>
           <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
             <div className="mb-6 flex flex-wrap items-center gap-2">
@@ -463,6 +503,39 @@ function JeuxPage() {
               pool={pool}
               confettiEnabled={preferences.confettiEnabled}
               onBack={() => setActiveGame(null)}
+            />
+          ) : null}
+
+          {activeGame === "blindtest" ? (
+            <BlindTestGame
+              onFinish={(score, won) => {
+                recordGameRound("blindtest", "Blind Test OP/ED", score, Math.round(score / 10));
+                if (won) fireCelebration(preferences.confettiEnabled);
+              }}
+            />
+          ) : null}
+
+          {activeGame === "characters" ? (
+            <CharacterQuizGame
+              onFinish={(score, won) => {
+                recordGameRound(
+                  "characters",
+                  "Devine le Personnage",
+                  score,
+                  Math.round(score / 10),
+                );
+                if (won) fireCelebration(preferences.confettiEnabled);
+              }}
+            />
+          ) : null}
+
+          {activeGame === "daily" ? (
+            <DailyChallengeGame
+              pool={pool}
+              onFinish={(score, won) => {
+                recordGameRound("daily", "Défi du Jour", score, Math.round(score / 8));
+                if (won) fireCelebration(preferences.confettiEnabled);
+              }}
             />
           ) : null}
         </div>

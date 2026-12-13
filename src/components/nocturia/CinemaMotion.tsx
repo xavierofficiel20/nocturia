@@ -83,15 +83,14 @@ export function CinemaIntro() {
             transition={{ duration: 0.78, delay: 0.24, ease: CINEMA_EASE }}
             className="h-1/2 w-full bg-[#060608]"
           />
-          {/* Titre mis au point au centre puis fondu */}
+          {/* Titre mis au point au centre puis fondu (compositor-only) */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, filter: "blur(10px)" }}
+            initial={{ opacity: 0, scale: 0.96 }}
             animate={{
               opacity: [0, 1, 1, 0],
-              scale: [0.96, 1, 1, 1.03],
-              filter: ["blur(10px)", "blur(0px)", "blur(0px)", "blur(6px)"],
+              scale: [0.96, 1, 1, 1.02],
             }}
-            transition={{ duration: 0.95, times: [0, 0.28, 0.65, 1], ease: CINEMA_EASE }}
+            transition={{ duration: 0.9, times: [0, 0.28, 0.65, 1], ease: CINEMA_EASE }}
             className="absolute inset-0 grid place-items-center"
           >
             <div className="text-center">
@@ -108,13 +107,13 @@ export function CinemaIntro() {
 }
 
 /**
- * Apparition cinéma par mise au point optique (léger flou -> netteté + montée douce).
+ * Apparition fluide basée uniquement sur opacity + transform (60fps GPU).
  */
 export function CinemaReveal({
   children,
   className,
   delay = 0,
-  y = 18,
+  y = 12,
   immediate = false,
 }: {
   children: ReactNode;
@@ -123,12 +122,18 @@ export function CinemaReveal({
   y?: number;
   immediate?: boolean;
 }) {
+  const { preferences } = useThemePreferences();
+
+  if (preferences.reducedMotion || preferences.cinemaMode) {
+    return <div className={className}>{children}</div>;
+  }
+
   if (immediate) {
     return (
       <motion.div
-        initial={{ opacity: 0, y, filter: "blur(6px)" }}
-        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-        transition={{ duration: 0.65, delay, ease: CINEMA_EASE }}
+        initial={{ opacity: 0, y }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, delay, ease: CINEMA_EASE }}
         className={className}
       >
         {children}
@@ -138,10 +143,10 @@ export function CinemaReveal({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y, filter: "blur(5px)" }}
-      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      viewport={{ once: true, amount: 0.08 }}
-      transition={{ duration: 0.6, delay, ease: CINEMA_EASE }}
+      initial={{ opacity: 0, y }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.06 }}
+      transition={{ duration: 0.34, delay, ease: CINEMA_EASE }}
       className={className}
     >
       {children}
@@ -150,7 +155,7 @@ export function CinemaReveal({
 }
 
 /**
- * Ambiance optique floutée issue d'une affiche d'animé (effet salle de projection).
+ * Ambiance douce tirée d'une affiche d'animé (GPU-optimisée).
  */
 export function CinemaAmbientBlur({
   src,
@@ -163,19 +168,23 @@ export function CinemaAmbientBlur({
 }) {
   if (!src) return null;
   const opacityClass =
-    intensity === "subtle" ? "opacity-20" : intensity === "rich" ? "opacity-45" : "opacity-30";
+    intensity === "subtle" ? "opacity-20" : intensity === "rich" ? "opacity-42" : "opacity-28";
   return (
     <div
       aria-hidden="true"
-      className={cn("pointer-events-none absolute inset-0 overflow-hidden select-none", className)}
+      className={cn(
+        "pointer-events-none absolute inset-0 overflow-hidden select-none [contain:strict]",
+        className,
+      )}
     >
       <img
         src={src}
         alt=""
         referrerPolicy="no-referrer"
+        loading="lazy"
         decoding="async"
         className={cn(
-          "h-full w-full scale-125 object-cover blur-[72px] saturate-125 transition-opacity duration-700",
+          "h-full w-full scale-125 transform-gpu object-cover blur-[42px] saturate-125",
           opacityClass,
         )}
       />

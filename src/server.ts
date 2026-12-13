@@ -10,6 +10,7 @@ import { handleDiscordStats } from "./lib/discord.routes";
 import { handleAdminRoutes } from "./lib/admin.routes";
 import { handleAiRoutes } from "./lib/ai.routes";
 import { handleExtrasRoutes } from "./lib/extras.routes";
+import { handleExternalHubRoutes } from "./lib/external-apis.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -94,6 +95,10 @@ export default {
       // 6. Assistant IA (chat en streaming + état du service)
       const aiResponse = await handleAiRoutes(request);
       if (aiResponse) return aiResponse;
+
+      // 6b. Hub API externes (trace.moe, iTunes OP/ED, AniList, Kitsu, AniZip, Wikipedia, Actus FR)
+      const externalHubResponse = await handleExternalHubRoutes(request);
+      if (externalHubResponse) return externalHubResponse;
 
       // 7. API publiques/admin et verrouillage global
       const adminResponse = await handleAdminRoutes(request);

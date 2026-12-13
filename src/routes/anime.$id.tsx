@@ -34,6 +34,7 @@ import {
 } from "@/lib/anilist";
 import AnimePlayer from "@/components/nocturia/AnimePlayer";
 import { AnimeAiPanel } from "@/components/nocturia/AnimeAiPanel";
+import { AnimeIntelPanel } from "@/components/nocturia/AnimeIntelPanel";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { CinemaAmbientBlur, CinemaReveal } from "@/components/nocturia/CinemaMotion";
@@ -103,7 +104,14 @@ function NotFoundAnime() {
   );
 }
 
-const TABS = ["Épisodes", "Personnages", "Recommandations", "Mon avis", "Analyse"] as const;
+const TABS = [
+  "Épisodes",
+  "Musiques & Infos",
+  "Personnages",
+  "Recommandations",
+  "Mon avis",
+  "Analyse",
+] as const;
 type Tab = (typeof TABS)[number];
 
 function AnimePage() {
@@ -150,6 +158,12 @@ function AnimeView({ media }: { media: MediaDetail }) {
     setNote: setMyNote,
   } = useAnimeNote(media.id);
   const hideSynopsis = preferences.spoilerFree && !revealSynopsis;
+
+  useEffect(() => {
+    if (!preferences.showAnimeIntel && tab === "Musiques & Infos") {
+      setTab("Épisodes");
+    }
+  }, [preferences.showAnimeIntel, tab]);
   const trailerFrame = useRef<HTMLIFrameElement>(null);
   const playerSectionRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -740,7 +754,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
           ref={tabsRef}
           className="no-scrollbar inline-flex max-w-full scroll-mt-24 gap-1.5 overflow-x-auto rounded-full border border-white/[0.09] bg-[#111116]/90 p-1.5 backdrop-blur-md"
         >
-          {TABS.map((t) => {
+          {TABS.filter((t) => t !== "Musiques & Infos" || preferences.showAnimeIntel).map((t) => {
             const active = tab === t;
             return (
               <button
@@ -1115,6 +1129,12 @@ function AnimeView({ media }: { media: MediaDetail }) {
                 ) : null}
               </div>
             </div>
+          </div>
+        ) : null}
+
+        {tab === "Musiques & Infos" && preferences.showAnimeIntel ? (
+          <div className="pt-7">
+            <AnimeIntelPanel media={media} />
           </div>
         ) : null}
 

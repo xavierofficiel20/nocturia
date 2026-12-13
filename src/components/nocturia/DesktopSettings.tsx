@@ -5,10 +5,12 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Compass,
   Film,
   GripVertical,
   Home,
   Keyboard,
+  Layers,
   LayoutGrid,
   MonitorPlay,
   Palette,
@@ -23,6 +25,7 @@ import {
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { CinemaReveal, triggerCinemaIntroReplay } from "@/components/nocturia/CinemaMotion";
+import { NavbarCustomizer } from "@/components/nocturia/NavbarCustomizer";
 import {
   BackupControls,
   LivePreviewCard,
@@ -51,7 +54,8 @@ import {
 } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-type DesktopCategory = "ambiance" | "affichage" | "accueil" | "lecture" | "outils";
+type DesktopCategory =
+  "ambiance" | "affichage" | "navigation" | "fonctions" | "accueil" | "lecture" | "outils";
 
 const CATEGORIES: {
   id: DesktopCategory;
@@ -71,10 +75,26 @@ const CATEGORIES: {
   {
     id: "affichage",
     label: "Affichage",
-    desc: "Titres, barre, texte, contraste et cartes",
+    desc: "Titres, texte, contraste et cartes",
     icon: Sliders,
     keywords:
-      "police texte taille flou arrondi grille densite notes survol grain intro romaji japonais titre barre flottante contraste animation reduire liste rapide carrousel",
+      "police texte taille flou arrondi grille densite notes survol grain intro romaji japonais titre contraste animation reduire liste rapide carrousel",
+  },
+  {
+    id: "navigation",
+    label: "Barre de navigation",
+    desc: "Choisir et trier tes raccourcis du haut",
+    icon: Compass,
+    keywords:
+      "navbar barre navigation raccourcis menu liens haut ordre flottante assistant musiques atelier roue tier list dossiers scene",
+  },
+  {
+    id: "fonctions",
+    label: "Fonctionnalités",
+    desc: "Activer ou masquer chaque module du site",
+    icon: Layers,
+    keywords:
+      "fonctionnalites modules musique ambiance fond assistant compagnon citations pied page lecteur outils chrono seance comparateur objectif atelier recherche bandeau info musiques infos desactiver activer",
   },
   {
     id: "accueil",
@@ -89,7 +109,7 @@ const CATEGORIES: {
     desc: "VOSTFR/VF, lecteur, éco et anti-spoiler",
     icon: MonitorPlay,
     keywords:
-      "lecture langue vostfr vf bande annonce trailer son spoiler pause minuteur largeur cinema lumieres tamiser eco donnees batterie",
+      "lecture langue vostfr vf bande annonce trailer son spoiler pause minuteur largeur cinema lumieres tamiser eco donnees batterie outils barre lecteur chrono",
   },
   {
     id: "outils",
@@ -142,6 +162,16 @@ export function DesktopSettings() {
     setPlayerFocusMode,
     setShowRecentlyViewed,
     setConfettiEnabled,
+    setPlayerToolbarVisible,
+    setShowPlayerSessionTimer,
+    setShowAmbientMusic,
+    setShowAiCompanion,
+    setShowFooterQuotes,
+    setShowAnimeIntel,
+    setShowAtelierShortcuts,
+    setShowInfoBanner,
+    setEnableComparator,
+    setEnableSessionGoal,
     toggleHomeBlock,
     moveHomeBlock,
     reorderHomeBlock,
@@ -622,6 +652,119 @@ export function DesktopSettings() {
               </>
             ) : null}
 
+            {activeCategory === "navigation" ? (
+              <>
+                <section className="space-y-6 rounded-3xl border border-white/[0.09] bg-surface p-7">
+                  <div>
+                    <h2 className="text-lg font-semibold text-foreground">
+                      Personnaliser la barre de navigation
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Choisis exactement quels raccourcis apparaissent en haut de Nocturia et dans
+                      quel ordre.
+                    </p>
+                  </div>
+
+                  <SegmentedChoice<NavbarStyle>
+                    label="Style de la barre"
+                    hint="Pleine largeur classique ou barre flottante arrondie."
+                    value={preferences.navbarStyle}
+                    onChange={setNavbarStyle}
+                    options={[
+                      { value: "pleine", label: "Pleine largeur" },
+                      { value: "flottante", label: "Barre flottante" },
+                    ]}
+                  />
+
+                  <NavbarCustomizer />
+                </section>
+              </>
+            ) : null}
+
+            {activeCategory === "fonctions" ? (
+              <>
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
+                  <h2 className="text-lg font-semibold text-foreground">Ambiance et découvertes</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Active ou coupe à tout moment les modules ajoutés sur le site.
+                  </p>
+                  <div className="mt-4 divide-y divide-white/[0.06]">
+                    <SettingSwitchRow
+                      title="Musique de fond calme"
+                      description="Affiche le lecteur de musique d'ambiance discret en bas de l'écran."
+                      checked={preferences.showAmbientMusic}
+                      onCheckedChange={setShowAmbientMusic}
+                    />
+                    <SettingSwitchRow
+                      title="Suggestions de l'assistant"
+                      description="Affiche la petite carte de recommandation discrète en bas de page."
+                      checked={preferences.showAiCompanion}
+                      onCheckedChange={setShowAiCompanion}
+                    />
+                    <SettingSwitchRow
+                      title="Citations d'animés en bas de page"
+                      description="Affiche une citation aléatoire dans le pied de page du site."
+                      checked={preferences.showFooterQuotes}
+                      onCheckedChange={setShowFooterQuotes}
+                    />
+                    <SettingSwitchRow
+                      title="Bandeau d'informations"
+                      description="Affiche les annonces temporaires en bas de l'écran lorsqu'il y en a."
+                      checked={preferences.showInfoBanner}
+                      onCheckedChange={setShowInfoBanner}
+                    />
+                    <SettingSwitchRow
+                      title="Raccourcis de l'Atelier dans la recherche"
+                      description="Propose un accès direct aux outils (Scène, Musiques, Roue, Tier List) dans la recherche."
+                      checked={preferences.showAtelierShortcuts}
+                      onCheckedChange={setShowAtelierShortcuts}
+                    />
+                  </div>
+                </section>
+
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
+                  <h2 className="text-lg font-semibold text-foreground">
+                    Lecteur vidéo et outils avancés
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Contrôle les outils affichés sur le lecteur vidéo et les fiches d'animés.
+                  </p>
+                  <div className="mt-4 divide-y divide-white/[0.06]">
+                    <SettingSwitchRow
+                      title="Barre d'outils du lecteur vidéo"
+                      description="Affiche les boutons Éclairage, Lumières, Focus, Sommeil, Marquer vu et Studio."
+                      checked={preferences.playerToolbarVisible}
+                      onCheckedChange={setPlayerToolbarVisible}
+                    />
+                    <SettingSwitchRow
+                      title="Chronomètre de séance du lecteur"
+                      description="Affiche le temps passé sur l'épisode en cours (Séance 00:00)."
+                      checked={preferences.showPlayerSessionTimer}
+                      onCheckedChange={setShowPlayerSessionTimer}
+                    />
+                    <SettingSwitchRow
+                      title="Onglet Musiques & Infos sur les fiches"
+                      description="Affiche les génériques, thèmes musicaux et statistiques avancées sur chaque animé."
+                      checked={preferences.showAnimeIntel}
+                      onCheckedChange={setShowAnimeIntel}
+                    />
+                    <SettingSwitchRow
+                      title="Comparateur d'animés 1 contre 1"
+                      description="Permet d'épingler et comparer deux animés côte à côte (Shift + D)."
+                      checked={preferences.enableComparator}
+                      onCheckedChange={setEnableComparator}
+                    />
+                    <SettingSwitchRow
+                      title="Objectif de séance"
+                      description="Permet de suivre ton objectif d'épisodes pour la séance en cours (Shift + T)."
+                      checked={preferences.enableSessionGoal}
+                      onCheckedChange={setEnableSessionGoal}
+                    />
+                  </div>
+                </section>
+              </>
+            ) : null}
+
             {activeCategory === "accueil" ? (
               <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
                 <div className="flex items-start justify-between gap-4">
@@ -761,6 +904,18 @@ export function DesktopSettings() {
                 />
 
                 <div className="divide-y divide-white/[0.06]">
+                  <SettingSwitchRow
+                    title="Barre d'outils du lecteur vidéo"
+                    description="Affiche les boutons Éclairage, Lumières, Focus, Sommeil, Marquer vu et Studio."
+                    checked={preferences.playerToolbarVisible}
+                    onCheckedChange={setPlayerToolbarVisible}
+                  />
+                  <SettingSwitchRow
+                    title="Chronomètre de séance"
+                    description="Affiche la durée de la séance en cours juste au-dessus du lecteur."
+                    checked={preferences.showPlayerSessionTimer}
+                    onCheckedChange={setShowPlayerSessionTimer}
+                  />
                   <SettingSwitchRow
                     title="Éclairage cinéma autour du lecteur"
                     description="Diffuse un halo cinématographique doux autour de la vidéo pendant la lecture."

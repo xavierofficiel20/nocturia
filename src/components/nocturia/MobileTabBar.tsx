@@ -17,6 +17,7 @@ import {
   Settings,
   Shuffle,
   User,
+  Wrench,
   X,
 } from "lucide-react";
 import { CINEMA_EASE } from "./CinemaMotion";
@@ -31,10 +32,21 @@ const PRIMARY_TABS = [
 ] as const;
 
 const MORE_PAGES = [
+  {
+    to: "/outils",
+    label: "Atelier",
+    desc: "Retrouver une scène, musiques, Tier List et roue",
+    icon: Wrench,
+  },
   { to: "/populaires", label: "Classement", desc: "Les titres les plus suivis", icon: Flame },
   { to: "/ma-liste", label: "Ma Liste", desc: "En cours, à voir et favoris", icon: Bookmark },
-  { to: "/jeux", label: "Jeux", desc: "Quiz et défis animés", icon: Gamepad2 },
-  { to: "/communaute", label: "Communauté", desc: "Discussions et Discord", icon: MessageSquare },
+  { to: "/jeux", label: "Jeux", desc: "Quiz, Blind Test et défi du jour", icon: Gamepad2 },
+  {
+    to: "/communaute",
+    label: "Communauté",
+    desc: "Discussions, Actus et Discord",
+    icon: MessageSquare,
+  },
   { to: "/profil", label: "Mon Profil", desc: "Statistiques et avatar", icon: User },
   { to: "/parametres", label: "Paramètres", desc: "Thème, lecture et affichage", icon: Settings },
 ] as const;
@@ -89,14 +101,14 @@ export function MobileTabBar() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="absolute inset-0 bg-black/70 backdrop-blur-md"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ duration: 0.32, ease: CINEMA_EASE }}
-              className="relative z-10 rounded-t-3xl border-t border-white/[0.1] bg-[#0e0e14]/95 px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-24px_60px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+              className="relative z-10 rounded-t-3xl border-t border-white/[0.1] bg-[#0e0e14]/98 px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-24px_60px_rgba(0,0,0,0.85)] backdrop-blur-md"
             >
               <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
               <div className="mb-3 flex items-center justify-between px-1">
@@ -172,7 +184,7 @@ export function MobileTabBar() {
 
       <nav
         aria-label="Navigation mobile"
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-white/[0.09] bg-[#09090e]/88 backdrop-blur-2xl pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-white/[0.09] bg-[#09090e]/92 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <div className="mx-auto grid h-[64px] max-w-lg grid-cols-5 items-center px-2">
           {PRIMARY_TABS.map(({ to, label, icon: Icon, exact }) => {

@@ -64,7 +64,7 @@
 :root {
   color-scheme: dark;
   --radius: 1rem;
-  --glass-blur: 24px;
+  --glass-blur: 14px;
   --custom-accent: #8b5cf6;
   --anime-grid-columns-sm: 3;
   --anime-grid-columns-md: 4;
@@ -198,7 +198,9 @@ html[data-font="douce"] body {
 }
 html[data-font="douce"] h1,
 html[data-font="douce"] .nx-display {
-  font-variation-settings: "opsz" 72, "SOFT" 100;
+  font-variation-settings:
+    "opsz" 72,
+    "SOFT" 100;
 }
 
 /* ==========================================================================
@@ -235,9 +237,10 @@ html[data-christmas] body {
   position: fixed;
   inset: 0;
   z-index: 90;
-  opacity: 0.028;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.018;
+  contain: strict;
+  transform: translateZ(0);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;
 }
 
@@ -277,9 +280,9 @@ html[data-film-grain="false"] .cinema-grain {
 }
 
 @utility liquid-glass-pill {
-  background-color: rgba(20, 20, 24, 0.78);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background-color: rgba(20, 20, 24, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(244, 241, 234, 0.11);
 }
 
@@ -345,8 +348,15 @@ html[data-film-grain="false"] .cinema-grain {
   }
 }
 
+.anime-grid > * {
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 330px;
+}
+
 .anime-row > * {
   width: var(--anime-row-card-width);
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 330px;
 }
 @media (max-width: 639px) {
   .anime-row > * {
@@ -436,6 +446,7 @@ html[data-privacy-mode="true"] .nx-privacy-blur:hover {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
+    overscroll-behavior-y: none;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -453,7 +464,9 @@ h1,
   font-family: var(--font-display);
   letter-spacing: -0.025em;
   font-weight: 600;
-  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-variation-settings:
+    "opsz" 72,
+    "SOFT" 40;
 }
 
 h2,

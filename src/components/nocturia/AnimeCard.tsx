@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Film, Play, Plus } from "lucide-react";
 import { episodeCount, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
@@ -15,7 +16,7 @@ interface Props {
   resumeEpisode?: number;
 }
 
-export function AnimeCard({
+export const AnimeCard = memo(function AnimeCard({
   media,
   className,
   rank,
@@ -78,7 +79,7 @@ export function AnimeCard({
     >
       <div
         className={cn(
-          "relative aspect-[2/3] overflow-hidden rounded-2xl bg-surface ring-1 ring-white/[0.09] transition-all duration-300 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          "relative aspect-[2/3] overflow-hidden rounded-2xl bg-surface ring-1 ring-white/[0.09] transition-[transform,box-shadow] duration-200 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring",
           preferences.hoverPreview && "group-hover:-translate-y-1 group-hover:ring-white/25",
         )}
       >
@@ -90,8 +91,8 @@ export function AnimeCard({
             loading="lazy"
             decoding="async"
             className={cn(
-              "h-full w-full object-cover transition-transform duration-500 ease-out",
-              preferences.hoverPreview && "group-hover:scale-[1.045]",
+              "h-full w-full object-cover transition-transform duration-300 ease-out",
+              preferences.hoverPreview && "group-hover:scale-[1.04]",
             )}
           />
         ) : (
@@ -102,11 +103,11 @@ export function AnimeCard({
         )}
 
         {/* Scrim cinéma mesuré + révélation douce au survol sur desktop */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-70 transition-opacity duration-300 group-hover:opacity-90" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-70 transition-opacity duration-200 group-hover:opacity-90" />
 
         {preferences.hoverPreview ? (
-          <div className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-black/25 opacity-0 backdrop-blur-[2px] transition-all duration-300 group-hover:opacity-100 lg:flex">
-            <span className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/60 text-white backdrop-blur-md transition-transform duration-300 group-hover:scale-100">
+          <div className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-black/35 opacity-0 transition-opacity duration-200 group-hover:opacity-100 lg:flex">
+            <span className="grid h-11 w-11 scale-95 place-items-center rounded-full border border-white/25 bg-black/75 text-white transition-transform duration-200 group-hover:scale-100">
               <Play className="ml-0.5 h-4 w-4 fill-current" />
             </span>
           </div>
@@ -120,17 +121,17 @@ export function AnimeCard({
             aria-label={inList ? `Retirer ${title} de ma liste` : `Ajouter ${title} à ma liste`}
             aria-pressed={inList}
             className={cn(
-              "absolute right-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full border backdrop-blur-md transition-all duration-150 active:scale-90",
+              "absolute right-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full border transition-[opacity,background-color,border-color,transform] duration-150 active:scale-90",
               inList
                 ? "border-primary/60 bg-primary text-primary-foreground opacity-100"
-                : "border-white/20 bg-black/60 text-white opacity-90 hover:border-primary/60 hover:bg-primary/80 lg:opacity-0 lg:group-hover:opacity-100",
+                : "border-white/20 bg-black/75 text-white opacity-90 hover:border-primary/60 hover:bg-primary/85 lg:opacity-0 lg:group-hover:opacity-100",
             )}
           >
             {inList ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
           </button>
         ) : null}
 
-        {/* Numéro d'index éditorial discret (sans pilule) */}
+        {/* Numéro d'index éditorial discret */}
         {rank ? (
           <span className="pointer-events-none absolute bottom-2.5 left-3 font-mono text-2xl font-semibold leading-none tracking-tight text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] tabular-nums">
             {String(rank).padStart(2, "0")}
@@ -141,7 +142,7 @@ export function AnimeCard({
         {progress ? (
           <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
             <div
-              className="h-full bg-primary transition-all duration-300"
+              className="h-full bg-primary transition-[width] duration-300"
               style={{ width: `${Math.min(100, Math.max(4, progress.pct))}%` }}
             />
           </div>
@@ -156,7 +157,7 @@ export function AnimeCard({
       </p>
     </Link>
   );
-}
+});
 
 export function CardSkeleton() {
   return (

@@ -29,7 +29,7 @@ export function AiPromptBox({
   disabled = false,
   cooldownRemainingMs,
   cooldownTotalMs,
-  placeholder = "Décrivez une ambiance, un studio, une époque ou une envie…",
+  placeholder = "Dites-moi ce dont vous avez envie : un genre, un titre, un générique…",
   inputRef,
 }: AiPromptBoxProps) {
   const internalRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -62,7 +62,7 @@ export function AiPromptBox({
   };
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/[0.11] bg-[#111115]/92 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.8)] backdrop-blur-2xl transition-colors duration-200 focus-within:border-white/25">
+    <div className="relative overflow-hidden rounded-2xl border border-white/[0.11] bg-[#121218] shadow-[0_18px_44px_-24px_rgba(0,0,0,0.85)] transition-colors duration-200 focus-within:border-white/25">
       {/* Ligne fine de rechargement entre deux requêtes */}
       <AnimatePresence>
         {coolingDown ? (
@@ -90,7 +90,7 @@ export function AiPromptBox({
           onKeyDown={handleKeyDown}
           disabled={disabled}
           placeholder={placeholder}
-          aria-label="Message pour le programmateur"
+          aria-label="Votre message"
           className="max-h-[180px] min-h-[30px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-foreground outline-hidden placeholder:text-muted-foreground/70 disabled:opacity-50"
         />
 
@@ -107,7 +107,7 @@ export function AiPromptBox({
                   className="flex items-center gap-2 truncate font-mono text-[11px] text-muted-foreground tabular-nums"
                 >
                   <Clock className="h-3.5 w-3.5 shrink-0 text-primary" />
-                  <span>Nouvelle demande disponible dans {cooldownSeconds} s</span>
+                  <span>Un instant… prêt dans {cooldownSeconds} s</span>
                 </motion.p>
               ) : busy ? (
                 <motion.p
@@ -118,7 +118,7 @@ export function AiPromptBox({
                   transition={{ duration: 0.16 }}
                   className="truncate text-xs text-muted-foreground"
                 >
-                  Recherche en cours dans le catalogue…
+                  Je cherche ça pour vous…
                 </motion.p>
               ) : (
                 <motion.p

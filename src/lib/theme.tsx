@@ -10,6 +10,13 @@ import {
 } from "react";
 import { AuthContext } from "@/lib/auth";
 import { setPreferredTitleFormat, type TitleFormat } from "@/lib/anilist";
+import {
+  DEFAULT_NAVBAR_ITEMS,
+  moveNavbarItem,
+  normalizeNavbarItems,
+  toggleNavbarItem,
+  type NavbarItemId,
+} from "@/lib/navbar-preferences";
 
 export const THEMES = [
   { id: "violet", label: "Violet", hex: "#8b5cf6" },
@@ -84,6 +91,17 @@ export interface ThemePreferences {
   playerFocusMode: boolean;
   showRecentlyViewed: boolean;
   confettiEnabled: boolean;
+  playerToolbarVisible: boolean;
+  showPlayerSessionTimer: boolean;
+  showAmbientMusic: boolean;
+  showAiCompanion: boolean;
+  showFooterQuotes: boolean;
+  showAnimeIntel: boolean;
+  showAtelierShortcuts: boolean;
+  showInfoBanner: boolean;
+  enableComparator: boolean;
+  enableSessionGoal: boolean;
+  navbarItems: NavbarItemId[];
   homeBlocks: HomeBlockPreference[];
 }
 
@@ -266,6 +284,17 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   playerFocusMode: false,
   showRecentlyViewed: true,
   confettiEnabled: true,
+  playerToolbarVisible: true,
+  showPlayerSessionTimer: true,
+  showAmbientMusic: true,
+  showAiCompanion: true,
+  showFooterQuotes: true,
+  showAnimeIntel: true,
+  showAtelierShortcuts: true,
+  showInfoBanner: true,
+  enableComparator: true,
+  enableSessionGoal: true,
+  navbarItems: [...DEFAULT_NAVBAR_ITEMS],
   homeBlocks: DEFAULT_HOME_BLOCKS.map((block) => ({ ...block })),
 };
 
@@ -304,6 +333,7 @@ export function normalizePreferences(value: unknown): ThemePreferences {
   if (!value || typeof value !== "object") {
     return {
       ...DEFAULT_PREFERENCES,
+      navbarItems: [...DEFAULT_NAVBAR_ITEMS],
       homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
     };
   }
@@ -390,6 +420,26 @@ export function normalizePreferences(value: unknown): ThemePreferences {
     playerFocusMode: bool(candidate.playerFocusMode, DEFAULT_PREFERENCES.playerFocusMode),
     showRecentlyViewed: bool(candidate.showRecentlyViewed, DEFAULT_PREFERENCES.showRecentlyViewed),
     confettiEnabled: bool(candidate.confettiEnabled, DEFAULT_PREFERENCES.confettiEnabled),
+    playerToolbarVisible: bool(
+      candidate.playerToolbarVisible,
+      DEFAULT_PREFERENCES.playerToolbarVisible,
+    ),
+    showPlayerSessionTimer: bool(
+      candidate.showPlayerSessionTimer,
+      DEFAULT_PREFERENCES.showPlayerSessionTimer,
+    ),
+    showAmbientMusic: bool(candidate.showAmbientMusic, DEFAULT_PREFERENCES.showAmbientMusic),
+    showAiCompanion: bool(candidate.showAiCompanion, DEFAULT_PREFERENCES.showAiCompanion),
+    showFooterQuotes: bool(candidate.showFooterQuotes, DEFAULT_PREFERENCES.showFooterQuotes),
+    showAnimeIntel: bool(candidate.showAnimeIntel, DEFAULT_PREFERENCES.showAnimeIntel),
+    showAtelierShortcuts: bool(
+      candidate.showAtelierShortcuts,
+      DEFAULT_PREFERENCES.showAtelierShortcuts,
+    ),
+    showInfoBanner: bool(candidate.showInfoBanner, DEFAULT_PREFERENCES.showInfoBanner),
+    enableComparator: bool(candidate.enableComparator, DEFAULT_PREFERENCES.enableComparator),
+    enableSessionGoal: bool(candidate.enableSessionGoal, DEFAULT_PREFERENCES.enableSessionGoal),
+    navbarItems: normalizeNavbarItems(candidate.navbarItems),
     homeBlocks: normalizeHomeBlocks(candidate.homeBlocks),
   };
 }
@@ -516,6 +566,19 @@ interface ThemePreferencesContextValue {
   setPlayerFocusMode: (enabled: boolean) => void;
   setShowRecentlyViewed: (enabled: boolean) => void;
   setConfettiEnabled: (enabled: boolean) => void;
+  setPlayerToolbarVisible: (enabled: boolean) => void;
+  setShowPlayerSessionTimer: (enabled: boolean) => void;
+  setShowAmbientMusic: (enabled: boolean) => void;
+  setShowAiCompanion: (enabled: boolean) => void;
+  setShowFooterQuotes: (enabled: boolean) => void;
+  setShowAnimeIntel: (enabled: boolean) => void;
+  setShowAtelierShortcuts: (enabled: boolean) => void;
+  setShowInfoBanner: (enabled: boolean) => void;
+  setEnableComparator: (enabled: boolean) => void;
+  setEnableSessionGoal: (enabled: boolean) => void;
+  toggleNavbarShortcut: (id: NavbarItemId) => void;
+  moveNavbarShortcut: (id: NavbarItemId, direction: "left" | "right") => void;
+  resetNavbarShortcuts: () => void;
   toggleHomeBlock: (id: HomeBlockId) => void;
   moveHomeBlock: (id: HomeBlockId, direction: "up" | "down") => void;
   reorderHomeBlock: (sourceId: HomeBlockId, targetId: HomeBlockId) => void;
@@ -564,6 +627,19 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   setPlayerFocusMode: () => {},
   setShowRecentlyViewed: () => {},
   setConfettiEnabled: () => {},
+  setPlayerToolbarVisible: () => {},
+  setShowPlayerSessionTimer: () => {},
+  setShowAmbientMusic: () => {},
+  setShowAiCompanion: () => {},
+  setShowFooterQuotes: () => {},
+  setShowAnimeIntel: () => {},
+  setShowAtelierShortcuts: () => {},
+  setShowInfoBanner: () => {},
+  setEnableComparator: () => {},
+  setEnableSessionGoal: () => {},
+  toggleNavbarShortcut: () => {},
+  moveNavbarShortcut: () => {},
+  resetNavbarShortcuts: () => {},
   toggleHomeBlock: () => {},
   moveHomeBlock: () => {},
   reorderHomeBlock: () => {},
@@ -588,6 +664,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const user = authCtx?.user ?? null;
   const [preferences, setPreferences] = useState<ThemePreferences>(() => ({
     ...DEFAULT_PREFERENCES,
+    navbarItems: [...DEFAULT_NAVBAR_ITEMS],
     homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
   }));
   const [ready, setReady] = useState(false);
@@ -830,6 +907,67 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferences((current) => ({ ...current, confettiEnabled }));
   }, []);
 
+  const setPlayerToolbarVisible = useCallback((playerToolbarVisible: boolean) => {
+    setPreferences((current) => ({ ...current, playerToolbarVisible }));
+  }, []);
+
+  const setShowPlayerSessionTimer = useCallback((showPlayerSessionTimer: boolean) => {
+    setPreferences((current) => ({ ...current, showPlayerSessionTimer }));
+  }, []);
+
+  const setShowAmbientMusic = useCallback((showAmbientMusic: boolean) => {
+    setPreferences((current) => ({ ...current, showAmbientMusic }));
+  }, []);
+
+  const setShowAiCompanion = useCallback((showAiCompanion: boolean) => {
+    setPreferences((current) => ({ ...current, showAiCompanion }));
+  }, []);
+
+  const setShowFooterQuotes = useCallback((showFooterQuotes: boolean) => {
+    setPreferences((current) => ({ ...current, showFooterQuotes }));
+  }, []);
+
+  const setShowAnimeIntel = useCallback((showAnimeIntel: boolean) => {
+    setPreferences((current) => ({ ...current, showAnimeIntel }));
+  }, []);
+
+  const setShowAtelierShortcuts = useCallback((showAtelierShortcuts: boolean) => {
+    setPreferences((current) => ({ ...current, showAtelierShortcuts }));
+  }, []);
+
+  const setShowInfoBanner = useCallback((showInfoBanner: boolean) => {
+    setPreferences((current) => ({ ...current, showInfoBanner }));
+  }, []);
+
+  const setEnableComparator = useCallback((enableComparator: boolean) => {
+    setPreferences((current) => ({ ...current, enableComparator }));
+  }, []);
+
+  const setEnableSessionGoal = useCallback((enableSessionGoal: boolean) => {
+    setPreferences((current) => ({ ...current, enableSessionGoal }));
+  }, []);
+
+  const toggleNavbarShortcut = useCallback((id: NavbarItemId) => {
+    setPreferences((current) => ({
+      ...current,
+      navbarItems: toggleNavbarItem(current.navbarItems, id),
+    }));
+  }, []);
+
+  const moveNavbarShortcut = useCallback((id: NavbarItemId, direction: "left" | "right") => {
+    setPreferences((current) => ({
+      ...current,
+      navbarItems: moveNavbarItem(current.navbarItems, id, direction),
+    }));
+  }, []);
+
+  const resetNavbarShortcuts = useCallback(() => {
+    setPreferences((current) => ({
+      ...current,
+      navbarItems: [...DEFAULT_NAVBAR_ITEMS],
+    }));
+  }, []);
+
   const toggleHomeBlock = useCallback((id: HomeBlockId) => {
     setPreferences((current) => ({
       ...current,
@@ -892,6 +1030,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resetAll = useCallback(() => {
     const defaults = {
       ...DEFAULT_PREFERENCES,
+      navbarItems: [...DEFAULT_NAVBAR_ITEMS],
       homeBlocks: DEFAULT_PREFERENCES.homeBlocks.map((block) => ({ ...block })),
     };
     setPreferredTitleFormat(defaults.titleFormat);
@@ -939,6 +1078,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setPlayerFocusMode,
       setShowRecentlyViewed,
       setConfettiEnabled,
+      setPlayerToolbarVisible,
+      setShowPlayerSessionTimer,
+      setShowAmbientMusic,
+      setShowAiCompanion,
+      setShowFooterQuotes,
+      setShowAnimeIntel,
+      setShowAtelierShortcuts,
+      setShowInfoBanner,
+      setEnableComparator,
+      setEnableSessionGoal,
+      toggleNavbarShortcut,
+      moveNavbarShortcut,
+      resetNavbarShortcuts,
       toggleHomeBlock,
       moveHomeBlock,
       reorderHomeBlock,
@@ -986,6 +1138,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setPlayerFocusMode,
       setShowRecentlyViewed,
       setConfettiEnabled,
+      setPlayerToolbarVisible,
+      setShowPlayerSessionTimer,
+      setShowAmbientMusic,
+      setShowAiCompanion,
+      setShowFooterQuotes,
+      setShowAnimeIntel,
+      setShowAtelierShortcuts,
+      setShowInfoBanner,
+      setEnableComparator,
+      setEnableSessionGoal,
+      toggleNavbarShortcut,
+      moveNavbarShortcut,
+      resetNavbarShortcuts,
       toggleHomeBlock,
       moveHomeBlock,
       reorderHomeBlock,

@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarDays,
+  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -25,6 +26,7 @@ import {
   type Media,
   type Season,
 } from "@/lib/anilist";
+import { generateAiringIcs } from "@/lib/nocturia-tools";
 import { PageHeader, ErrorNote } from "@/components/nocturia/PageHeader";
 import { GlassSelect } from "@/components/nocturia/GlassSelect";
 import { AnimeGrid } from "@/components/nocturia/AnimeCard";
@@ -319,6 +321,54 @@ function Saison() {
                 Calendrier
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const baseNow = nowMs ?? Date.now();
+                const airingItems = filteredMedia.flatMap((m) => {
+                  const next = m.nextAiringEpisode;
+                  if (
+                    !next ||
+                    typeof next.timeUntilAiring !== "number" ||
+                    next.timeUntilAiring <= 0
+                  )
+                    return [];
+                  return [
+                    {
+                      id: m.id,
+                      title: titleOf(m),
+                      episode: next.episode,
+                      airingAtMs: baseNow + next.timeUntilAiring * 1000,
+                      durationMinutes: 24,
+                      url:
+                        typeof window !== "undefined"
+                          ? `${window.location.origin}/anime/${m.id}`
+                          : undefined,
+                    },
+                  ];
+                });
+                if (airingItems.length === 0) return;
+                const ics = generateAiringIcs(
+                  airingItems,
+                  `Nocturia — ${SEASON_LABELS[season]} ${year}`,
+                  baseNow,
+                );
+                const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `nocturia-${season.toLowerCase()}-${year}.ics`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              disabled={seasonStats.airingCount === 0}
+              title="Exporter les prochaines sorties dans Google Calendar ou Apple Calendrier"
+              className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 disabled:opacity-40"
+            >
+              <CalendarPlus className="h-3.5 w-3.5 text-primary" />
+              Export .ics
+            </button>
 
             <GlassSelect
               label="Année"

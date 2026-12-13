@@ -84,7 +84,7 @@ export function AnimeComparatorModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-black/78 backdrop-blur-xl"
+            className="absolute inset-0 bg-black/78 backdrop-blur-sm"
           />
 
           <motion.div
@@ -92,7 +92,7 @@ export function AnimeComparatorModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.24, ease: CINEMA_EASE }}
-            className="relative z-10 max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/[0.12] bg-[#111119]/96 p-5 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.95)] backdrop-blur-2xl sm:p-7"
+            className="relative z-10 max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/[0.12] bg-[#111119] p-5 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.95)] sm:p-7"
           >
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -102,10 +102,10 @@ export function AnimeComparatorModal({
                 </span>
                 <div>
                   <h2 className="font-serif text-xl font-medium text-foreground sm:text-2xl">
-                    Comparateur 1v1
+                    Comparer deux animés
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Compare deux animés côte à côte pour choisir ton prochain visionnage.
+                    Mettez deux séries côte à côte pour choisir plus facilement.
                   </p>
                 </div>
               </div>

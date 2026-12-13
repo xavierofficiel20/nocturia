@@ -1,21 +1,56 @@
-import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Search, Shuffle, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import {
+  Bookmark,
+  BookmarkCheck,
+  Check,
+  Copy,
+  EyeOff,
+  LayoutGrid,
+  List,
+  Plus,
+  Scale,
+  Search,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   browseQuery,
   FORMAT_LABELS,
   GENRES,
+  genreLabel,
+  scoreOf,
   SEASON_LABELS,
   SORTS,
+  titleOf,
+  type Media,
   type Season,
 } from "@/lib/anilist";
+import { stripHtmlToPlainText } from "@/lib/nocturia-tools";
 import { PageHeader, ErrorNote } from "@/components/nocturia/PageHeader";
 import { GlassSelect } from "@/components/nocturia/GlassSelect";
 import { AnimeGrid } from "@/components/nocturia/AnimeCard";
 import { Pagination } from "@/components/nocturia/Pagination";
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { useProfile } from "@/lib/profiles";
+import { useThemePreferences } from "@/lib/theme";
+import { openComparatorModal, toggleCompareAnime, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  addSavedPreset,
+  DECADE_OPTIONS,
+  filterCatalogueMedia,
+  formatCatalogueExportList,
+  normalizeSavedPresets,
+  removeSavedPreset,
+  type DecadeId,
+  type SavedCataloguePreset,
+} from "@/lib/nocturia-wave2";
 import { cn } from "@/lib/utils";
 
 interface CatalogueSearch {
@@ -29,6 +64,13 @@ interface CatalogueSearch {
 }
 
 const SEASONS = Object.keys(SEASON_LABELS) as Season[];
+const PRESETS_STORAGE_KEY = "nocturia:catalogue-presets.v1";
+const MIN_SCORE_OPTIONS = [
+  { value: 0, label: "Toutes notes" },
+  { value: 7, label: "7.0+" },
+  { value: 8, label: "8.0+" },
+  { value: 8.5, label: "8.5+" },
+] as const;
 
 export const Route = createFileRoute("/catalogue")({
   validateSearch: (s: Record<string, unknown>): CatalogueSearch => {
@@ -51,7 +93,7 @@ export const Route = createFileRoute("/catalogue")({
       {
         name: "description",
         content:
-          "Explore tout le catalogue d'animés : recherche, genres, années, saisons et formats.",
+          "Explore tout le catalogue d'animés : recherche, genres, années, saisons, filtres sauvegardés et vue détaillée.",
       },
       { property: "og:title", content: "Catalogue — Nocturia" },
       { property: "og:description", content: "Recherche et filtre des milliers d'animés." },
@@ -145,22 +187,232 @@ const MOOD_PRESETS: MoodPreset[] = [
     },
     isActive: (s) => s.genre === "Sci-Fi",
   },
+  {
+    id: "mystery",
+    label: "Mystère",
+    patch: {
+      genre: "Mystery",
+      sort: "SCORE_DESC",
+      format: undefined,
+      year: undefined,
+      season: undefined,
+    },
+    isActive: (s) => s.genre === "Mystery",
+  },
+  {
+    id: "sol",
+    label: "Slice of Life",
+    patch: {
+      genre: "Slice of Life",
+      sort: "SCORE_DESC",
+      format: undefined,
+      year: undefined,
+      season: undefined,
+    },
+    isActive: (s) => s.genre === "Slice of Life",
+  },
 ];
+
+function CatalogueDetailedList({
+  items,
+  watchedIds,
+  compareIds,
+  onQuickAdd,
+  onToggleCompare,
+}: {
+  items: readonly Media[];
+  watchedIds: ReadonlySet<number>;
+  compareIds: ReadonlySet<number>;
+  onQuickAdd: (media: Media) => void;
+  onToggleCompare: (media: Media) => void;
+}) {
+  const { preferences } = useThemePreferences();
+
+  return (
+    <div className="space-y-3">
+      {items.map((media) => {
+        const title = titleOf(media, preferences.titleFormat);
+        const score = scoreOf(media);
+        const inList = watchedIds.has(media.id);
+        const inCompare = compareIds.has(media.id);
+        const synopsis = preferences.spoilerFree
+          ? "Mode anti-spoiler actif — ouvre la fiche pour lire le synopsis."
+          : stripHtmlToPlainText(media.description).slice(0, 220);
+        const studio = media.studios?.nodes[0]?.name ?? null;
+
+        return (
+          <article
+            key={media.id}
+            className="group flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-surface/80 p-3.5 transition-colors hover:border-white/[0.18] sm:flex-row sm:items-center sm:p-4"
+          >
+            <Link
+              to="/anime/$id"
+              params={{ id: String(media.id) }}
+              search={{ season: undefined, episode: undefined }}
+              className="flex shrink-0 items-center gap-3.5 sm:block"
+            >
+              <img
+                src={media.coverImage.large ?? media.coverImage.extraLarge ?? ""}
+                alt={title}
+                referrerPolicy="no-referrer"
+                className={cn(
+                  "h-28 w-20 shrink-0 rounded-xl object-cover ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-[1.03]",
+                  preferences.privacyMode && "blur-md",
+                )}
+              />
+              <div className="min-w-0 sm:hidden">
+                <h3 className="line-clamp-2 font-serif text-lg font-medium text-foreground">
+                  {title}
+                </h3>
+                <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">
+                  {[
+                    score ? `★ ${score}` : null,
+                    media.seasonYear,
+                    media.episodes ? `${media.episodes} ép.` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+            </Link>
+
+            <div className="min-w-0 flex-1">
+              <div className="hidden items-start justify-between gap-3 sm:flex">
+                <Link
+                  to="/anime/$id"
+                  params={{ id: String(media.id) }}
+                  search={{ season: undefined, episode: undefined }}
+                  className="min-w-0"
+                >
+                  <h3 className="truncate font-serif text-xl font-medium text-foreground transition-colors group-hover:text-primary">
+                    {title}
+                  </h3>
+                </Link>
+                {score ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/14 px-2.5 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                    <Star className="h-3 w-3 fill-primary text-primary" />
+                    {score}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-1 hidden flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums sm:flex">
+                {media.format ? <span>{FORMAT_LABELS[media.format] ?? media.format}</span> : null}
+                {media.seasonYear ? <span>· {media.seasonYear}</span> : null}
+                {media.episodes ? <span>· {media.episodes} ép.</span> : null}
+                {studio ? <span>· {studio}</span> : null}
+              </div>
+
+              {synopsis ? (
+                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                  {synopsis}
+                  {!preferences.spoilerFree && synopsis.length >= 220 ? "…" : ""}
+                </p>
+              ) : null}
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {media.genres.slice(0, 4).map((g) => (
+                    <span
+                      key={g}
+                      className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[11px] text-muted-foreground"
+                    >
+                      {genreLabel(g)}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onQuickAdd(media)}
+                    aria-label={
+                      inList ? `${title} déjà dans Ma Liste` : `Ajouter ${title} à Ma Liste`
+                    }
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95",
+                      inList
+                        ? "border-primary/45 bg-primary/18 text-foreground"
+                        : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                    )}
+                  >
+                    {inList ? (
+                      <BookmarkCheck className="h-3.5 w-3.5 text-primary" />
+                    ) : (
+                      <Bookmark className="h-3.5 w-3.5" />
+                    )}
+                    <span>{inList ? "Dans Ma Liste" : "Suivre"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleCompare(media)}
+                    aria-label={`Comparer ${title}`}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95",
+                      inCompare
+                        ? "border-primary/45 bg-primary/18 text-foreground"
+                        : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                    )}
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    <span>{inCompare ? "Comparé" : "Comparer"}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
 
 function Catalogue() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const { watchList, addToWatchList } = useProfile();
+  const { preferences } = useThemePreferences();
+  const extras = useNocturiaExtras();
+
   const [text, setText] = useState(search.q ?? "");
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [decade, setDecade] = useState<DecadeId>("all");
+  const [minScore, setMinScore] = useState<number>(0);
+  const [shortOnly, setShortOnly] = useState(false);
+  const [hideWatched, setHideWatched] = useState(false);
+  const [excludeGenres, setExcludeGenres] = useState<string[]>([]);
+  const [savedPresets, setSavedPresets] = useState<SavedCataloguePreset[]>([]);
+  const [presetName, setPresetName] = useState("");
+  const [savingPresetOpen, setSavingPresetOpen] = useState(false);
+  const [copiedList, setCopiedList] = useState(false);
   const page = search.page ?? 1;
 
-  const activeFilterCount = [
-    search.genre,
-    search.year,
-    search.season,
-    search.format,
-    search.sort,
-  ].filter(Boolean).length;
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (raw) setSavedPresets(normalizeSavedPresets(JSON.parse(raw)));
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const persistPresets = (next: SavedCataloguePreset[]) => {
+    setSavedPresets(next);
+    try {
+      window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+  };
+
+  const activeFilterCount =
+    [search.genre, search.year, search.season, search.format, search.sort].filter(Boolean).length +
+    (decade !== "all" ? 1 : 0) +
+    (minScore > 0 ? 1 : 0) +
+    (shortOnly ? 1 : 0) +
+    (hideWatched ? 1 : 0) +
+    excludeGenres.length;
 
   const set = (patch: Partial<CatalogueSearch>) =>
     navigate({
@@ -171,7 +423,49 @@ function Catalogue() {
 
   const resetFilters = () => {
     setText("");
+    setDecade("all");
+    setMinScore(0);
+    setShortOnly(false);
+    setHideWatched(false);
+    setExcludeGenres([]);
     navigate({ to: ".", search: {}, replace: true });
+  };
+
+  const handleSavePreset = () => {
+    const clean = presetName.trim();
+    if (!clean) return;
+    const next = addSavedPreset(savedPresets, {
+      name: clean,
+      ...(search.q ? { q: search.q } : {}),
+      ...(search.genre ? { genre: search.genre } : {}),
+      ...(search.year ? { year: search.year } : {}),
+      ...(search.season ? { season: search.season } : {}),
+      ...(search.format ? { format: search.format } : {}),
+      ...(search.sort ? { sort: search.sort } : {}),
+      ...(minScore > 0 ? { minScore } : {}),
+      ...(decade !== "all" ? { decade } : {}),
+    });
+    persistPresets(next);
+    setPresetName("");
+    setSavingPresetOpen(false);
+  };
+
+  const applySavedPreset = (preset: SavedCataloguePreset) => {
+    setText(preset.q ?? "");
+    setDecade(preset.decade ?? "all");
+    setMinScore(preset.minScore ?? 0);
+    navigate({
+      to: ".",
+      search: {
+        q: preset.q,
+        genre: preset.genre,
+        year: preset.year,
+        season: preset.season,
+        format: preset.format,
+        sort: preset.sort,
+      },
+      replace: true,
+    });
   };
 
   useEffect(() => {
@@ -194,8 +488,74 @@ function Catalogue() {
     }),
   );
 
+  const watchedIds = useMemo(() => new Set(watchList.map((w) => w.animeId)), [watchList]);
+  const compareIds = useMemo(
+    () => new Set(extras.compareItems.map((c) => c.id)),
+    [extras.compareItems],
+  );
+
+  const filteredMedia = useMemo(() => {
+    const source = data?.media ?? [];
+    return filterCatalogueMedia(source, {
+      minScore,
+      excludeGenres,
+      hideIds: hideWatched ? watchedIds : undefined,
+      decade,
+      maxEpisodes: shortOnly ? 13 : 0,
+    });
+  }, [data?.media, minScore, excludeGenres, hideWatched, watchedIds, decade, shortOnly]);
+
+  const toggleExcludeGenre = (genreValue: string) => {
+    setExcludeGenres((prev) =>
+      prev.includes(genreValue) ? prev.filter((g) => g !== genreValue) : [...prev, genreValue],
+    );
+  };
+
+  const handleQuickAddWatchList = (media: Media) => {
+    if (watchedIds.has(media.id)) return;
+    void addToWatchList({
+      animeId: media.id,
+      title: titleOf(media, preferences.titleFormat),
+      coverImage: media.coverImage.large ?? media.coverImage.extraLarge ?? null,
+      status: "À voir",
+      episode: 1,
+      totalEpisodes: media.episodes ?? 12,
+      language: preferences.defaultLanguage ?? "VOSTFR",
+      isFavorite: false,
+    });
+  };
+
+  const handleToggleCompare = (media: Media) => {
+    const added = toggleCompareAnime({
+      id: media.id,
+      title: titleOf(media, preferences.titleFormat),
+      coverImage: media.coverImage.large ?? media.coverImage.extraLarge ?? null,
+      score: media.averageScore,
+      episodes: media.episodes ?? 0,
+      year: media.seasonYear,
+      format: media.format,
+      popularity: media.popularity,
+      studio: media.studios?.nodes[0]?.name ?? null,
+      genres: media.genres,
+    });
+    if (added && extras.compareItems.length >= 1) {
+      openComparatorModal();
+    }
+  };
+
+  const handleCopyVisibleList = async () => {
+    if (filteredMedia.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(formatCatalogueExportList(filteredMedia));
+      setCopiedList(true);
+      window.setTimeout(() => setCopiedList(false), 2000);
+    } catch {
+      // Clipboard may be unavailable
+    }
+  };
+
   const handleSurpriseFromResults = () => {
-    const pool = data?.media ?? [];
+    const pool = filteredMedia;
     if (pool.length === 0) return;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     if (!pick) return;
@@ -210,7 +570,7 @@ function Catalogue() {
     <div>
       <PageHeader eyebrow="Archives" title="Catalogue">
         {data
-          ? `${data.pageInfo.total.toLocaleString("fr-FR")} œuvres répertoriées — filtrez par genre, époque, saison ou format.`
+          ? `${data.pageInfo.total.toLocaleString("fr-FR")} œuvres répertoriées — filtrez par genre, époque, note ou sauvegardez vos recherches.`
           : "Explorez l'ensemble du répertoire d'animation."}
       </PageHeader>
 
@@ -241,8 +601,21 @@ function Catalogue() {
 
             <button
               type="button"
+              onClick={() => setViewMode((v) => (v === "grid" ? "list" : "grid"))}
+              aria-label={viewMode === "grid" ? "Passer en vue liste" : "Passer en vue grille"}
+              className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/[0.11] bg-[#111116] text-foreground active:scale-95"
+            >
+              {viewMode === "grid" ? (
+                <List className="h-4 w-4" />
+              ) : (
+                <LayoutGrid className="h-4 w-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleSurpriseFromResults}
-              disabled={!data?.media.length}
+              disabled={filteredMedia.length === 0}
               aria-label="Choisir un animé au hasard dans ce filtre"
               className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/[0.11] bg-[#111116] text-primary active:scale-95 disabled:opacity-40"
             >
@@ -291,13 +664,13 @@ function Catalogue() {
                 </button>
               );
             })}
-            {GENRES.slice(0, 8).map((g) => {
-              const active = search.genre === g.value;
+            {DECADE_OPTIONS.filter((d) => d.id !== "all").map((d) => {
+              const active = decade === d.id;
               return (
                 <button
-                  key={g.value}
+                  key={d.id}
                   type="button"
-                  onClick={() => set({ genre: active ? undefined : g.value })}
+                  onClick={() => setDecade(active ? "all" : d.id)}
                   className={cn(
                     "h-10 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors",
                     active
@@ -305,7 +678,7 @@ function Catalogue() {
                       : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground",
                   )}
                 >
-                  {g.label}
+                  {d.label}
                 </button>
               );
             })}
@@ -323,14 +696,14 @@ function Catalogue() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="absolute inset-0 bg-black/75 backdrop-blur-md"
+                className="absolute inset-0 bg-black/75 backdrop-blur-sm"
               />
               <motion.div
                 initial={{ y: "100%" }}
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}
                 transition={{ duration: 0.3, ease: CINEMA_EASE }}
-                className="relative z-10 rounded-t-3xl border-t border-white/[0.1] bg-[#0f0f13]/95 px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-2xl"
+                className="relative z-10 max-h-[85svh] overflow-y-auto rounded-t-3xl border-t border-white/[0.1] bg-[#0f0f13] px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-3"
               >
                 <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
                 <div className="mb-4 flex items-center justify-between">
@@ -340,6 +713,7 @@ function Catalogue() {
                   <button
                     type="button"
                     onClick={() => setMobileSheetOpen(false)}
+                    aria-label="Fermer"
                     className="grid h-9 w-9 place-items-center rounded-full border border-white/[0.1] text-muted-foreground"
                   >
                     <X className="h-4 w-4" />
@@ -389,6 +763,41 @@ function Catalogue() {
                       ...SORTS.filter((s) => s.value !== "POPULARITY_DESC" || search.q),
                     ]}
                   />
+                  <GlassSelect
+                    label="Note minimale"
+                    value={String(minScore)}
+                    onChange={(v) => setMinScore(Number(v) || 0)}
+                    options={MIN_SCORE_OPTIONS.map((o) => ({
+                      value: String(o.value),
+                      label: o.label,
+                    }))}
+                  />
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShortOnly((v) => !v)}
+                      className={cn(
+                        "h-9 rounded-full border px-3.5 text-xs font-semibold",
+                        shortOnly
+                          ? "border-primary/45 bg-primary text-primary-foreground"
+                          : "border-white/[0.1] bg-white/[0.04] text-muted-foreground",
+                      )}
+                    >
+                      Courts (≤ 13 ép.)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHideWatched((v) => !v)}
+                      className={cn(
+                        "h-9 rounded-full border px-3.5 text-xs font-semibold",
+                        hideWatched
+                          ? "border-primary/45 bg-primary text-primary-foreground"
+                          : "border-white/[0.1] bg-white/[0.04] text-muted-foreground",
+                      )}
+                    >
+                      Masquer Ma Liste
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-5 flex items-center gap-3">
@@ -417,10 +826,10 @@ function Catalogue() {
           ) : null}
         </AnimatePresence>
 
-        {/* ——— LAYOUT PRINCIPAL : Sidebar éditoriale fixe sur Desktop + Grille affiches ——— */}
-        <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-10">
+        {/* ——— LAYOUT PRINCIPAL : Sidebar éditoriale fixe sur Desktop + Grille/Liste affiches ——— */}
+        <div className="lg:grid lg:grid-cols-[270px_minmax(0,1fr)] lg:items-start lg:gap-10">
           {/* Rail de filtres éditorial réservé Desktop */}
-          <aside className="sticky top-24 hidden space-y-6 border-t border-white/[0.08] pt-6 lg:block">
+          <aside className="sticky top-24 hidden max-h-[calc(100vh-7rem)] space-y-6 overflow-y-auto border-t border-white/[0.08] pb-8 pr-1 pt-6 lg:block">
             <div>
               <p className="mb-2.5 font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
                 Recherche
@@ -445,6 +854,105 @@ function Catalogue() {
                   </button>
                 ) : null}
               </label>
+            </div>
+
+            {/* Filtres sauvegardés par l'utilisateur */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
+                  Filtres sauvegardés
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSavingPresetOpen((o) => !o)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                >
+                  <Plus className="h-3 w-3" />
+                  Sauver
+                </button>
+              </div>
+              {savingPresetOpen ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSavePreset();
+                  }}
+                  className="mb-2.5 flex items-center gap-1.5"
+                >
+                  <input
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                    placeholder="Nom du filtre…"
+                    aria-label="Nom du filtre sauvegardé"
+                    maxLength={32}
+                    className="h-9 min-w-0 flex-1 rounded-full border border-white/[0.12] bg-[#111116] px-3 text-xs text-foreground outline-hidden focus:border-primary"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!presetName.trim()}
+                    className="h-9 shrink-0 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+                  >
+                    OK
+                  </button>
+                </form>
+              ) : null}
+              {savedPresets.length === 0 ? (
+                <p className="text-xs text-muted-foreground/75">
+                  Enregistre tes combinaisons favorites pour y revenir en un clic.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {savedPresets.map((preset) => (
+                    <div
+                      key={preset.id}
+                      className="inline-flex items-center overflow-hidden rounded-full border border-primary/30 bg-primary/10 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => applySavedPreset(preset)}
+                        className="px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-primary/20"
+                      >
+                        {preset.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => persistPresets(removeSavedPreset(savedPresets, preset.id))}
+                        aria-label={`Supprimer le filtre ${preset.name}`}
+                        className="px-1.5 py-1 text-muted-foreground transition-colors hover:text-destructive"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Époques rapides */}
+            <div>
+              <p className="mb-2 font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
+                Époque
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {DECADE_OPTIONS.map((d) => {
+                  const active = decade === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDecade(d.id)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                      )}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -487,6 +995,53 @@ function Catalogue() {
                   ...SORTS.filter((s) => s.value !== "POPULARITY_DESC" || search.q),
                 ]}
               />
+              <GlassSelect
+                label="Note minimale"
+                value={String(minScore)}
+                onChange={(v) => setMinScore(Number(v) || 0)}
+                options={MIN_SCORE_OPTIONS.map((o) => ({
+                  value: String(o.value),
+                  label: o.label,
+                }))}
+              />
+            </div>
+
+            {/* Filtres rapides booléens */}
+            <div className="space-y-2">
+              <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
+                Affinage rapide
+              </p>
+              <button
+                type="button"
+                onClick={() => setShortOnly((v) => !v)}
+                aria-pressed={shortOnly}
+                className={cn(
+                  "flex h-9 w-full items-center justify-between rounded-full border px-3.5 text-xs font-medium transition-colors",
+                  shortOnly
+                    ? "border-primary/45 bg-primary/18 text-foreground"
+                    : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                )}
+              >
+                <span>Format court (≤ 13 ép.)</span>
+                <span>{shortOnly ? "Actif" : "Off"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setHideWatched((v) => !v)}
+                aria-pressed={hideWatched}
+                className={cn(
+                  "flex h-9 w-full items-center justify-between rounded-full border px-3.5 text-xs font-medium transition-colors",
+                  hideWatched
+                    ? "border-primary/45 bg-primary/18 text-foreground"
+                    : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                )}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Masquer Ma Liste
+                </span>
+                <span>{hideWatched ? "Actif" : "Off"}</span>
+              </button>
             </div>
 
             <div>
@@ -526,6 +1081,44 @@ function Catalogue() {
               </div>
             </div>
 
+            {/* Exclure des genres */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
+                  Exclure genres
+                </p>
+                {excludeGenres.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setExcludeGenres([])}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Effacer
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {GENRES.slice(0, 8).map((g) => {
+                  const excluded = excludeGenres.includes(g.value);
+                  return (
+                    <button
+                      key={`ex-${g.value}`}
+                      type="button"
+                      onClick={() => toggleExcludeGenre(g.value)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                        excluded
+                          ? "border border-destructive/50 bg-destructive/20 text-foreground line-through"
+                          : "border border-white/[0.07] bg-white/[0.02] text-muted-foreground hover:border-white/20 hover:text-foreground",
+                      )}
+                    >
+                      {g.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {activeFilterCount > 0 || search.q ? (
               <button
                 type="button"
@@ -539,9 +1132,9 @@ function Catalogue() {
 
           {/* Résultats du catalogue */}
           <CinemaReveal immediate delay={0.08}>
-            <div className="mb-6 hidden items-center justify-between gap-4 lg:flex">
+            <div className="mb-5 hidden flex-wrap items-center justify-between gap-3 lg:flex">
               <div className="flex flex-wrap items-center gap-2">
-                {MOOD_PRESETS.map((preset) => {
+                {MOOD_PRESETS.slice(0, 6).map((preset) => {
                   const active = preset.isActive(search);
                   return (
                     <button
@@ -573,26 +1166,140 @@ function Catalogue() {
                 })}
               </div>
 
-              <button
-                type="button"
-                onClick={handleSurpriseFromResults}
-                disabled={!data?.media.length}
-                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border border-primary/40 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 disabled:opacity-40"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-primary" />
-                Surprise ici
-              </button>
+              <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Mode d'affichage"
+                  className="inline-flex rounded-full border border-white/[0.1] bg-surface p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("grid")}
+                    aria-pressed={viewMode === "grid"}
+                    aria-label="Vue grille"
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
+                      viewMode === "grid"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    Grille
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("list")}
+                    aria-pressed={viewMode === "list"}
+                    aria-label="Vue liste détaillée"
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
+                      viewMode === "list"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                    Liste
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyVisibleList()}
+                  disabled={filteredMedia.length === 0}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-3.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground disabled:opacity-40"
+                >
+                  {copiedList ? (
+                    <Check className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedList ? "Copié !" : "Copier"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSurpriseFromResults}
+                  disabled={filteredMedia.length === 0}
+                  className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border border-primary/40 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 disabled:opacity-40"
+                >
+                  <Shuffle className="h-3.5 w-3.5 text-primary" />
+                  Surprise ici
+                </button>
+              </div>
             </div>
+
+            {/* Barre d'état des filtres locaux actifs */}
+            {decade !== "all" ||
+            minScore > 0 ||
+            shortOnly ||
+            hideWatched ||
+            excludeGenres.length > 0 ? (
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-surface/70 px-4 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                  <span className="font-mono text-foreground tabular-nums">
+                    {filteredMedia.length} affichés
+                  </span>
+                  {decade !== "all" ? (
+                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-foreground">
+                      Époque : {DECADE_OPTIONS.find((d) => d.id === decade)?.label}
+                    </span>
+                  ) : null}
+                  {minScore > 0 ? (
+                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-foreground">
+                      Note ≥ {minScore}
+                    </span>
+                  ) : null}
+                  {shortOnly ? (
+                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-foreground">
+                      ≤ 13 épisodes
+                    </span>
+                  ) : null}
+                  {hideWatched ? (
+                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-foreground">
+                      Ma Liste masquée
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Tout réinitialiser
+                </button>
+              </div>
+            ) : null}
 
             {isError ? (
               <ErrorNote message={error.message} />
-            ) : data && data.media.length === 0 ? (
-              <div className="rounded-xl border border-white/[0.08] bg-surface py-16 text-center text-sm text-muted-foreground">
-                <p>Aucun animé ne correspond à ces critères.</p>
+            ) : !isLoading && data && filteredMedia.length === 0 ? (
+              <div className="rounded-2xl border border-white/[0.08] bg-surface py-16 text-center text-sm text-muted-foreground">
+                <p>Aucun animé ne correspond à ces critères sur cette page.</p>
+                {activeFilterCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="mt-4 inline-flex h-10 items-center rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.1]"
+                  >
+                    Réinitialiser les filtres
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className={isFetching && !isLoading ? "opacity-60 transition" : "transition"}>
-                <AnimeGrid items={data?.media} loading={isLoading} />
+                {viewMode === "list" && !isLoading ? (
+                  <CatalogueDetailedList
+                    items={filteredMedia}
+                    watchedIds={watchedIds}
+                    compareIds={compareIds}
+                    onQuickAdd={handleQuickAddWatchList}
+                    onToggleCompare={handleToggleCompare}
+                  />
+                ) : (
+                  <AnimeGrid items={data ? filteredMedia : undefined} loading={isLoading} />
+                )}
               </div>
             )}
             {data ? (

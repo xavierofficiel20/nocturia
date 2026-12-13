@@ -6,10 +6,12 @@ import {
   ArrowUp,
   Check,
   ChevronRight,
+  Compass,
   EyeOff,
   Film,
   Home,
   Languages,
+  Layers,
   Leaf,
   MonitorPlay,
   Moon,
@@ -23,6 +25,7 @@ import {
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { CINEMA_EASE, triggerCinemaIntroReplay } from "@/components/nocturia/CinemaMotion";
+import { NavbarCustomizer } from "@/components/nocturia/NavbarCustomizer";
 import {
   BackupControls,
   LivePreviewCard,
@@ -41,13 +44,15 @@ import {
   type FontStyle,
   type GlassBlur,
   type GridDensity,
+  type NavbarStyle,
   type SessionReminderMinutes,
   type TextScale,
   type TitleFormat,
 } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-type MobileSection = null | "ambiance" | "affichage" | "accueil" | "lecture" | "outils";
+type MobileSection =
+  null | "ambiance" | "affichage" | "navigation" | "fonctions" | "accueil" | "lecture" | "outils";
 
 export function MobileSettings() {
   const {
@@ -72,6 +77,7 @@ export function MobileSettings() {
     setBackgroundTrailers,
     setMutedByDefault,
     setTitleFormat,
+    setNavbarStyle,
     setWarmFilter,
     setHighContrast,
     setReducedMotion,
@@ -86,6 +92,16 @@ export function MobileSettings() {
     setPlayerFocusMode,
     setShowRecentlyViewed,
     setConfettiEnabled,
+    setPlayerToolbarVisible,
+    setShowPlayerSessionTimer,
+    setShowAmbientMusic,
+    setShowAiCompanion,
+    setShowFooterQuotes,
+    setShowAnimeIntel,
+    setShowAtelierShortcuts,
+    setShowInfoBanner,
+    setEnableComparator,
+    setEnableSessionGoal,
     toggleHomeBlock,
     moveHomeBlock,
     applyPreset,
@@ -102,6 +118,18 @@ export function MobileSettings() {
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
   const visibleBlocksCount = preferences.homeBlocks.filter((b) => b.visible).length;
+  const activeFeaturesCount = [
+    preferences.showAmbientMusic,
+    preferences.showAiCompanion,
+    preferences.showFooterQuotes,
+    preferences.showInfoBanner,
+    preferences.showAtelierShortcuts,
+    preferences.playerToolbarVisible,
+    preferences.showPlayerSessionTimer,
+    preferences.showAnimeIntel,
+    preferences.enableComparator,
+    preferences.enableSessionGoal,
+  ].filter(Boolean).length;
   const titleFormatLabel =
     preferences.titleFormat === "romaji"
       ? "Romaji"
@@ -126,6 +154,18 @@ export function MobileSettings() {
       title: "Titres, texte et affiches",
       summary: `${titleFormatLabel} · ${preferences.textScale === "large" ? "Grand texte" : preferences.textScale === "compact" ? "Texte compact" : "Texte normal"}`,
       icon: Sliders,
+    },
+    {
+      id: "navigation",
+      title: "Barre de navigation",
+      summary: `${preferences.navbarItems.length} raccourcis dans la barre`,
+      icon: Compass,
+    },
+    {
+      id: "fonctions",
+      title: "Fonctionnalités",
+      summary: `${activeFeaturesCount}/10 modules actifs`,
+      icon: Layers,
     },
     {
       id: "accueil",
@@ -664,6 +704,101 @@ export function MobileSettings() {
               </div>
             ) : null}
 
+            {section === "navigation" ? (
+              <div className="space-y-5 rounded-3xl border border-white/[0.09] bg-surface p-4">
+                <SegmentedChoice<NavbarStyle>
+                  label="Style de la barre"
+                  value={preferences.navbarStyle}
+                  onChange={setNavbarStyle}
+                  options={[
+                    { value: "pleine", label: "Pleine largeur" },
+                    { value: "flottante", label: "Flottante" },
+                  ]}
+                />
+                <NavbarCustomizer compact />
+              </div>
+            ) : null}
+
+            {section === "fonctions" ? (
+              <div className="space-y-4">
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-4">
+                  <p className="mb-1 text-sm font-semibold text-foreground">
+                    Ambiance et découvertes
+                  </p>
+                  <div className="divide-y divide-white/[0.06]">
+                    <SettingSwitchRow
+                      title="Musique de fond calme"
+                      description="Lecteur audio d'ambiance discret en bas de l'écran."
+                      checked={preferences.showAmbientMusic}
+                      onCheckedChange={setShowAmbientMusic}
+                    />
+                    <SettingSwitchRow
+                      title="Suggestions de l'assistant"
+                      description="Carte de recommandation discrète en bas de page."
+                      checked={preferences.showAiCompanion}
+                      onCheckedChange={setShowAiCompanion}
+                    />
+                    <SettingSwitchRow
+                      title="Citations en bas de page"
+                      description="Citation d'animé dans le pied de page."
+                      checked={preferences.showFooterQuotes}
+                      onCheckedChange={setShowFooterQuotes}
+                    />
+                    <SettingSwitchRow
+                      title="Bandeau d'informations"
+                      description="Annonces temporaires en bas de l'écran."
+                      checked={preferences.showInfoBanner}
+                      onCheckedChange={setShowInfoBanner}
+                    />
+                    <SettingSwitchRow
+                      title="Raccourcis Atelier dans la recherche"
+                      description="Outils rapides (Scène, Musiques, Roue…) dans la recherche."
+                      checked={preferences.showAtelierShortcuts}
+                      onCheckedChange={setShowAtelierShortcuts}
+                    />
+                  </div>
+                </section>
+
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-4">
+                  <p className="mb-1 text-sm font-semibold text-foreground">
+                    Lecteur vidéo et outils avancés
+                  </p>
+                  <div className="divide-y divide-white/[0.06]">
+                    <SettingSwitchRow
+                      title="Barre d'outils du lecteur"
+                      description="Boutons Éclairage, Lumières, Focus, Sommeil et Studio."
+                      checked={preferences.playerToolbarVisible}
+                      onCheckedChange={setPlayerToolbarVisible}
+                    />
+                    <SettingSwitchRow
+                      title="Chronomètre de séance"
+                      description="Durée de la séance en cours au-dessus du lecteur."
+                      checked={preferences.showPlayerSessionTimer}
+                      onCheckedChange={setShowPlayerSessionTimer}
+                    />
+                    <SettingSwitchRow
+                      title="Onglet Musiques & Infos"
+                      description="Génériques, thèmes et infos avancées sur chaque fiche."
+                      checked={preferences.showAnimeIntel}
+                      onCheckedChange={setShowAnimeIntel}
+                    />
+                    <SettingSwitchRow
+                      title="Comparateur 1 contre 1"
+                      description="Épingle et compare deux animés côte à côte."
+                      checked={preferences.enableComparator}
+                      onCheckedChange={setEnableComparator}
+                    />
+                    <SettingSwitchRow
+                      title="Objectif de séance"
+                      description="Suivi du nombre d'épisodes regardés sur ta séance."
+                      checked={preferences.enableSessionGoal}
+                      onCheckedChange={setEnableSessionGoal}
+                    />
+                  </div>
+                </section>
+              </div>
+            ) : null}
+
             {section === "accueil" ? (
               <div className="space-y-2.5">
                 <p className="px-1 text-xs text-muted-foreground">
@@ -748,6 +883,18 @@ export function MobileSettings() {
                 />
 
                 <div className="divide-y divide-white/[0.06]">
+                  <SettingSwitchRow
+                    title="Barre d'outils du lecteur"
+                    description="Boutons Éclairage, Lumières, Focus, Sommeil et Studio."
+                    checked={preferences.playerToolbarVisible}
+                    onCheckedChange={setPlayerToolbarVisible}
+                  />
+                  <SettingSwitchRow
+                    title="Chronomètre de séance"
+                    description="Durée de la séance en cours au-dessus du lecteur."
+                    checked={preferences.showPlayerSessionTimer}
+                    onCheckedChange={setShowPlayerSessionTimer}
+                  />
                   <SettingSwitchRow
                     title="Éclairage cinéma autour du lecteur"
                     description="Halo lumineux ambiant autour de la vidéo."

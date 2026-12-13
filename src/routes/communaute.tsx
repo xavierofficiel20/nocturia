@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import confetti from "canvas-confetti";
 import {
@@ -6,9 +6,11 @@ import {
   BarChart3,
   Check,
   Copy,
+  ExternalLink,
   Flame,
   Grid3X3,
   Mic,
+  Newspaper,
   Quote,
   RefreshCw,
   RotateCcw,
@@ -133,9 +135,41 @@ function Communaute() {
   const [globalPollTotals, setGlobalPollTotals] = useState<Record<string, Record<string, number>>>(
     {},
   );
+  const [liveNews, setLiveNews] = useState<
+    Array<{
+      id: string;
+      source: string;
+      title: string;
+      excerpt: string;
+      link: string;
+      pubDate: string;
+    }>
+  >([]);
 
   useEffect(() => {
     setQuoteIdx(new Date().getDate() % ANIME_QUOTES.length);
+    fetch("/api/hub/news")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          payload: {
+            ok?: boolean;
+            items?: Array<{
+              id: string;
+              source: string;
+              title: string;
+              excerpt: string;
+              link: string;
+              pubDate: string;
+            }>;
+          } | null,
+        ) => {
+          if (payload?.ok && Array.isArray(payload.items)) {
+            setLiveNews(payload.items.slice(0, 6));
+          }
+        },
+      )
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -644,6 +678,61 @@ function Communaute() {
             </div>
           </section>
         </div>
+
+        {/* Actualités Animé FR en direct (Adala News + AnimOtaku) */}
+        {liveNews.length > 0 ? (
+          <section className="mt-8 rounded-3xl border border-white/[0.09] bg-surface p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-primary/18 text-primary">
+                  <Newspaper className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-semibold text-foreground">
+                    Actualités Animé en direct
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Dernières dépêches francophones (Adala News & AnimOtaku).
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/outils"
+                search={{ tab: "encyclopedie" }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-4 text-xs font-semibold text-foreground hover:border-primary/40"
+              >
+                Tout le flux →
+              </Link>
+            </div>
+
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {liveNews.map((item) => (
+                <a
+                  key={item.id}
+                  href={item.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex flex-col justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-background/55 p-4 transition-colors hover:border-primary/40 hover:bg-background/80"
+                >
+                  <div>
+                    <div className="flex items-center justify-between font-mono text-[10.5px] text-primary">
+                      <span>{item.source}</span>
+                      <ExternalLink className="h-3 w-3 text-muted-foreground group-hover:text-primary" />
+                    </div>
+                    <h4 className="mt-1.5 line-clamp-2 font-serif text-sm font-medium text-foreground group-hover:text-primary">
+                      {item.title}
+                    </h4>
+                    {item.excerpt ? (
+                      <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
+                        {item.excerpt}
+                      </p>
+                    ) : null}
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     </div>
   );
