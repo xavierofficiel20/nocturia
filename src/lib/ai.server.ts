@@ -1567,7 +1567,7 @@ async function callModel(
     : available[0]!;
   const fallbackForProvider = targetProvider === "nvidia" ? AUTO_NVIDIA_MODEL : AUTO_GROQ_MODEL;
 
-  const desiredMax = Math.min(reasoningProfile(plan.reasoning).maxTokens, 1_150);
+  const desiredMax = reasoningProfile(plan.reasoning).maxTokens;
   const compacted = compactMessagesToBudget({
     messages,
     tools: TOOLS,
