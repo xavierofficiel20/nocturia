@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
+  BellRing,
+  CalendarDays,
   Check,
+  Clock,
   Copy,
   Download,
   Folder,
@@ -11,6 +15,7 @@ import {
   List,
   Play,
   Search,
+  Share2,
   Shuffle,
   Star,
   Tag,
@@ -18,7 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type Media } from "@/lib/anilist";
+import { formatAiringCountdown, mediaByIdsQuery, titleOf, type Media } from "@/lib/anilist";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
@@ -31,10 +36,25 @@ import {
   setYearlyGoalEpisodes,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
+import { decodeCollectionShare, encodeCollectionShare } from "@/lib/nocturia-share";
 import { exportWatchListCsv, exportWatchListMarkdown } from "@/lib/nocturia-tools";
 import { cn } from "@/lib/utils";
 
+interface MaListeSearch {
+  importCol?: string | undefined;
+}
+
 export const Route = createFileRoute("/ma-liste")({
+  validateSearch: (s: Record<string, unknown>): MaListeSearch => {
+    if (
+      typeof s["importCol"] === "string" &&
+      s["importCol"].trim().length > 0 &&
+      s["importCol"].length <= 8192
+    ) {
+      return { importCol: s["importCol"].trim() };
+    }
+    return {};
+  },
   head: () => ({
     meta: [
       { title: "Ma Liste — Nocturia" },
@@ -78,6 +98,8 @@ function entryToMedia(entry: WatchListEntry): Media {
 }
 
 function MaListe() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const [tab, setTab] = useState<Tab>("En cours");
   const [filterText, setFilterText] = useState("");
   const [sortBy, setSortBy] = useState<SortMode>("recent");
@@ -86,11 +108,66 @@ function MaListe() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [newColName, setNewColName] = useState("");
   const [copiedExport, setCopiedExport] = useState(false);
+  const [copiedColId, setCopiedColId] = useState<string | null>(null);
   const [picked, setPicked] = useState<WatchListEntry | null>(null);
   const { activeProfile, watchList } = useProfile();
   const extras = useNocturiaExtras();
 
   const notesMap = useAllAnimeNotes();
+
+  const sharedImportCol = useMemo(
+    () => (search.importCol ? decodeCollectionShare(search.importCol) : null),
+    [search.importCol],
+  );
+
+  const watchingIds = useMemo(
+    () => watchList.filter((e) => e.status === "En cours").map((e) => e.animeId),
+    [watchList],
+  );
+  const watchingAiringQuery = useQuery(mediaByIdsQuery(watchingIds, "maliste-airing"));
+  const sharedColMediaQuery = useQuery(
+    mediaByIdsQuery(sharedImportCol?.animeIds ?? [], "maliste-import-preview"),
+  );
+
+  const airingAlerts = useMemo(() => {
+    const mediaMap = new Map<number, Media>();
+    for (const m of watchingAiringQuery.data ?? []) mediaMap.set(m.id, m);
+
+    return watchList
+      .filter((e) => e.status === "En cours")
+      .map((entry) => {
+        const media = mediaMap.get(entry.animeId);
+        if (!media) return null;
+        const next =
+          media.nextAiringEpisode &&
+          typeof media.nextAiringEpisode.timeUntilAiring === "number" &&
+          media.nextAiringEpisode.timeUntilAiring > 0
+            ? media.nextAiringEpisode
+            : null;
+        const latestAired = next
+          ? Math.max(0, next.episode - 1)
+          : media.status === "FINISHED" && typeof media.episodes === "number"
+            ? media.episodes
+            : entry.episode;
+        const behindCount = Math.max(0, latestAired - entry.episode);
+        if (!next && behindCount === 0) return null;
+        return {
+          entry,
+          title: titleOf(media),
+          coverImage:
+            media.coverImage.large ?? media.coverImage.extraLarge ?? entry.coverImage ?? "",
+          next,
+          behindCount,
+          latestAired,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .sort(
+        (a, b) =>
+          b.behindCount - a.behindCount ||
+          (a.next?.timeUntilAiring ?? 9e9) - (b.next?.timeUntilAiring ?? 9e9),
+      );
+  }, [watchList, watchingAiringQuery.data]);
 
   const stats = useMemo(() => {
     const totalEpisodes = watchList.reduce((acc, item) => acc + Math.max(0, item.episode), 0);
@@ -202,6 +279,45 @@ function MaListe() {
     link.download = "nocturia-ma-liste.md";
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleShareCollection = async (col: { id: string; name: string; animeIds: number[] }) => {
+    if (typeof window === "undefined") return;
+    const previewItems = col.animeIds
+      .map((id) => {
+        const found = watchList.find((e) => e.animeId === id);
+        if (!found) return null;
+        return {
+          id,
+          title: found.title,
+          coverImage: found.coverImage ?? "",
+        };
+      })
+      .filter((x): x is { id: number; title: string; coverImage: string } => Boolean(x));
+
+    const token = encodeCollectionShare({
+      name: col.name,
+      ...(activeProfile?.name ? { author: activeProfile.name } : {}),
+      animeIds: col.animeIds,
+      items: previewItems,
+    });
+
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/ma-liste?importCol=${token}`);
+      setCopiedColId(col.id);
+      window.setTimeout(() => setCopiedColId(null), 2200);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCloneSharedCollection = () => {
+    if (!sharedImportCol) return;
+    const createdId = createCollection(sharedImportCol.name, sharedImportCol.animeIds);
+    if (createdId) {
+      setSelectedCollectionId(createdId);
+    }
+    void navigate({ search: {}, replace: true });
   };
 
   if (!activeProfile) {
@@ -426,6 +542,120 @@ function MaListe() {
           </div>
         ) : null}
 
+        {/* Bannière d'import d'une collection partagée (?importCol=...) */}
+        {sharedImportCol ? (
+          <div className="mb-6 rounded-3xl border border-primary/40 bg-primary/14 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-primary">
+                  Collection partagée
+                  {sharedImportCol.author ? ` par ${sharedImportCol.author}` : ""}
+                </p>
+                <h2 className="mt-0.5 truncate font-serif text-xl font-medium text-foreground">
+                  {sharedImportCol.name} ({sharedImportCol.animeIds.length} animés)
+                </h2>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {(sharedColMediaQuery.data && sharedColMediaQuery.data.length > 0
+                    ? sharedColMediaQuery.data.slice(0, 6).map((m) => ({
+                        id: m.id,
+                        title: titleOf(m),
+                        coverImage: m.coverImage.large ?? m.coverImage.extraLarge ?? "",
+                      }))
+                    : (sharedImportCol.items ?? []).slice(0, 6)
+                  ).map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-background/60 px-2.5 py-1 text-[11px] text-foreground"
+                    >
+                      {item.coverImage ? (
+                        <img
+                          src={item.coverImage}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-4 w-4 rounded-full object-cover"
+                        />
+                      ) : null}
+                      <span className="max-w-[140px] truncate">{item.title}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCloneSharedCollection}
+                  className="nx-gradient-btn inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-xs font-semibold"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  Cloner dans mes collections
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void navigate({ search: {}, replace: true })}
+                  aria-label="Ignorer la collection partagée"
+                  className="grid h-10 w-10 place-items-center rounded-full border border-white/[0.12] bg-white/[0.04] text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Aperçu rapide Prochaines sorties & Nouveaux épisodes (onglet En cours) */}
+        {tab === "En cours" && !activeCollection && airingAlerts.length > 0 ? (
+          <div className="mb-6 rounded-3xl border border-white/[0.09] bg-surface/85 p-4 sm:px-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                <BellRing className="h-4 w-4 text-primary" />
+                Prochaines sorties &amp; Nouveaux épisodes
+              </span>
+              <Link
+                to="/saison"
+                search={{ mode: "personal" }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                Ouvrir Mon Planning →
+              </Link>
+            </div>
+            <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+              {airingAlerts.slice(0, 6).map((alert) => (
+                <Link
+                  key={alert.entry.animeId}
+                  to="/anime/$id"
+                  params={{ id: String(alert.entry.animeId) }}
+                  search={{ season: undefined, episode: alert.entry.episode + 1 }}
+                  className="flex min-w-[230px] shrink-0 items-center gap-3 rounded-2xl border border-white/[0.08] bg-background/60 p-2.5 transition-colors hover:border-primary/45"
+                >
+                  {alert.coverImage ? (
+                    <img
+                      src={alert.coverImage}
+                      alt={alert.title}
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-10 shrink-0 rounded-lg object-cover"
+                    />
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-foreground">{alert.title}</p>
+                    {alert.behindCount > 0 ? (
+                      <p className="mt-0.5 font-mono text-[11px] font-semibold text-primary tabular-nums">
+                        +{alert.behindCount} ép. dispo (Ép. {alert.latestAired})
+                      </p>
+                    ) : alert.next ? (
+                      <p className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        <Clock className="h-3 w-3 text-primary" />
+                        Ép. {alert.next.episode} ·{" "}
+                        {formatAiringCountdown(alert.next.timeUntilAiring)}
+                      </p>
+                    ) : null}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         {/* Collections personnalisées */}
         <div className="mb-5 flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -446,6 +676,7 @@ function MaListe() {
           </button>
           {extras.collections.map((col) => {
             const active = selectedCollectionId === col.id;
+            const copiedCol = copiedColId === col.id;
             return (
               <div key={col.id} className="inline-flex items-center">
                 <button
@@ -460,6 +691,22 @@ function MaListe() {
                 >
                   {col.name}
                   <span className="font-mono text-[10px] opacity-75">({col.animeIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShareCollection(col)}
+                  aria-label={`Partager la collection ${col.name}`}
+                  title={copiedCol ? "Lien copié !" : "Copier le lien de partage"}
+                  className={cn(
+                    "grid h-8 w-7 place-items-center border border-r-0 text-muted-foreground hover:text-primary",
+                    active ? "border-primary bg-primary/20" : "border-white/[0.1] bg-surface",
+                  )}
+                >
+                  {copiedCol ? (
+                    <Check className="h-3 w-3 text-primary" />
+                  ) : (
+                    <Share2 className="h-3 w-3" />
+                  )}
                 </button>
                 <button
                   type="button"

@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
+  BellRing,
   CalendarDays,
   CalendarPlus,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -20,6 +22,7 @@ import {
   FORMAT_LABELS,
   formatAiringCountdown,
   genreLabel,
+  mediaByIdsQuery,
   scoreOf,
   SEASON_LABELS,
   titleOf,
@@ -27,6 +30,7 @@ import {
   type Season,
 } from "@/lib/anilist";
 import { generateAiringIcs } from "@/lib/nocturia-tools";
+import { useProfile } from "@/lib/profiles";
 import { PageHeader, ErrorNote } from "@/components/nocturia/PageHeader";
 import { GlassSelect } from "@/components/nocturia/GlassSelect";
 import { AnimeGrid } from "@/components/nocturia/AnimeCard";
@@ -49,6 +53,7 @@ interface SaisonSearch {
   season?: Season | undefined;
   year?: number | undefined;
   page?: number | undefined;
+  mode?: "grid" | "calendar" | "personal" | undefined;
 }
 
 export const Route = createFileRoute("/saison")({
@@ -60,6 +65,9 @@ export const Route = createFileRoute("/saison")({
     if (Number.isInteger(year) && year > 1900) out.year = year;
     const page = Number(s["page"]);
     if (Number.isInteger(page) && page > 1) out.page = page;
+    if (s["mode"] === "grid" || s["mode"] === "calendar" || s["mode"] === "personal") {
+      out.mode = s["mode"];
+    }
     return out;
   },
   head: () => ({
@@ -101,15 +109,27 @@ function Saison() {
   const page = search.page ?? 1;
   const years = Array.from({ length: 30 }, (_, i) => String(now.year + 1 - i));
 
-  const [viewMode, setViewMode] = useState<"grid" | "calendar">("grid");
+  const { watchList } = useProfile();
+  const [viewMode, setViewMode] = useState<"grid" | "calendar" | "personal">(search.mode ?? "grid");
   const [localQuery, setLocalQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<"ALL" | "TV" | "MOVIE" | "ONA">("ALL");
   const [sortBy, setSortBy] = useState<"POPULARITY" | "SCORE" | "AIRING">("POPULARITY");
   const [selectedDay, setSelectedDay] = useState<number | "ALL">("ALL");
 
+  useEffect(() => {
+    if (search.mode) setViewMode(search.mode);
+  }, [search.mode]);
+
+  const watchingEntries = useMemo(
+    () => watchList.filter((e) => e.status === "En cours"),
+    [watchList],
+  );
+  const watchingIds = useMemo(() => watchingEntries.map((e) => e.animeId), [watchingEntries]);
+
   const { data, isLoading, isError, error } = useQuery(
     browseQuery({ season, year, page, perPage: 36 }),
   );
+  const personalMediaQuery = useQuery(mediaByIdsQuery(watchingIds, "saison-personal"));
 
   const isCurrentSeason = season === now.season && year === now.year;
   const [todayIdx, setTodayIdx] = useState<number | null>(null);
@@ -191,6 +211,68 @@ function Saison() {
     }
     return map;
   }, [filteredMedia, nowMs]);
+
+  const personalItems = useMemo(() => {
+    const mediaById = new Map<number, Media>();
+    for (const m of personalMediaQuery.data ?? []) {
+      mediaById.set(m.id, m);
+    }
+    return watchingEntries.map((entry) => {
+      const media = mediaById.get(entry.animeId) ?? null;
+      const nextAiring =
+        media?.nextAiringEpisode &&
+        typeof media.nextAiringEpisode.timeUntilAiring === "number" &&
+        media.nextAiringEpisode.timeUntilAiring > 0
+          ? media.nextAiringEpisode
+          : null;
+      const latestAiredEp = nextAiring
+        ? Math.max(0, nextAiring.episode - 1)
+        : media?.status === "FINISHED" && typeof media.episodes === "number"
+          ? media.episodes
+          : entry.episode;
+      const behindCount = Math.max(0, latestAiredEp - entry.episode);
+      const totalEps = media?.episodes ?? (entry.totalEpisodes > 0 ? entry.totalEpisodes : null);
+      return {
+        entry,
+        media,
+        title: media ? titleOf(media) : entry.title,
+        coverImage:
+          media?.coverImage.large ?? media?.coverImage.extraLarge ?? entry.coverImage ?? "",
+        nextAiring,
+        latestAiredEp,
+        behindCount,
+        totalEps,
+      };
+    });
+  }, [personalMediaQuery.data, watchingEntries]);
+
+  const personalBehind = useMemo(
+    () => personalItems.filter((it) => it.behindCount > 0),
+    [personalItems],
+  );
+
+  const personalByWeekday = useMemo(() => {
+    const map = new Map<number, typeof personalItems>();
+    for (const day of WEEKDAYS) map.set(day.idx, []);
+    if (nowMs === null) return map;
+    for (const item of personalItems) {
+      const sec = item.nextAiring?.timeUntilAiring;
+      if (!sec || sec <= 0) continue;
+      const airDate = new Date(nowMs + sec * 1000);
+      map.get(airDate.getDay())?.push(item);
+    }
+    for (const [, list] of map) {
+      list.sort(
+        (a, b) => (a.nextAiring?.timeUntilAiring ?? 0) - (b.nextAiring?.timeUntilAiring ?? 0),
+      );
+    }
+    return map;
+  }, [nowMs, personalItems]);
+
+  const personalUnscheduled = useMemo(
+    () => personalItems.filter((it) => !it.nextAiring),
+    [personalItems],
+  );
 
   const handleSeasonSurprise = () => {
     const list = filteredMedia.length > 0 ? filteredMedia : (data?.media ?? []);
@@ -292,13 +374,13 @@ function Saison() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Switch Grille / Calendrier */}
-            <div className="inline-flex rounded-full border border-white/[0.1] bg-surface p-1">
+            {/* Switch Grille / Calendrier / Mon Planning */}
+            <div className="inline-flex flex-wrap rounded-full border border-white/[0.1] bg-surface p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
                   viewMode === "grid"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -311,7 +393,7 @@ function Saison() {
                 type="button"
                 onClick={() => setViewMode("calendar")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
                   viewMode === "calendar"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -320,54 +402,97 @@ function Saison() {
                 <CalendarDays className="h-3.5 w-3.5" />
                 Calendrier
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("personal")}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  viewMode === "personal"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                Mon Planning
+                {watchingEntries.length > 0 ? (
+                  <span className="ml-0.5 rounded-full bg-black/25 px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
+                    {watchingEntries.length}
+                  </span>
+                ) : null}
+              </button>
             </div>
 
             <button
               type="button"
               onClick={() => {
                 const baseNow = nowMs ?? Date.now();
-                const airingItems = filteredMedia.flatMap((m) => {
-                  const next = m.nextAiringEpisode;
-                  if (
-                    !next ||
-                    typeof next.timeUntilAiring !== "number" ||
-                    next.timeUntilAiring <= 0
-                  )
-                    return [];
-                  return [
-                    {
-                      id: m.id,
-                      title: titleOf(m),
-                      episode: next.episode,
-                      airingAtMs: baseNow + next.timeUntilAiring * 1000,
-                      durationMinutes: 24,
-                      url:
-                        typeof window !== "undefined"
-                          ? `${window.location.origin}/anime/${m.id}`
-                          : undefined,
-                    },
-                  ];
-                });
+                const airingItems =
+                  viewMode === "personal"
+                    ? personalItems.flatMap((it) => {
+                        if (!it.nextAiring) return [];
+                        return [
+                          {
+                            id: it.entry.animeId,
+                            title: it.title,
+                            episode: it.nextAiring.episode,
+                            airingAtMs: baseNow + it.nextAiring.timeUntilAiring * 1000,
+                            durationMinutes: 24,
+                            url:
+                              typeof window !== "undefined"
+                                ? `${window.location.origin}/anime/${it.entry.animeId}`
+                                : undefined,
+                          },
+                        ];
+                      })
+                    : filteredMedia.flatMap((m) => {
+                        const next = m.nextAiringEpisode;
+                        if (
+                          !next ||
+                          typeof next.timeUntilAiring !== "number" ||
+                          next.timeUntilAiring <= 0
+                        )
+                          return [];
+                        return [
+                          {
+                            id: m.id,
+                            title: titleOf(m),
+                            episode: next.episode,
+                            airingAtMs: baseNow + next.timeUntilAiring * 1000,
+                            durationMinutes: 24,
+                            url:
+                              typeof window !== "undefined"
+                                ? `${window.location.origin}/anime/${m.id}`
+                                : undefined,
+                          },
+                        ];
+                      });
                 if (airingItems.length === 0) return;
-                const ics = generateAiringIcs(
-                  airingItems,
-                  `Nocturia — ${SEASON_LABELS[season]} ${year}`,
-                  baseNow,
-                );
+                const icsLabel =
+                  viewMode === "personal"
+                    ? "Nocturia — Mon Planning perso"
+                    : `Nocturia — ${SEASON_LABELS[season]} ${year}`;
+                const ics = generateAiringIcs(airingItems, icsLabel, baseNow);
                 const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;
-                a.download = `nocturia-${season.toLowerCase()}-${year}.ics`;
+                a.download =
+                  viewMode === "personal"
+                    ? "nocturia-mon-planning.ics"
+                    : `nocturia-${season.toLowerCase()}-${year}.ics`;
                 a.click();
                 URL.revokeObjectURL(url);
               }}
-              disabled={seasonStats.airingCount === 0}
+              disabled={
+                viewMode === "personal"
+                  ? personalItems.every((it) => !it.nextAiring)
+                  : seasonStats.airingCount === 0
+              }
               title="Exporter les prochaines sorties dans Google Calendar ou Apple Calendrier"
               className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 disabled:opacity-40"
             >
               <CalendarPlus className="h-3.5 w-3.5 text-primary" />
-              Export .ics
+              {viewMode === "personal" ? "Export .ics perso" : "Export .ics"}
             </button>
 
             <GlassSelect
@@ -482,8 +607,211 @@ function Saison() {
           </div>
         </div>
 
-        {/* Mode Calendrier Hebdomadaire */}
-        {viewMode === "calendar" ? (
+        {/* Mode Mon Planning Personnel */}
+        {viewMode === "personal" ? (
+          <div className="space-y-6">
+            {watchingEntries.length === 0 ? (
+              <div className="rounded-3xl border border-white/[0.08] bg-surface px-6 py-14 text-center">
+                <p className="font-serif text-xl text-foreground">
+                  Aucun animé « En cours » dans ta liste
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Ajoute tes séries en cours de visionnage pour suivre leurs prochains épisodes, les
+                  comptes à rebours et tes épisodes à rattraper.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                  <Link
+                    to="/catalogue"
+                    className="nx-gradient-btn inline-flex h-10 items-center rounded-full px-5 text-xs font-semibold"
+                  >
+                    Explorer le catalogue
+                  </Link>
+                  <Link
+                    to="/ma-liste"
+                    className="inline-flex h-10 items-center rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.1]"
+                  >
+                    Voir Ma Liste
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Alertes Nouveaux épisodes / À rattraper */}
+                {personalBehind.length > 0 ? (
+                  <section className="rounded-3xl border border-primary/35 bg-primary/10 p-5 sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <BellRing className="h-4 w-4 text-primary" />
+                        <h2 className="font-serif text-xl font-medium text-foreground">
+                          Épisodes disponibles à rattraper ({personalBehind.length})
+                        </h2>
+                      </div>
+                      <span className="font-mono text-xs text-primary tabular-nums">
+                        Mis à jour via AniList
+                      </span>
+                    </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {personalBehind.map((item) => (
+                        <Link
+                          key={item.entry.animeId}
+                          to="/anime/$id"
+                          params={{ id: String(item.entry.animeId) }}
+                          search={{ season: undefined, episode: item.entry.episode + 1 }}
+                          className="group flex items-center gap-3.5 rounded-2xl border border-primary/30 bg-background/70 p-3 transition-colors hover:border-primary/60"
+                        >
+                          {item.coverImage ? (
+                            <img
+                              src={item.coverImage}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              className="h-20 w-14 shrink-0 rounded-xl object-cover"
+                            />
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <span className="inline-block rounded-full bg-primary px-2 py-0.5 font-mono text-[10px] font-semibold text-primary-foreground tabular-nums">
+                              +{item.behindCount} ép. dispo{item.behindCount > 1 ? "s" : ""}
+                            </span>
+                            <p className="mt-1 line-clamp-1 text-sm font-semibold text-foreground group-hover:text-primary">
+                              {item.title}
+                            </p>
+                            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                              Vu : Ép. {item.entry.episode} · Dispo : Ép. {item.latestAiredEp}
+                            </p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                ) : (
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    Tu es à jour sur tous tes animés « En cours » !
+                  </div>
+                )}
+
+                {/* Calendrier hebdomadaire filtré sur En cours */}
+                {personalMediaQuery.isLoading ? (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {[1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="h-28 animate-pulse rounded-2xl border border-white/[0.08] bg-surface"
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {WEEKDAYS.map((day) => {
+                      const list = personalByWeekday.get(day.idx) ?? [];
+                      if (list.length === 0) return null;
+                      return (
+                        <section
+                          key={day.idx}
+                          className="rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6"
+                        >
+                          <div className="mb-4 flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                              <h2 className="font-serif text-xl font-medium text-foreground">
+                                {day.label}
+                              </h2>
+                              {day.idx === todayIdx ? (
+                                <span className="rounded-full bg-primary/20 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                                  Aujourd&apos;hui
+                                </span>
+                              ) : null}
+                            </div>
+                            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                              {list.length} série{list.length > 1 ? "s" : ""} suivie
+                              {list.length > 1 ? "s" : ""}
+                            </span>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {list.map((item) => (
+                              <Link
+                                key={item.entry.animeId}
+                                to="/anime/$id"
+                                params={{ id: String(item.entry.animeId) }}
+                                search={{
+                                  season: undefined,
+                                  episode: item.entry.episode || undefined,
+                                }}
+                                className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-background/55 p-3 transition-all hover:border-primary/45 hover:bg-primary/10"
+                              >
+                                {item.coverImage ? (
+                                  <img
+                                    src={item.coverImage}
+                                    alt={item.title}
+                                    referrerPolicy="no-referrer"
+                                    className="h-20 w-14 shrink-0 rounded-xl object-cover"
+                                  />
+                                ) : null}
+                                <div className="min-w-0 flex-1">
+                                  <p className="line-clamp-2 text-sm font-semibold text-foreground group-hover:text-primary">
+                                    {item.title}
+                                  </p>
+                                  <p className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-primary tabular-nums">
+                                    <Clock className="h-3 w-3" />
+                                    Ép. {item.nextAiring?.episode} ·{" "}
+                                    {formatAiringCountdown(item.nextAiring?.timeUntilAiring)}
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                                    Ta progression : Ép. {item.entry.episode}
+                                    {item.totalEps ? `/${item.totalEps}` : ""}
+                                  </p>
+                                </div>
+                              </Link>
+                            ))}
+                          </div>
+                        </section>
+                      );
+                    })}
+
+                    {personalUnscheduled.length > 0 ? (
+                      <section className="rounded-3xl border border-white/[0.08] bg-surface/80 p-5 sm:p-6">
+                        <h2 className="font-serif text-lg font-medium text-foreground">
+                          Autres séries « En cours » (diffusion terminée ou horaire non annoncé)
+                        </h2>
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {personalUnscheduled.map((item) => (
+                            <Link
+                              key={item.entry.animeId}
+                              to="/anime/$id"
+                              params={{ id: String(item.entry.animeId) }}
+                              search={{
+                                season: undefined,
+                                episode: item.entry.episode || undefined,
+                              }}
+                              className="group flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-background/55 p-3 transition-colors hover:border-primary/45"
+                            >
+                              {item.coverImage ? (
+                                <img
+                                  src={item.coverImage}
+                                  alt={item.title}
+                                  referrerPolicy="no-referrer"
+                                  className="h-16 w-12 shrink-0 rounded-xl object-cover"
+                                />
+                              ) : null}
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
+                                  {item.title}
+                                </p>
+                                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                                  Ép. {item.entry.episode}
+                                  {item.totalEps ? `/${item.totalEps}` : ""}
+                                </p>
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                      </section>
+                    ) : null}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : /* Mode Calendrier Hebdomadaire */
+        viewMode === "calendar" ? (
           <div className="space-y-6">
             <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
               <button

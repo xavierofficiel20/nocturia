@@ -10,6 +10,7 @@ import { handleDiscordStats } from "./lib/discord.routes";
 import { handleAdminRoutes } from "./lib/admin.routes";
 import { handleAiRoutes } from "./lib/ai.routes";
 import { handleExtrasRoutes } from "./lib/extras.routes";
+import { handleCommunityHubRoutes } from "./lib/community-hub.routes";
 import { handleExternalHubRoutes } from "./lib/external-apis.routes";
 import { logSiteActivity } from "./lib/site-logger.server";
 
@@ -105,7 +106,11 @@ export default {
       const aiResponse = await handleAiRoutes(request);
       if (aiResponse) return aiResponse;
 
-      // 6b. Hub API externes (trace.moe, iTunes OP/ED, AniList, Kitsu, AniZip, Wikipedia, Actus FR)
+      // 6b. Classement Arcade & profils publics Nocturia
+      const communityHubResponse = await handleCommunityHubRoutes(request);
+      if (communityHubResponse) return communityHubResponse;
+
+      // 6c. Hub API externes (trace.moe, iTunes OP/ED, AniList, Kitsu, AniZip, Wikipedia, Actus FR)
       const externalHubResponse = await handleExternalHubRoutes(request);
       if (externalHubResponse) return externalHubResponse;
 

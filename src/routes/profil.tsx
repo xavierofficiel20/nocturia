@@ -16,6 +16,7 @@ import {
   Lock,
   Play,
   Settings,
+  Share2,
   Sparkles,
   Star,
   Trophy,
@@ -103,6 +104,7 @@ function ProfilPage() {
   const [featuredBadgeId, setFeaturedBadgeId] = useState<string | null>(null);
   const [badgeFilter, setBadgeFilter] = useState<"all" | "unlocked" | BadgeRarity>("all");
   const [backupDownloaded, setBackupDownloaded] = useState(false);
+  const [copiedPublicUrl, setCopiedPublicUrl] = useState(false);
   const [hydratedNow, setHydratedNow] = useState<number>(0);
   const extras = useNocturiaExtras();
   const allNotes = useAllAnimeNotes();
@@ -449,6 +451,35 @@ function ProfilPage() {
 
                 {/* Boutons arrondis */}
                 <div className="flex flex-wrap items-center gap-2.5">
+                  <Link
+                    to="/membre/$id"
+                    params={{ id: activeProfile.id }}
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-primary/35 bg-primary/14 px-5 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 active:scale-95"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    <span>Profil public</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window === "undefined") return;
+                      void navigator.clipboard
+                        ?.writeText(`${window.location.origin}/membre/${activeProfile.id}`)
+                        .then(() => {
+                          setCopiedPublicUrl(true);
+                          window.setTimeout(() => setCopiedPublicUrl(false), 2000);
+                        })
+                        .catch(() => {});
+                    }}
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"
+                  >
+                    {copiedPublicUrl ? (
+                      <Check className="h-3.5 w-3.5 text-primary" />
+                    ) : (
+                      <Share2 className="h-3.5 w-3.5 text-primary" />
+                    )}
+                    <span>{copiedPublicUrl ? "Lien copié" : "Partager"}</span>
+                  </button>
                   <Link
                     to="/profils"
                     className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"

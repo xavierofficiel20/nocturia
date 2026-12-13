@@ -11,21 +11,26 @@ import {
   Check,
   Clock,
   Copy,
+  Crown,
   Eye,
   Flame,
   Gamepad2,
   HelpCircle,
   Layers,
+  ListChecks,
   Lock,
+  Medal,
   Music2,
   Play,
   RotateCcw,
+  Share2,
   Shuffle,
   Sparkles,
   Star,
   Swords,
   Trophy,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
@@ -48,19 +53,55 @@ import {
 } from "@/lib/anilist";
 import {
   BADGE_RARITY_META,
+  claimQuestReward,
   computeNocturiaBadges,
   getPlayerRank,
   recordGameRound,
   useNocturiaExtras,
+  useNocturiaQuests,
   type GameRoundOutcome,
 } from "@/lib/nocturia-extras";
+import type { LeaderboardEntry } from "@/lib/community-hub.routes";
 import { useAllAnimeNotes } from "@/lib/anime-notes";
+import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+const VALID_GAME_IDS: readonly GameId[] = [
+  "blur",
+  "higher",
+  "year",
+  "synopsis",
+  "studio",
+  "tournament",
+  "blindtest",
+  "characters",
+  "daily",
+];
+
+interface JeuxSearch {
+  challenge?: GameId | undefined;
+  target?: number | undefined;
+  challenger?: string | undefined;
+}
+
 export const Route = createFileRoute("/jeux")({
+  validateSearch: (s: Record<string, unknown>): JeuxSearch => {
+    const out: JeuxSearch = {};
+    if (typeof s["challenge"] === "string" && VALID_GAME_IDS.includes(s["challenge"] as GameId)) {
+      out.challenge = s["challenge"] as GameId;
+    }
+    const targetNum = Number(s["target"]);
+    if (Number.isFinite(targetNum) && targetNum > 0) {
+      out.target = Math.round(targetNum);
+    }
+    if (typeof s["challenger"] === "string" && s["challenger"].trim()) {
+      out.challenger = s["challenger"].trim().slice(0, 40);
+    }
+    return out;
+  },
   component: JeuxPage,
 });
 
@@ -204,10 +245,13 @@ function fireCelebration(enabled: boolean) {
 }
 
 function JeuxPage() {
+  const search = Route.useSearch();
   const { preferences } = useThemePreferences();
   const { siteConfig } = useSiteConfig();
   const extras = useNocturiaExtras();
-  const { watchList } = useProfile();
+  const quests = useNocturiaQuests();
+  const { activeProfile, watchList } = useProfile();
+  const { user } = useAuth();
   const allNotes = useAllAnimeNotes();
 
   const [drawKey, setDrawKey] = useState(1);
@@ -215,6 +259,20 @@ function JeuxPage() {
   const popularPool = useQuery(browseQuery({ page: 1, perPage: 36, sort: "POPULARITY_DESC" }));
   const topPool = useQuery(browseQuery({ page: 1, perPage: 24, sort: "SCORE_DESC" }));
   const randomPool = useQuery(randomGamePoolQuery(drawKey));
+  const leaderboard = useQuery({
+    queryKey: ["hub-leaderboard"],
+    queryFn: async () => {
+      const res = await fetch("/api/hub/leaderboard");
+      if (!res.ok) throw new Error("Impossible de charger le classement");
+      return (await res.json()) as {
+        ok: boolean;
+        cloudAvailable?: boolean;
+        entries?: LeaderboardEntry[];
+        currentUserEntry?: LeaderboardEntry | null;
+      };
+    },
+    staleTime: 60_000,
+  });
 
   const dailyPool = useMemo(() => {
     const map = new Map<number, Media>();
@@ -250,18 +308,11 @@ function JeuxPage() {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [chronoMode, setChronoMode] = useState(false);
   const [copiedRank, setCopiedRank] = useState(false);
+  const [copiedChallengeId, setCopiedChallengeId] = useState<string | null>(null);
+  const [claimedOutcome, setClaimedOutcome] = useState<GameRoundOutcome | null>(null);
+  const [leaderboardMode, setLeaderboardMode] = useState<"xp" | "weekly">("xp");
+  const [dismissedChallenge, setDismissedChallenge] = useState(false);
   const [externalOutcome, setExternalOutcome] = useState<GameRoundOutcome | null>(null);
-
-  if (!siteConfig.catalogEnableGamesPage) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center">
-        <h1 className="text-2xl font-bold text-white mb-2">Espace Mini-Jeux désactivé</h1>
-        <p className="text-zinc-400 max-w-md mb-6">
-          L'espace mini-jeux et quiz a été temporairement désactivé par l'administration du site.
-        </p>
-      </div>
-    );
-  }
 
   const rank = getPlayerRank(extras.gameStats.totalXp);
   const xpMultiplier = chronoMode ? 1.25 : 1;
@@ -272,6 +323,23 @@ function JeuxPage() {
     notesCount: Object.keys(allNotes).length,
     extras,
   }).filter((b) => b.category === "arcade" || b.category === "mastery");
+
+  const playerName = activeProfile?.name || user?.discordUsername || "Joueur Nocturia";
+  const publicProfileId = activeProfile?.id || user?.discordId || null;
+
+  const sortedLeaderboard = useMemo(() => {
+    const entries = [...(leaderboard.data?.entries ?? [])];
+    if (leaderboardMode === "weekly") {
+      entries.sort((a, b) => b.weeklyScore - a.weeklyScore || b.totalXp - a.totalXp);
+    } else {
+      entries.sort((a, b) => b.totalXp - a.totalXp);
+    }
+    return entries.slice(0, 15);
+  }, [leaderboard.data?.entries, leaderboardMode]);
+
+  const activeChallengeGame = search.challenge
+    ? GAMES.find((g) => g.id === search.challenge)
+    : undefined;
 
   const handleShareProfile = async () => {
     const text = [
@@ -285,6 +353,31 @@ function JeuxPage() {
     } catch {
       // ignore
     }
+  };
+
+  const handleCopyChallenge = async (gameId: GameId, targetScore: number) => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams({
+      challenge: gameId,
+      target: String(Math.max(100, targetScore)),
+      challenger: playerName,
+    });
+    const shareUrl = `${window.location.origin}/jeux?${params.toString()}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedChallengeId(gameId);
+      window.setTimeout(() => setCopiedChallengeId(null), 2200);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleClaimQuest = (questId: string) => {
+    const outcome = claimQuestReward(questId);
+    if (!outcome) return;
+    setClaimedOutcome(outcome);
+    fireCelebration(preferences.confettiEnabled);
+    window.setTimeout(() => setClaimedOutcome(null), 4000);
   };
 
   const isLoading =
@@ -441,6 +534,51 @@ function JeuxPage() {
               </div>
             </CinemaReveal>
 
+            {/* Bandeau Défi d'un ami reçu via lien */}
+            {activeChallengeGame && !dismissedChallenge ? (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-primary/40 bg-primary/14 p-5">
+                <div className="flex items-center gap-3.5">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/25 text-primary">
+                    <Swords className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-primary">
+                      Défi Arcade reçu
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-foreground">
+                      {search.challenger ?? "Un membre"} te défie sur{" "}
+                      <span className="text-primary">{activeChallengeGame.title}</span>
+                      {search.target
+                        ? ` — Objectif à battre : ${search.target.toLocaleString("fr-FR")} pts`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pool.length < 8}
+                    onClick={() => {
+                      setExternalOutcome(null);
+                      setActiveGame(activeChallengeGame.id);
+                    }}
+                    className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold disabled:opacity-40"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Relever le défi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedChallenge(true)}
+                    aria-label="Fermer le défi"
+                    className="grid h-10 w-10 place-items-center rounded-full border border-white/[0.12] bg-white/[0.04] text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {/* Grille des Mini-Jeux */}
             {isLoading ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -456,6 +594,7 @@ function JeuxPage() {
                 {GAMES.map((game, idx) => {
                   const Icon = game.icon;
                   const best = extras.gameStats.bestScores[game.id] ?? 0;
+                  const challengeCopied = copiedChallengeId === game.id;
                   return (
                     <CinemaReveal key={game.id} delay={idx * 0.04}>
                       <div className="group flex h-full flex-col justify-between rounded-3xl border border-white/[0.09] bg-surface p-6 transition-all duration-200 hover:border-primary/45 hover:bg-surface/95">
@@ -485,22 +624,39 @@ function JeuxPage() {
                           </p>
                         </div>
 
-                        <div className="mt-6 flex items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+                        <div className="mt-6 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-4">
                           <span className="font-mono text-[11px] text-muted-foreground">
                             {game.roundsLabel}
                           </span>
-                          <button
-                            type="button"
-                            disabled={pool.length < 8}
-                            onClick={() => {
-                              setExternalOutcome(null);
-                              setActiveGame(game.id);
-                            }}
-                            className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold disabled:opacity-40"
-                          >
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            Jouer
-                          </button>
+                          <div className="flex items-center gap-2">
+                            {best > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyChallenge(game.id, best)}
+                                title="Copier un lien de défi pour un ami"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-white/[0.08]"
+                              >
+                                {challengeCopied ? (
+                                  <Check className="h-3 w-3 text-primary" />
+                                ) : (
+                                  <Share2 className="h-3 w-3 text-primary" />
+                                )}
+                                {challengeCopied ? "Lien copié" : "Défier"}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              disabled={pool.length < 8}
+                              onClick={() => {
+                                setExternalOutcome(null);
+                                setActiveGame(game.id);
+                              }}
+                              className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold disabled:opacity-40"
+                            >
+                              <Play className="h-3.5 w-3.5 fill-current" />
+                              Jouer
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </CinemaReveal>
@@ -508,6 +664,286 @@ function JeuxPage() {
                 })}
               </div>
             )}
+
+            {/* Quêtes XP Quotidiennes & Hebdomadaires */}
+            <section className="mt-10 rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <ListChecks className="h-4 w-4 text-primary" />
+                    Quêtes d&apos;XP (Quotidiennes &amp; Hebdomadaires)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Accomplis ces missions en jouant ou en explorant le site pour accélérer vers le
+                    Rang 100.
+                  </p>
+                </div>
+                {claimedOutcome ? (
+                  <div className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/16 px-4 py-1.5 text-xs font-semibold text-foreground">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    <span>+{claimedOutcome.xpGain.toLocaleString("fr-FR")} XP réclamés !</span>
+                    {claimedOutcome.rankedUp ? (
+                      <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] text-primary-foreground">
+                        Rang {claimedOutcome.nextRank.level} !
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="mt-5 grid gap-6 lg:grid-cols-2">
+                {(
+                  [
+                    { period: "daily" as const, heading: "Quêtes du jour" },
+                    { period: "weekly" as const, heading: "Quêtes de la semaine" },
+                  ] as const
+                ).map(({ period, heading }) => {
+                  const group = quests.filter((q) => q.period === period);
+                  return (
+                    <div key={period} className="space-y-2.5">
+                      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">
+                        {heading}
+                      </p>
+                      {group.map((quest) => {
+                        const pct = Math.min(
+                          100,
+                          Math.round((quest.current / Math.max(1, quest.target)) * 100),
+                        );
+                        return (
+                          <div
+                            key={quest.id}
+                            className={cn(
+                              "rounded-2xl border p-4 transition-colors",
+                              quest.claimed
+                                ? "border-emerald-400/25 bg-emerald-500/[0.06]"
+                                : quest.completed
+                                  ? "border-primary/40 bg-primary/10"
+                                  : "border-white/[0.08] bg-background/55",
+                            )}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <p className="truncate text-sm font-semibold text-foreground">
+                                    {quest.title}
+                                  </p>
+                                  <span className="shrink-0 rounded-full bg-primary/18 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary tabular-nums">
+                                    +{quest.xpReward.toLocaleString("fr-FR")} XP
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-muted-foreground">{quest.desc}</p>
+                              </div>
+                              {quest.claimed ? (
+                                <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 text-[11px] font-semibold text-emerald-300">
+                                  <Check className="h-3.5 w-3.5" />
+                                  Réclamé
+                                </span>
+                              ) : quest.completed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClaimQuest(quest.id)}
+                                  className="nx-gradient-btn h-8 shrink-0 rounded-full px-4 text-[11px] font-semibold"
+                                >
+                                  Réclamer
+                                </button>
+                              ) : (
+                                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                                  {quest.current.toLocaleString("fr-FR")} /{" "}
+                                  {quest.target.toLocaleString("fr-FR")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                              <div
+                                className={cn(
+                                  "h-full rounded-full transition-all duration-300",
+                                  quest.claimed ? "bg-emerald-400" : "bg-primary",
+                                )}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Classement Arcade & Défis entre membres */}
+            <section className="mt-8 rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <Crown className="h-4 w-4 text-amber-300" />
+                    Classement des Membres &amp; Défis
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Compare ton rang (/100) et ton score hebdomadaire avec la communauté Nocturia.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-full border border-white/[0.09] bg-background/60 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setLeaderboardMode("xp")}
+                      className={cn(
+                        "h-8 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                        leaderboardMode === "xp"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      XP Global (Rang /100)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLeaderboardMode("weekly")}
+                      className={cn(
+                        "h-8 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                        leaderboardMode === "weekly"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Score Hebdo (7j)
+                    </button>
+                  </div>
+                  {publicProfileId ? (
+                    <Link
+                      to="/membre/$id"
+                      params={{ id: publicProfileId }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground hover:border-primary/40"
+                    >
+                      Mon profil public
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Carte personnelle actuelle */}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-9 w-9 place-items-center rounded-full bg-primary/20 font-mono text-xs font-bold text-primary">
+                    Toi
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">{playerName}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Rang {rank.level}/{rank.maxLevel} · {rank.label} ·{" "}
+                      {extras.gameStats.totalXp.toLocaleString("fr-FR")} XP
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyChallenge("blur", extras.gameStats.bestScores["blur"] ?? 450)
+                  }
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-primary/40 bg-background/70 px-4 text-xs font-semibold text-foreground hover:bg-primary/20"
+                >
+                  <Swords className="h-3.5 w-3.5 text-primary" />
+                  {copiedChallengeId === "blur"
+                    ? "Lien défi copié !"
+                    : "Inviter un ami à me battre"}
+                </button>
+              </div>
+
+              {leaderboard.isLoading ? (
+                <div className="mt-4 space-y-2">
+                  {[1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="h-14 animate-pulse rounded-2xl border border-white/[0.07] bg-background/40"
+                    />
+                  ))}
+                </div>
+              ) : sortedLeaderboard.length > 0 ? (
+                <div className="mt-4 space-y-2">
+                  {sortedLeaderboard.map((entry, idx) => {
+                    const pos = idx + 1;
+                    const medalColor =
+                      pos === 1
+                        ? "text-amber-300"
+                        : pos === 2
+                          ? "text-zinc-300"
+                          : pos === 3
+                            ? "text-amber-600"
+                            : "text-muted-foreground";
+                    return (
+                      <Link
+                        key={entry.profileId}
+                        to="/membre/$id"
+                        params={{ id: entry.profileId }}
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 transition-colors hover:border-primary/45",
+                          entry.isCurrentUser
+                            ? "border-primary/45 bg-primary/14"
+                            : "border-white/[0.07] bg-background/55",
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={cn(
+                              "inline-flex w-7 shrink-0 items-center justify-center font-mono text-xs font-bold tabular-nums",
+                              medalColor,
+                            )}
+                          >
+                            {pos <= 3 ? <Medal className="h-4 w-4" /> : `#${pos}`}
+                          </span>
+                          {entry.avatarUrl ? (
+                            <img
+                              src={entry.avatarUrl}
+                              alt={entry.displayName}
+                              referrerPolicy="no-referrer"
+                              className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-white/15"
+                            />
+                          ) : (
+                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.08] font-serif text-sm font-semibold text-foreground">
+                              {entry.displayName.charAt(0).toUpperCase()}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              {entry.displayName}
+                              {entry.isCurrentUser ? (
+                                <span className="ml-2 text-[10px] font-mono text-primary">
+                                  (Toi)
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="truncate text-[11px] text-muted-foreground tabular-nums">
+                              Rang {entry.rankLevel}/100 ·{" "}
+                              <span className={entry.rankColor}>{entry.rankLabel}</span> · Série{" "}
+                              {entry.bestStreak}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="text-right font-mono tabular-nums">
+                          <p className="text-sm font-semibold text-primary">
+                            {leaderboardMode === "weekly"
+                              ? `${entry.weeklyScore.toLocaleString("fr-FR")} pts`
+                              : `${entry.totalXp.toLocaleString("fr-FR")} XP`}
+                          </p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            {entry.gamesPlayed} partie{entry.gamesPlayed > 1 ? "s" : ""}
+                          </p>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-4 rounded-2xl border border-white/[0.07] bg-background/45 px-4 py-4 text-xs text-muted-foreground">
+                  {leaderboard.data?.cloudAvailable
+                    ? "Aucun score enregistré dans le classement pour le moment — termine une partie pour apparaître en tête !"
+                    : "Le classement global s'active dès que la base cloud est connectée ; tes quêtes, ton rang (/100) et les liens de défi fonctionnent déjà."}
+                </p>
+              )}
+            </section>
 
             {/* Historique récent des parties */}
             {extras.gameStats.recentRounds.length > 0 ? (

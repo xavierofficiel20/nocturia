@@ -268,6 +268,7 @@ export function recordRecentlyViewed(item: Omit<RecentlyViewedAnime, "viewedAt">
       recentlyViewed: [{ ...item, viewedAt: Date.now() }, ...filtered].slice(0, 12),
     };
   });
+  bumpQuestProgress({ dailyAnimeActivity: 1 });
 }
 
 export function clearRecentlyViewed(): void {
@@ -289,6 +290,7 @@ export function toggleAnimeTag(animeId: number, tag: string): void {
     }
     return { ...prev, tagsByAnime: nextMap };
   });
+  bumpQuestProgress({ dailyAnimeActivity: 1 });
 }
 
 export function addEpisodeMoment(animeId: number, episode: number, label: string): void {
@@ -311,6 +313,7 @@ export function addEpisodeMoment(animeId: number, episode: number, label: string
       },
     };
   });
+  bumpQuestProgress({ dailyAnimeActivity: 1, weeklyCommunityActions: 1 });
 }
 
 export function removeEpisodeMoment(animeId: number, momentId: string): void {
@@ -324,17 +327,24 @@ export function removeEpisodeMoment(animeId: number, momentId: string): void {
   });
 }
 
-export function createCollection(name: string): string | null {
+export function createCollection(
+  name: string,
+  initialAnimeIds: readonly number[] = [],
+): string | null {
   const trimmed = name.trim();
   if (!trimmed) return null;
+  const cleanIds = Array.from(
+    new Set(initialAnimeIds.filter((id) => Number.isInteger(id) && id > 0)),
+  ).slice(0, 40);
   const id = `col_${Date.now().toString(36)}`;
   updateExtras((prev) => ({
     ...prev,
     collections: [
-      { id, name: trimmed.slice(0, 40), animeIds: [], createdAt: Date.now() },
+      { id, name: trimmed.slice(0, 40), animeIds: cleanIds, createdAt: Date.now() },
       ...prev.collections,
     ].slice(0, 12),
   }));
+  bumpQuestProgress({ weeklyCommunityActions: 1 });
   return id;
 }
 
@@ -469,7 +479,7 @@ export const BADGE_RARITY_META: Record<BadgeRarity, BadgeRarityMeta> = {
 export function getRankStepXp(level: number): number {
   const safe = Math.max(1, Math.min(MAX_PLAYER_RANK - 1, Math.floor(level)));
   const n = safe - 1;
-  return Math.round((80 + 18 * n + 0.14 * n * n) / 10) * 10;
+  return Math.round((100 + 30 * n + 2.2 * n * n + 0.015 * n * n * n) / 10) * 10;
 }
 
 const RANK_THRESHOLDS: readonly number[] = (() => {
@@ -597,6 +607,14 @@ export function recordGameRound(
     };
   });
 
+  bumpQuestProgress({
+    dailyGamesPlayed: 1,
+    dailyChronoGames: safeMult > 1 ? 1 : 0,
+    dailyStreak: streak,
+    weeklyGameId: gameId,
+    weeklyScore: Math.max(0, Math.round(score)),
+  });
+
   return {
     xpGain,
     prevRank,
@@ -611,6 +629,7 @@ export function voteInPoll(pollId: string, optionId: string): void {
     ...prev,
     pollVotes: { ...prev.pollVotes, [pollId]: optionId },
   }));
+  bumpQuestProgress({ weeklyCommunityActions: 1 });
 }
 
 export function toggleBingoSquare(index: number): void {
@@ -623,6 +642,7 @@ export function toggleBingoSquare(index: number): void {
         : [...prev.bingoChecked, index],
     };
   });
+  bumpQuestProgress({ weeklyCommunityActions: 1 });
 }
 
 export function resetBingo(): void {
@@ -941,6 +961,295 @@ export function useNocturiaExtras() {
   }, [refresh]);
 
   return extras;
+}
+
+/* ============================================================================
+   Quêtes Quotidiennes & Hebdomadaires d'XP
+============================================================================ */
+
+const QUEST_STORAGE_KEY = "nocturia.quests.v1";
+const QUEST_CHANGE_EVENT = "nocturia:quests-changed";
+
+export type QuestPeriod = "daily" | "weekly";
+
+export interface QuestTrackingState {
+  dayKey: string;
+  weekKey: string;
+  daily: {
+    gamesPlayed: number;
+    chronoGames: number;
+    bestStreak: number;
+    animeActivity: number;
+    claimedIds: string[];
+  };
+  weekly: {
+    distinctGames: string[];
+    scoreSum: number;
+    communityActions: number;
+    claimedIds: string[];
+  };
+}
+
+export interface NocturiaQuest {
+  id: string;
+  period: QuestPeriod;
+  title: string;
+  desc: string;
+  xpReward: number;
+  current: number;
+  target: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+function getIsoWeekKey(d = new Date()): string {
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+}
+
+function defaultQuestState(): QuestTrackingState {
+  return {
+    dayKey: todayKey(),
+    weekKey: getIsoWeekKey(),
+    daily: {
+      gamesPlayed: 0,
+      chronoGames: 0,
+      bestStreak: 0,
+      animeActivity: 0,
+      claimedIds: [],
+    },
+    weekly: {
+      distinctGames: [],
+      scoreSum: 0,
+      communityActions: 0,
+      claimedIds: [],
+    },
+  };
+}
+
+function normalizeQuestState(raw: Partial<QuestTrackingState> | null): QuestTrackingState {
+  const base = defaultQuestState();
+  if (!raw || typeof raw !== "object") return base;
+  const sameDay = raw.dayKey === base.dayKey;
+  const sameWeek = raw.weekKey === base.weekKey;
+  return {
+    dayKey: base.dayKey,
+    weekKey: base.weekKey,
+    daily:
+      sameDay && raw.daily
+        ? {
+            gamesPlayed: Number(raw.daily.gamesPlayed) || 0,
+            chronoGames: Number(raw.daily.chronoGames) || 0,
+            bestStreak: Number(raw.daily.bestStreak) || 0,
+            animeActivity: Number(raw.daily.animeActivity) || 0,
+            claimedIds: Array.isArray(raw.daily.claimedIds) ? raw.daily.claimedIds : [],
+          }
+        : base.daily,
+    weekly:
+      sameWeek && raw.weekly
+        ? {
+            distinctGames: Array.isArray(raw.weekly.distinctGames) ? raw.weekly.distinctGames : [],
+            scoreSum: Number(raw.weekly.scoreSum) || 0,
+            communityActions: Number(raw.weekly.communityActions) || 0,
+            claimedIds: Array.isArray(raw.weekly.claimedIds) ? raw.weekly.claimedIds : [],
+          }
+        : base.weekly,
+  };
+}
+
+export function readQuestState(): QuestTrackingState {
+  if (typeof window === "undefined") return defaultQuestState();
+  try {
+    const raw = window.localStorage.getItem(QUEST_STORAGE_KEY);
+    if (!raw) return defaultQuestState();
+    return normalizeQuestState(JSON.parse(raw) as Partial<QuestTrackingState>);
+  } catch {
+    return defaultQuestState();
+  }
+}
+
+function writeQuestState(next: QuestTrackingState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(QUEST_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(QUEST_CHANGE_EVENT));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function bumpQuestProgress(delta: {
+  dailyGamesPlayed?: number;
+  dailyChronoGames?: number;
+  dailyStreak?: number;
+  dailyAnimeActivity?: number;
+  weeklyGameId?: string;
+  weeklyScore?: number;
+  weeklyCommunityActions?: number;
+}): void {
+  if (typeof window === "undefined") return;
+  const prev = readQuestState();
+  const distinct = new Set(prev.weekly.distinctGames);
+  if (delta.weeklyGameId) distinct.add(delta.weeklyGameId);
+
+  writeQuestState({
+    ...prev,
+    daily: {
+      ...prev.daily,
+      gamesPlayed: prev.daily.gamesPlayed + (delta.dailyGamesPlayed ?? 0),
+      chronoGames: prev.daily.chronoGames + (delta.dailyChronoGames ?? 0),
+      bestStreak: Math.max(prev.daily.bestStreak, delta.dailyStreak ?? 0),
+      animeActivity: prev.daily.animeActivity + (delta.dailyAnimeActivity ?? 0),
+    },
+    weekly: {
+      ...prev.weekly,
+      distinctGames: Array.from(distinct),
+      scoreSum: prev.weekly.scoreSum + (delta.weeklyScore ?? 0),
+      communityActions: prev.weekly.communityActions + (delta.weeklyCommunityActions ?? 0),
+    },
+  });
+}
+
+export function trackQuestAnimeActivity(count = 1): void {
+  bumpQuestProgress({ dailyAnimeActivity: count });
+}
+
+export function computeNocturiaQuests(state: QuestTrackingState): NocturiaQuest[] {
+  return [
+    {
+      id: "daily-warmup",
+      period: "daily",
+      title: "Échauffement du Soir",
+      desc: "Terminer 1 partie de mini-jeu aujourd'hui",
+      xpReward: 250,
+      current: Math.min(1, state.daily.gamesPlayed),
+      target: 1,
+      completed: state.daily.gamesPlayed >= 1,
+      claimed: state.daily.claimedIds.includes("daily-warmup"),
+    },
+    {
+      id: "daily-chrono",
+      period: "daily",
+      title: "Sprint Chrono 15s",
+      desc: "Terminer 1 partie avec le Chrono 15s activé",
+      xpReward: 450,
+      current: Math.min(1, state.daily.chronoGames),
+      target: 1,
+      completed: state.daily.chronoGames >= 1,
+      claimed: state.daily.claimedIds.includes("daily-chrono"),
+    },
+    {
+      id: "daily-explorer",
+      period: "daily",
+      title: "Cinéphile du Jour",
+      desc: "Consulter ou tagger 2 animés aujourd'hui",
+      xpReward: 300,
+      current: Math.min(2, state.daily.animeActivity),
+      target: 2,
+      completed: state.daily.animeActivity >= 2,
+      claimed: state.daily.claimedIds.includes("daily-explorer"),
+    },
+    {
+      id: "weekly-poly",
+      period: "weekly",
+      title: "Touche-à-Tout",
+      desc: "Jouer à 3 modes de jeu différents cette semaine",
+      xpReward: 1500,
+      current: Math.min(3, state.weekly.distinctGames.length),
+      target: 3,
+      completed: state.weekly.distinctGames.length >= 3,
+      claimed: state.weekly.claimedIds.includes("weekly-poly"),
+    },
+    {
+      id: "weekly-scorer",
+      period: "weekly",
+      title: "Scoreur de la Semaine",
+      desc: "Cumuler 1 500 points en mini-jeux cette semaine",
+      xpReward: 2500,
+      current: Math.min(1500, state.weekly.scoreSum),
+      target: 1500,
+      completed: state.weekly.scoreSum >= 1500,
+      claimed: state.weekly.claimedIds.includes("weekly-scorer"),
+    },
+    {
+      id: "weekly-community",
+      period: "weekly",
+      title: "Membre Actif",
+      desc: "Participer à 3 actions (sondage, bingo, collection ou moment)",
+      xpReward: 1200,
+      current: Math.min(3, state.weekly.communityActions),
+      target: 3,
+      completed: state.weekly.communityActions >= 3,
+      claimed: state.weekly.claimedIds.includes("weekly-community"),
+    },
+  ];
+}
+
+export function claimQuestReward(questId: string): GameRoundOutcome | null {
+  const state = readQuestState();
+  const quests = computeNocturiaQuests(state);
+  const quest = quests.find((q) => q.id === questId);
+  if (!quest || !quest.completed || quest.claimed) return null;
+
+  if (quest.period === "daily") {
+    writeQuestState({
+      ...state,
+      daily: { ...state.daily, claimedIds: [...state.daily.claimedIds, quest.id] },
+    });
+  } else {
+    writeQuestState({
+      ...state,
+      weekly: { ...state.weekly, claimedIds: [...state.weekly.claimedIds, quest.id] },
+    });
+  }
+
+  const currentExtras = readExtras();
+  const prevRank = getPlayerRank(currentExtras.gameStats.totalXp);
+  const nextTotalXp = currentExtras.gameStats.totalXp + quest.xpReward;
+  const nextRank = getPlayerRank(nextTotalXp);
+
+  updateExtras((prev) => ({
+    ...prev,
+    gameStats: {
+      ...prev.gameStats,
+      totalXp: prev.gameStats.totalXp + quest.xpReward,
+    },
+  }));
+
+  return {
+    xpGain: quest.xpReward,
+    prevRank,
+    nextRank,
+    rankedUp: nextRank.level > prevRank.level,
+    totalXp: nextTotalXp,
+  };
+}
+
+export function useNocturiaQuests(): NocturiaQuest[] {
+  const [state, setState] = useState<QuestTrackingState>(defaultQuestState);
+
+  const refresh = useCallback(() => {
+    setState(readQuestState());
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    window.addEventListener(QUEST_CHANGE_EVENT, refresh);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === QUEST_STORAGE_KEY) refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(QUEST_CHANGE_EVENT, refresh);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [refresh]);
+
+  return computeNocturiaQuests(state);
 }
 
 export { COMPARE_OPEN_EVENT, EXTRAS_LOCAL_MUTATION_EVENT, SLEEP_TIMER_EVENT };

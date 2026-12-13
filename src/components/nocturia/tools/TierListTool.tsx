@@ -1,17 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Check,
   Download,
   Image as ImageIcon,
   Layers,
   Plus,
   RotateCcw,
   Search,
+  Share2,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { browseQuery, titleOf } from "@/lib/anilist";
 import { useProfile } from "@/lib/profiles";
+import { decodeTierListShare, encodeTierListShare } from "@/lib/nocturia-share";
 import {
   addTierItem,
   createDefaultTiers,
@@ -26,14 +30,26 @@ import { cn } from "@/lib/utils";
 const TIER_STORAGE_KEY = "nocturia:tierlist:v1";
 const TIER_KEYS: TierKey[] = ["S", "A", "B", "C", "D"];
 
-export function TierListTool() {
-  const { watchList } = useProfile();
+export function TierListTool({
+  sharedTierToken,
+  onClearSharedTier,
+}: {
+  sharedTierToken?: string | undefined;
+  onClearSharedTier?: () => void;
+}) {
+  const { activeProfile, watchList } = useProfile();
   const [tiers, setTiers] = useState<TierRow[]>(createDefaultTiers);
   const [boardTitle, setBoardTitle] = useState("Mon classement animé");
   const [searchTerm, setSearchTerm] = useState("");
   const [targetTier, setTargetTier] = useState<TierKey>("S");
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+
+  const sharedTierPreview = useMemo(
+    () => (sharedTierToken ? decodeTierListShare(sharedTierToken) : null),
+    [sharedTierToken],
+  );
 
   const trending = useQuery(browseQuery({ page: 1, perPage: 18, sort: "TRENDING_DESC" }));
   const searchQuery = useQuery(
@@ -205,8 +221,86 @@ export function TierListTool() {
 
   const totalPlaced = tiers.reduce((sum, r) => sum + r.items.length, 0);
 
+  const handleShareTierListLink = async () => {
+    if (typeof window === "undefined") return;
+    const token = encodeTierListShare({
+      title: boardTitle,
+      ...(activeProfile?.name ? { author: activeProfile.name } : {}),
+      tiers,
+    });
+    const url = `${window.location.origin}/outils?tab=tierlist&tier=${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShareLink(true);
+      setExportNotice("Lien de partage copié dans le presse-papier !");
+      window.setTimeout(() => {
+        setCopiedShareLink(false);
+        setExportNotice(null);
+      }, 2400);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCloneSharedTierList = () => {
+    if (!sharedTierPreview) return;
+    const base = createDefaultTiers();
+    const clonedTiers: TierRow[] = base.map((row) => {
+      const incoming = sharedTierPreview.tiers.find((t) => t.key === row.key);
+      return {
+        ...row,
+        items: (incoming?.items ?? []).map((it) => ({
+          id: it.id,
+          title: it.title,
+          coverImage: it.coverImage,
+          score: null,
+        })),
+      };
+    });
+    setBoardTitle(sharedTierPreview.title);
+    persist(clonedTiers, sharedTierPreview.title);
+    setExportNotice(`Tier List « ${sharedTierPreview.title} » clonée dans ton studio !`);
+    window.setTimeout(() => setExportNotice(null), 3000);
+    onClearSharedTier?.();
+  };
+
   return (
     <div className="space-y-6">
+      {sharedTierPreview ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/40 bg-primary/14 p-4 sm:px-5">
+          <div className="min-w-0">
+            <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-primary">
+              Tier List partagée
+              {sharedTierPreview.author ? ` par ${sharedTierPreview.author}` : ""}
+            </p>
+            <p className="mt-0.5 truncate font-serif text-lg font-medium text-foreground">
+              {sharedTierPreview.title}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+              {sharedTierPreview.tiers.reduce((s, r) => s + r.items.length, 0)} animés classés (S–D)
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCloneSharedTierList}
+              className="nx-gradient-btn inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Cloner dans mon studio
+            </button>
+            <button
+              type="button"
+              onClick={() => onClearSharedTier?.()}
+              aria-label="Ignorer la Tier List partagée"
+              className="grid h-9 w-9 place-items-center rounded-xl border border-white/[0.12] bg-white/[0.04] text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* En-tête & actions */}
       <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -252,6 +346,18 @@ export function TierListTool() {
             >
               <ImageIcon className="h-3.5 w-3.5" />
               Télécharger l&apos;image
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShareTierListLink()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/14 px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/22"
+            >
+              {copiedShareLink ? (
+                <Check className="h-3.5 w-3.5 text-primary" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 text-primary" />
+              )}
+              {copiedShareLink ? "Lien copié" : "Partager le lien"}
             </button>
             <button
               type="button"

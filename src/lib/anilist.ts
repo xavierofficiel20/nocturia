@@ -628,6 +628,34 @@ export const randomGamePoolQuery = (drawKey: number) =>
     queryFn: fetchRandomAnimePool,
   });
 
+export const mediaByIdsQuery = (ids: readonly number[], scope = "batch") => {
+  const cleanIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)))
+    .slice(0, 50)
+    .sort((a, b) => a - b);
+
+  return queryOptions({
+    queryKey: ["anilist", "by-ids", scope, cleanIds.join(",")],
+    staleTime: 1000 * 60 * 5,
+    enabled: cleanIds.length > 0,
+    retry: 1,
+    queryFn: async () => {
+      if (cleanIds.length === 0) return [] as Media[];
+      const data = await anilist<PageOf>(
+        `query ($ids: [Int], $perPage: Int) {
+          Page(page: 1, perPage: $perPage) {
+            pageInfo { total currentPage lastPage hasNextPage }
+            media(id_in: $ids, type: ANIME, isAdult: false) {
+              ${MEDIA_FIELDS}
+            }
+          }
+        }`,
+        { ids: cleanIds, perPage: cleanIds.length },
+      );
+      return data.Page.media;
+    },
+  });
+};
+
 export const searchQuery = (search: string) =>
   queryOptions({
     queryKey: ["anilist", "search", search],

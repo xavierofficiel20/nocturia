@@ -130,7 +130,7 @@ function Communaute() {
   });
 
   const { user } = useAuth();
-  const { watchList } = useProfile();
+  const { activeProfile, watchList } = useProfile();
   const allNotes = useAllAnimeNotes();
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [copiedQuote, setCopiedQuote] = useState(false);
@@ -648,14 +648,35 @@ function Communaute() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyMemberCard()}
-                className="nx-gradient-btn inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
-              >
-                {copiedCard ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedCard ? "Copié pour Discord" : "Partager"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeProfile ? (
+                  <Link
+                    to="/membre/$id"
+                    params={{ id: activeProfile.id }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.05] px-3.5 text-xs font-semibold text-foreground hover:border-primary/40"
+                  >
+                    Profil public
+                  </Link>
+                ) : null}
+                <Link
+                  to="/jeux"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.05] px-3.5 text-xs font-semibold text-foreground hover:border-primary/40"
+                >
+                  Classement &amp; Quêtes
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyMemberCard()}
+                  className="nx-gradient-btn inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
+                >
+                  {copiedCard ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedCard ? "Copié pour Discord" : "Partager"}
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 grid grid-cols-3 gap-3">

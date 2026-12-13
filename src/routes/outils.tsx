@@ -63,10 +63,20 @@ function resolveTabParam(raw: unknown): StudioTab | undefined {
   return undefined;
 }
 
+interface OutilsSearch {
+  tab?: StudioTab | undefined;
+  tier?: string | undefined;
+}
+
 export const Route = createFileRoute("/outils")({
-  validateSearch: (s: Record<string, unknown>): { tab?: StudioTab | undefined } => {
+  validateSearch: (s: Record<string, unknown>): OutilsSearch => {
+    const out: OutilsSearch = {};
     const resolved = resolveTabParam(s["tab"]);
-    return resolved ? { tab: resolved } : {};
+    if (resolved) out.tab = resolved;
+    if (typeof s["tier"] === "string" && s["tier"].trim().length > 0 && s["tier"].length <= 8192) {
+      out.tier = s["tier"].trim();
+    }
+    return out;
   },
   head: () => ({
     meta: [
@@ -160,7 +170,14 @@ function OutilsPage() {
           {activeTab === "scene" && <SceneFinderTool />}
           {activeTab === "jukebox" && <OpEdJukeboxTool />}
           {activeTab === "encyclopedie" && <EncyclopediaTool />}
-          {activeTab === "tierlist" && <TierListTool />}
+          {activeTab === "tierlist" && (
+            <TierListTool
+              sharedTierToken={search.tier}
+              onClearSharedTier={() =>
+                void navigate({ search: { tab: "tierlist" }, replace: true })
+              }
+            />
+          )}
           {activeTab === "roue" && <RouletteAndPlannerTool />}
         </Suspense>
       </div>

@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   BADGE_RARITY_ORDER,
+  claimQuestReward,
   computeNocturiaBadges,
+  computeNocturiaQuests,
+  createCollection,
   getPlayerRank,
   getRankMinXp,
   getRankStepXp,
   MAX_PLAYER_RANK,
   readExtras,
+  readQuestState,
   recordGameRound,
+  voteInPoll,
   type NocturiaExtrasState,
 } from "./nocturia-extras";
 
@@ -51,6 +56,8 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
     expect(r10.level).toBe(10);
     expect(r10.xpInLevel).toBe(0);
     expect(r10.xpRemaining).toBe(getRankStepXp(10));
+
+    expect(getRankMinXp(100)).toBeGreaterThan(1_000_000);
 
     const rMax = getPlayerRank(getRankMinXp(100) + 50000);
     expect(rMax.level).toBe(100);
@@ -117,5 +124,39 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
     expect(full.every((b) => b.unlocked)).toBe(true);
     expect(full.find((b) => b.id === "rank-100")?.rarity).toBe("mythic");
     expect(full.find((b) => b.id === "pantheon")?.unlocked).toBe(true);
+  });
+
+  it("tracks daily/weekly XP quests and awards XP only once on claim", () => {
+    const round = recordGameRound("blur", "Image Floutée", 200, 2, 1.25);
+    const xpAfterRound = round.totalXp;
+
+    const quests = computeNocturiaQuests(readQuestState());
+    const warmup = quests.find((q) => q.id === "daily-warmup");
+    const chrono = quests.find((q) => q.id === "daily-chrono");
+    expect(warmup?.completed).toBe(true);
+    expect(warmup?.claimed).toBe(false);
+    expect(chrono?.completed).toBe(true);
+
+    const reward = claimQuestReward("daily-warmup");
+    expect(reward).not.toBeNull();
+    expect(reward?.xpGain).toBe(250);
+    expect(readExtras().gameStats.totalXp).toBe(xpAfterRound + 250);
+
+    // Second claim on the same quest must be rejected
+    expect(claimQuestReward("daily-warmup")).toBeNull();
+    expect(readExtras().gameStats.totalXp).toBe(xpAfterRound + 250);
+
+    voteInPoll("poll-genre", "action");
+    const afterPoll = computeNocturiaQuests(readQuestState());
+    expect(afterPoll.find((q) => q.id === "weekly-community")?.current).toBe(1);
+  });
+
+  it("clones collections cleanly with initialAnimeIds", () => {
+    const createdId = createCollection("Top Seinen", [1, 1535, 1, -10]);
+    expect(typeof createdId).toBe("string");
+    const collections = readExtras().collections;
+    expect(collections).toHaveLength(1);
+    expect(collections[0]?.id).toBe(createdId);
+    expect(collections[0]?.animeIds).toEqual([1, 1535]);
   });
 });
