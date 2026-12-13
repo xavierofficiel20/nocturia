@@ -1,5 +1,6 @@
 import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
 import { getOptionalSupabaseServer, type getSupabaseServer } from "./supabase.server";
+import { logSiteActivity } from "./site-logger.server";
 
 const NO_STORE_HEADERS = {
   "Content-Type": "application/json",
@@ -350,6 +351,18 @@ export async function handleWatchListCreate(request: Request): Promise<Response>
       addedAt: new Date(data.added_at).getTime(),
       updatedAt: new Date(data.updated_at).getTime(),
     };
+    logSiteActivity({
+      category: "watch",
+      level: "info",
+      eventType: "watch:list_save",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/watch/list",
+      method: request.method,
+      statusCode: 200,
+      details: `Liste mise à jour : ${entry.title} (${entry.status})`,
+      metadata: { animeId, status: entry.status, isFavorite: entry.isFavorite },
+    });
     return jsonResponse({ ok: true, entry });
   } catch (error) {
     return errorResponse("Erreur serveur liste", 500, { error: String(error) });
@@ -393,6 +406,18 @@ export async function handleWatchListDelete(request: Request): Promise<Response>
         code: error.code,
         message: error.message,
       });
+    logSiteActivity({
+      category: "watch",
+      level: "info",
+      eventType: "watch:list_delete",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/watch/list",
+      method: "DELETE",
+      statusCode: 200,
+      details: `Animé #${animeId} retiré de Ma Liste`,
+      metadata: { animeId },
+    });
     return jsonResponse({ ok: true, deleted: true, animeId, profileId });
   } catch (error) {
     return errorResponse("Erreur serveur liste", 500, { error: String(error) });
@@ -473,6 +498,23 @@ export async function handleWatchProgress(request: Request): Promise<Response> {
       progressSeconds: Number(data.progress_seconds) || 0,
       updatedAt: new Date(data.updated_at).getTime(),
     };
+    logSiteActivity({
+      category: "watch",
+      level: "info",
+      eventType: "watch:progress",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/watch/progress",
+      method: "POST",
+      statusCode: 200,
+      details: `Lecture : ${entry.title} — S${entry.season}E${entry.episode} (${entry.language})`,
+      metadata: {
+        animeId,
+        season: entry.season,
+        episode: entry.episode,
+        language: entry.language,
+      },
+    });
     return jsonResponse({ ok: true, entry });
   } catch (error) {
     return errorResponse("Erreur serveur historique", 500, { error: String(error) });

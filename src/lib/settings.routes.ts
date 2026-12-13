@@ -1,5 +1,6 @@
 import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
 import { getOptionalSupabaseServer, type getSupabaseServer } from "./supabase.server";
+import { logSiteActivity } from "./site-logger.server";
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -140,6 +141,18 @@ async function handleUpsertSettings(request: Request): Promise<Response> {
       .from("user_settings")
       .upsert(payload, { onConflict: "user_id" });
     if (error) return errorResponse("Erreur sauvegarde paramètres", 500, { error: error.message });
+    logSiteActivity({
+      category: "settings",
+      level: "info",
+      eventType: "settings:update",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/settings",
+      method: request.method,
+      statusCode: 200,
+      details: `Préférences mises à jour (thème ${payload.theme}, langue ${payload.preferred_language})`,
+      metadata: { theme: payload.theme, preferredLanguage: payload.preferred_language },
+    });
     return jsonResponse({
       ok: true,
       settings: {

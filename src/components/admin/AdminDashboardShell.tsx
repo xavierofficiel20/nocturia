@@ -1,0 +1,1339 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  Command,
+  Loader2,
+  Lock,
+  Menu,
+  RefreshCw,
+  Shield,
+  ShieldAlert,
+  Unlock,
+  X,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import {
+  ADMIN_FEATURES,
+  OWNER_DISCORD_ID,
+  buildCsvDocument,
+  countAdminFeatures,
+  getDefaultFeatureValues,
+  type AdminFeature,
+  type AdminFeatureValue,
+} from "@/lib/admin-features";
+import {
+  WORKSPACE_LABELS,
+  formatNum,
+  type AdminConfigState,
+  type AdminRole,
+  type AdminUserDetails,
+  type AdminUserRow,
+  type AdminWorkspaceId,
+  type AnalyticsPayload,
+  type AuditEntry,
+  type HealthPayload,
+  type ReasonType,
+  type SiteActivityLogEntry,
+  type SiteStatusState,
+  type StatsPayload,
+} from "./admin-types";
+import { AdminSidebar } from "./AdminSidebar";
+import { AdminOverviewSection } from "./AdminOverviewSection";
+import { AdminAnalyticsSection } from "./AdminAnalyticsSection";
+import { AdminUsersSection, type UserQuickFilter } from "./AdminUsersSection";
+import { AdminHealthSection } from "./AdminHealthSection";
+import { AdminSiteControlSection } from "./AdminSiteControlSection";
+import { AdminFeatureCenter } from "./AdminFeatureCenter";
+import { AdminAuditSection } from "./AdminAuditSection";
+import { AdminCommandPalette } from "./AdminCommandPalette";
+
+function downloadBlob(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function AdminDashboardShell() {
+  const { user, loading: authLoading, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const [workspace, setWorkspace] = useState<AdminWorkspaceId>("overview");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [featureFocusQuery, setFeatureFocusQuery] = useState<string>("");
+  const [auditSubTab, setAuditSubTab] = useState<"log" | "site_logs" | "diff" | "snowflake">("log");
+
+  const [stats, setStats] = useState<StatsPayload | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState(30);
+  const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [siteLogs, setSiteLogs] = useState<SiteActivityLogEntry[]>([]);
+  const [siteLogsSource, setSiteLogsSource] = useState<"supabase" | "memory">("memory");
+  const [siteStatus, setSiteStatus] = useState<SiteStatusState>({
+    isLocked: false,
+    reasonType: "maintenance",
+    reasonTitle: "Site en maintenance",
+    reasonMessage: "Nocturia est temporairement indisponible.",
+    updatedAt: null,
+  });
+  const [configState, setConfigState] = useState<AdminConfigState>(() => ({
+    totalFeatures: countAdminFeatures(),
+    values: getDefaultFeatureValues(),
+    modifiedCount: 0,
+    preset: "production",
+    updatedAt: null,
+    updatedBy: null,
+  }));
+
+  const [loadingCore, setLoadingCore] = useState(false);
+  const [loadingHealth, setLoadingHealth] = useState(false);
+  const [savingSite, setSavingSite] = useState(false);
+
+  const [userQuickFilter, setUserQuickFilter] = useState<UserQuickFilter>("all");
+  const [selectedDetailsId, setSelectedDetailsId] = useState<string | null>(null);
+  const [selectedDetails, setSelectedDetails] = useState<AdminUserDetails | null>(null);
+
+  const [modal, setModal] = useState<null | "ban" | "kick" | "role">(null);
+  const [modalTarget, setModalTarget] = useState<AdminUserRow | null>(null);
+  const [modalRole, setModalRole] = useState<AdminRole>("user");
+  const [modalReason, setModalReason] = useState("");
+  const [modalBusy, setModalBusy] = useState(false);
+
+  const [toast, setToast] = useState<null | { type: "success" | "error"; message: string }>(null);
+
+  const isFounder = user?.role === "founder";
+  const isOwner = user?.id === OWNER_DISCORD_ID;
+  const canAccess = Boolean(user?.canAccessAdmin);
+
+  const notify = useCallback((message: string, type: "success" | "error" = "success") => {
+    setToast({ message, type });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const fetchStats = useCallback(async () => {
+    const res = await fetch("/api/admin/stats", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as StatsPayload;
+      if (data.ok) setStats(data);
+    }
+  }, []);
+
+  const fetchAnalytics = useCallback(
+    async (days = analyticsDays) => {
+      const res = await fetch(`/api/admin/analytics?days=${days}`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as AnalyticsPayload;
+        if (data.ok) setAnalytics(data);
+      }
+    },
+    [analyticsDays],
+  );
+
+  const fetchUsers = useCallback(async () => {
+    const res = await fetch("/api/admin/users", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { ok: boolean; users?: AdminUserRow[] };
+      if (data.ok && Array.isArray(data.users)) setUsers(data.users);
+    }
+  }, []);
+
+  const fetchAudit = useCallback(async () => {
+    const res = await fetch("/api/admin/audit?limit=250", {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { ok: boolean; entries?: AuditEntry[] };
+      if (data.ok && Array.isArray(data.entries)) setAudit(data.entries);
+    }
+  }, []);
+
+  const fetchSiteLogs = useCallback(async () => {
+    const res = await fetch("/api/admin/logs?limit=250", {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ok: boolean;
+        logs?: SiteActivityLogEntry[];
+        source?: "supabase" | "memory";
+      };
+      if (data.ok && Array.isArray(data.logs)) {
+        setSiteLogs(data.logs);
+        if (data.source) setSiteLogsSource(data.source);
+      }
+    }
+  }, []);
+
+  const fetchConfig = useCallback(async () => {
+    const res = await fetch("/api/admin/config", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as AdminConfigState & { ok: boolean };
+      if (data.ok) {
+        setConfigState({
+          totalFeatures: data.totalFeatures ?? countAdminFeatures(),
+          values: data.values ?? getDefaultFeatureValues(),
+          modifiedCount: data.modifiedCount ?? 0,
+          preset: data.preset ?? "production",
+          updatedAt: data.updatedAt ?? null,
+          updatedBy: data.updatedBy ?? null,
+        });
+      }
+    }
+  }, []);
+
+  const fetchSiteStatus = useCallback(async () => {
+    const res = await fetch("/api/site/status", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      setSiteStatus({
+        isLocked: Boolean(data.isLocked),
+        reasonType: (data.reasonType as ReasonType) || "maintenance",
+        reasonTitle: data.reasonTitle || "Site en maintenance",
+        reasonMessage: data.reasonMessage || "Nocturia est temporairement indisponible.",
+        updatedAt: data.updatedAt ?? null,
+      });
+    }
+  }, []);
+
+  const runHealth = useCallback(
+    async (serviceKey?: string, manual = false) => {
+      setLoadingHealth(true);
+      try {
+        const params = new URLSearchParams();
+        if (serviceKey) params.set("service", serviceKey);
+        if (manual) params.set("manual", "1");
+        const qs = params.toString();
+        const res = await fetch(`/api/admin/health${qs ? `?${qs}` : ""}`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as HealthPayload;
+          if (data.ok) {
+            if (serviceKey) {
+              setHealth((prev) => {
+                if (!prev) return data;
+                const mergedServices = prev.services.map((existing) => {
+                  const fresh = data.services.find((s) => s.key === existing.key);
+                  return fresh ?? existing;
+                });
+                return {
+                  ...data,
+                  services: mergedServices,
+                  database: serviceKey === "database" ? data.database : prev.database,
+                };
+              });
+            } else {
+              setHealth(data);
+            }
+          }
+        }
+        if (manual) void fetchAudit();
+      } finally {
+        setLoadingHealth(false);
+      }
+    },
+    [fetchAudit],
+  );
+
+  const loadAll = useCallback(async () => {
+    setLoadingCore(true);
+    try {
+      await Promise.all([
+        fetchStats(),
+        fetchAnalytics(analyticsDays),
+        fetchUsers(),
+        fetchAudit(),
+        fetchSiteLogs(),
+        fetchConfig(),
+        fetchSiteStatus(),
+      ]);
+    } finally {
+      setLoadingCore(false);
+    }
+  }, [
+    fetchStats,
+    fetchAnalytics,
+    analyticsDays,
+    fetchUsers,
+    fetchAudit,
+    fetchSiteLogs,
+    fetchConfig,
+    fetchSiteStatus,
+  ]);
+
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    if (!canAccess) {
+      initializedRef.current = false;
+      return;
+    }
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    void loadAll();
+    void runHealth(undefined, false);
+  }, [canAccess, loadAll, runHealth]);
+
+  useEffect(() => {
+    if (!canAccess) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (configState.values["audit_keyboard_cmdk_enabled"] === false) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canAccess, configState.values]);
+
+  useEffect(() => {
+    if (!canAccess) return;
+    if (configState.values["overview_auto_refresh"] === false) return;
+    const sec = Math.max(15, Number(configState.values["overview_refresh_interval_sec"] ?? 60));
+    const timer = setInterval(() => {
+      void fetchStats();
+      if (configState.values["audit_live_stream_paused"] !== true) {
+        void fetchAudit();
+      }
+    }, sec * 1000);
+    return () => clearInterval(timer);
+  }, [canAccess, configState.values, fetchStats, fetchAudit]);
+
+  useEffect(() => {
+    if (!selectedDetailsId) {
+      setSelectedDetails(null);
+      return;
+    }
+    let cancelled = false;
+    setSelectedDetails(null);
+    void (async () => {
+      const res = await fetch(
+        `/api/admin/user-details?discordId=${encodeURIComponent(selectedDetailsId)}`,
+        { credentials: "include", cache: "no-store" },
+      );
+      if (!cancelled && res.ok) {
+        const data = (await res.json()) as AdminUserDetails & { ok: boolean };
+        if (data.ok) setSelectedDetails(data);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDetailsId]);
+
+  const updateConfigPatch = useCallback(
+    async (patch: Record<string, unknown>) => {
+      setConfigState((prev) => ({
+        ...prev,
+        values: { ...prev.values, ...(patch as Record<string, AdminFeatureValue>) },
+      }));
+
+      const res = await fetch("/api/admin/config", {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patch }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Impossible de sauvegarder ce réglage", "error");
+        void fetchConfig();
+        return;
+      }
+      setConfigState((prev) => ({
+        ...prev,
+        values: data.values ?? prev.values,
+        modifiedCount: data.modifiedCount ?? prev.modifiedCount,
+        preset: "custom",
+        updatedAt: data.updatedAt ?? prev.updatedAt,
+        updatedBy: data.updatedBy ?? prev.updatedBy,
+      }));
+      void fetchAudit();
+    },
+    [fetchAudit, fetchConfig, notify],
+  );
+
+  const applyPreset = useCallback(
+    async (presetId: string) => {
+      const res = await fetch("/api/admin/config/preset", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ presetId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Impossible d'appliquer le profil", "error");
+        return;
+      }
+      setConfigState((prev) => ({
+        ...prev,
+        values: data.values ?? prev.values,
+        modifiedCount: data.modifiedCount ?? 0,
+        preset: data.preset ?? presetId,
+        updatedAt: data.updatedAt ?? prev.updatedAt,
+        updatedBy: data.updatedBy ?? prev.updatedBy,
+      }));
+      notify(
+        presetId === "defaults"
+          ? "Les 300 réglages ont été réinitialisés."
+          : `Profil « ${presetId} » appliqué avec succès.`,
+      );
+      void fetchAudit();
+    },
+    [fetchAudit, notify],
+  );
+
+  const saveSiteStatus = useCallback(
+    async (override?: Partial<SiteStatusState>) => {
+      const next = { ...siteStatus, ...override };
+      setSavingSite(true);
+      try {
+        const res = await fetch("/api/admin/site-status", {
+          method: "PUT",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(next),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Erreur lors de la sauvegarde du statut", "error");
+          return;
+        }
+        setSiteStatus(next);
+        notify(next.isLocked ? "Site verrouillé pour les visiteurs." : "Site rouvert au public.");
+        void fetchAudit();
+      } finally {
+        setSavingSite(false);
+      }
+    },
+    [siteStatus, fetchAudit, notify],
+  );
+
+  const applyRole = useCallback(
+    async (target: AdminUserRow, role: AdminRole) => {
+      const res = await fetch("/api/admin/users/role", {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ discordId: target.discordId, role }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Changement de rôle refusé", "error");
+        return;
+      }
+      notify(`Rôle de ${target.username} mis à jour.`);
+      void fetchUsers();
+      void fetchStats();
+      void fetchAudit();
+    },
+    [fetchUsers, fetchStats, fetchAudit, notify],
+  );
+
+  const moderateUser = useCallback(
+    async (discordId: string, action: "ban" | "unban" | "kick", reason = "") => {
+      const res = await fetch(`/api/admin/users/${action}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ discordId, reason }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Opération refusée", "error");
+        return;
+      }
+      notify(
+        action === "ban"
+          ? "Compte suspendu."
+          : action === "unban"
+            ? "Compte réactivé."
+            : "Sessions fermées.",
+      );
+      void fetchUsers();
+      void fetchStats();
+      void fetchAudit();
+      if (selectedDetailsId === discordId) {
+        setSelectedDetailsId(null);
+        setTimeout(() => setSelectedDetailsId(discordId), 40);
+      }
+    },
+    [fetchUsers, fetchStats, fetchAudit, notify, selectedDetailsId],
+  );
+
+  const handleBulkAction = useCallback(
+    async (action: "ban" | "unban" | "kick", discordIds: string[]) => {
+      const res = await fetch("/api/admin/bulk", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, discordIds }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Action groupée refusée", "error");
+        return;
+      }
+      notify(`Action groupée terminée : ${data.succeeded} réussi(s), ${data.failed} ignoré(s).`);
+      void fetchUsers();
+      void fetchStats();
+      void fetchAudit();
+    },
+    [fetchUsers, fetchStats, fetchAudit, notify],
+  );
+
+  const exportUsersCsv = useCallback(
+    (rows: AdminUserRow[]) => {
+      const protect = configState.values["mod_csv_formula_protection"] !== false;
+      const csv = buildCsvDocument(
+        [
+          "Discord ID",
+          "Pseudo",
+          "Rôle",
+          "Statut",
+          "Profils",
+          "Épisodes",
+          "Ma Liste",
+          "Inscription",
+          "Dernière visite",
+        ],
+        rows.map((u) => [
+          u.discordId,
+          u.username,
+          u.role,
+          u.isBanned ? "Suspendu" : "Actif",
+          u.profilesCount,
+          u.historyCount,
+          u.watchListCount,
+          u.createdAt ?? "",
+          u.lastLoginAt ?? "",
+        ]),
+        protect,
+      );
+      downloadBlob(
+        `nocturia-users-${new Date().toISOString().slice(0, 10)}.csv`,
+        csv,
+        "text/csv;charset=utf-8",
+      );
+      notify(`${rows.length} compte(s) exporté(s) en CSV.`);
+    },
+    [configState.values, notify],
+  );
+
+  const exportAuditCsv = useCallback(() => {
+    const protect = configState.values["mod_csv_formula_protection"] !== false;
+    const csv = buildCsvDocument(
+      ["Date", "Opérateur", "ID", "Rôle", "Action", "Cible", "Sévérité", "Détails"],
+      audit.map((e) => [
+        e.at,
+        e.actorName,
+        e.actorId,
+        e.actorRole,
+        e.action,
+        e.target ?? "",
+        e.severity,
+        e.details,
+      ]),
+      protect,
+    );
+    downloadBlob(
+      `nocturia-audit-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv,
+      "text/csv;charset=utf-8",
+    );
+    notify("Journal d'audit exporté en CSV.");
+  }, [audit, configState.values, notify]);
+
+  const exportSiteLogsCsv = useCallback(() => {
+    const protect = configState.values["mod_csv_formula_protection"] !== false;
+    const csv = buildCsvDocument(
+      ["Date", "Catégorie", "Niveau", "Type", "Utilisateur", "Route", "HTTP", "Détails"],
+      siteLogs.map((e) => [
+        e.createdAt,
+        e.category,
+        e.level,
+        e.eventType,
+        e.username ?? e.userId ?? "",
+        e.path ? `${e.method ?? "GET"} ${e.path}` : "",
+        e.statusCode ?? "",
+        e.details,
+      ]),
+      protect,
+    );
+    downloadBlob(
+      `nocturia-site-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv,
+      "text/csv;charset=utf-8",
+    );
+    notify("Logs du site exportés en CSV.");
+  }, [siteLogs, configState.values, notify]);
+
+  const handleRunAction = useCallback(
+    (actionKind: string, label?: string) => {
+      switch (actionKind) {
+        case "refresh_all":
+          void loadAll();
+          void runHealth(undefined, true);
+          notify("Toutes les données sont en cours d'actualisation.");
+          break;
+        case "refresh_analytics":
+          void fetchAnalytics(analyticsDays);
+          notify("Analytique recalculée.");
+          break;
+        case "run_health":
+          void runHealth(undefined, true);
+          notify("Diagnostic complet des API lancé.");
+          break;
+        case "probe_anilist":
+          void runHealth("anilist", true);
+          setWorkspace("health");
+          break;
+        case "probe_discord":
+          void runHealth("discord", true);
+          setWorkspace("health");
+          break;
+        case "probe_heiwastream":
+          void runHealth("heiwastream", true);
+          setWorkspace("health");
+          break;
+        case "probe_jikan":
+          void runHealth("jikan", true);
+          setWorkspace("health");
+          break;
+        case "probe_db":
+          void runHealth("database", true);
+          setWorkspace("health");
+          break;
+        case "reset_health_history":
+          void (async () => {
+            const res = await fetch("/api/admin/health", {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (res.ok) {
+              notify("Historique des sondes réinitialisé.");
+              void runHealth(undefined, false);
+              void fetchAudit();
+            } else {
+              notify("Action réservée au Fondateur.", "error");
+            }
+          })();
+          break;
+        case "copy_exec_summary": {
+          const lines = [
+            `# Bilan Nocturia — ${new Date().toLocaleDateString("fr-FR")}`,
+            `- Comptes : ${formatNum(stats?.counts.users)} (+${formatNum(stats?.counts.new7d)} / 7 j)`,
+            `- Actifs 24 h : ${formatNum(stats?.counts.active24h)} (${stats?.derived.active24hRatePct ?? 0} %)`,
+            `- Épisodes visionnés : ${formatNum(stats?.counts.history)}`,
+            `- Animés dans Ma Liste : ${formatNum(stats?.counts.list)}`,
+            `- Suspendus : ${formatNum(stats?.counts.banned)}`,
+            `- Statut public : ${siteStatus.isLocked ? "Verrouillé" : "Ouvert"}`,
+          ];
+          void navigator.clipboard?.writeText(lines.join("\n"));
+          notify("Bilan exécutif copié dans le presse-papiers.");
+          break;
+        }
+        case "copy_changelog": {
+          const v = String(configState.values["comm_changelog_version"] ?? "2.4.0");
+          const h = String(configState.values["comm_changelog_headline"] ?? "");
+          void navigator.clipboard?.writeText(`**Nocturia v${v}**\n${h}`);
+          notify("Note de version copiée pour Discord.");
+          break;
+        }
+        case "copy_config_json":
+          void navigator.clipboard?.writeText(JSON.stringify(configState.values, null, 2));
+          notify("Snapshot JSON de configuration copié.");
+          break;
+        case "export_config_json":
+          downloadBlob(
+            `nocturia-admin-config-${new Date().toISOString().slice(0, 10)}.json`,
+            JSON.stringify(configState, null, 2),
+            "application/json",
+          );
+          notify("Configuration exportée en JSON.");
+          break;
+        case "export_analytics_json":
+          downloadBlob(
+            `nocturia-analytics-${new Date().toISOString().slice(0, 10)}.json`,
+            JSON.stringify(analytics, null, 2),
+            "application/json",
+          );
+          notify("Analytique exportée en JSON.");
+          break;
+        case "export_top_anime_csv": {
+          const csv = buildCsvDocument(
+            ["ID", "Titre", "Lectures", "Profils uniques"],
+            (analytics?.topWatchedAnime ?? []).map((a) => [
+              a.animeId,
+              a.title,
+              a.views,
+              a.uniqueProfiles,
+            ]),
+          );
+          downloadBlob("nocturia-top-anime.csv", csv, "text/csv;charset=utf-8");
+          notify("Classement Top Animés exporté en CSV.");
+          break;
+        }
+        case "export_users_csv":
+          exportUsersCsv(users);
+          break;
+        case "export_users_json":
+          downloadBlob(
+            `nocturia-users-${new Date().toISOString().slice(0, 10)}.json`,
+            JSON.stringify(users, null, 2),
+            "application/json",
+          );
+          notify(`${users.length} compte(s) exporté(s) en JSON.`);
+          break;
+        case "export_audit_json":
+          downloadBlob(
+            `nocturia-audit-${new Date().toISOString().slice(0, 10)}.json`,
+            JSON.stringify(audit, null, 2),
+            "application/json",
+          );
+          notify("Journal d'audit exporté en JSON.");
+          break;
+        case "export_audit_csv":
+          exportAuditCsv();
+          break;
+        case "export_full_bundle":
+          downloadBlob(
+            `nocturia-diagnostic-${new Date().toISOString().slice(0, 10)}.json`,
+            JSON.stringify(
+              {
+                exportedAt: new Date().toISOString(),
+                stats,
+                analytics,
+                health,
+                siteStatus,
+                config: configState,
+                auditCount: audit.length,
+              },
+              null,
+              2,
+            ),
+            "application/json",
+          );
+          notify("Pack diagnostic complet téléchargé.");
+          break;
+        case "open_command_palette":
+          setPaletteOpen(true);
+          break;
+        case "preset_production":
+          void applyPreset("production");
+          break;
+        case "preset_high_security":
+          void applyPreset("high_security");
+          break;
+        case "preset_strict_moderation":
+          void applyPreset("strict_moderation");
+          break;
+        case "preset_eco":
+          void applyPreset("eco");
+          break;
+        case "preset_maintenance":
+          void applyPreset("maintenance");
+          break;
+        case "reset_defaults":
+          void applyPreset("defaults");
+          break;
+        case "lock_site":
+          void saveSiteStatus({ isLocked: true });
+          break;
+        case "unlock_site":
+          void saveSiteStatus({ isLocked: false });
+          break;
+        case "clear_audit":
+          void (async () => {
+            const res = await fetch("/api/admin/audit", {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (res.ok) {
+              notify("Journal d'audit vidé.");
+              void fetchAudit();
+            } else {
+              notify("Action réservée au Fondateur.", "error");
+            }
+          })();
+          break;
+        case "navigate_analytics":
+          setWorkspace("analytics");
+          break;
+        case "navigate_health":
+          setWorkspace("health");
+          break;
+        case "navigate_users":
+          setWorkspace("users");
+          break;
+        case "navigate_site":
+          setWorkspace("site");
+          break;
+        case "navigate_audit":
+          setAuditSubTab("log");
+          setWorkspace("audit");
+          break;
+        case "open_diff_tool":
+          setAuditSubTab("diff");
+          setWorkspace("audit");
+          break;
+        case "open_snowflake_tool":
+          setAuditSubTab("snowflake");
+          setWorkspace("audit");
+          break;
+        case "filter_banned":
+          setUserQuickFilter("banned");
+          setWorkspace("users");
+          break;
+        case "filter_active24h":
+          setUserQuickFilter("active24h");
+          setWorkspace("users");
+          break;
+        case "filter_staff":
+          setUserQuickFilter("staff");
+          setWorkspace("users");
+          break;
+        case "filter_inactive30d":
+          setUserQuickFilter("inactive30d");
+          setWorkspace("users");
+          break;
+        case "open_home":
+          void navigate({ to: "/" });
+          break;
+        case "open_ia":
+          void navigate({ to: "/ia" });
+          break;
+        case "open_catalogue":
+          void navigate({ to: "/catalogue" });
+          break;
+        default:
+          if (label) notify(`Action exécutée : ${label}`);
+      }
+    },
+    [
+      loadAll,
+      runHealth,
+      fetchAnalytics,
+      analyticsDays,
+      fetchAudit,
+      stats,
+      siteStatus,
+      configState,
+      analytics,
+      users,
+      audit,
+      health,
+      exportUsersCsv,
+      exportAuditCsv,
+      applyPreset,
+      saveSiteStatus,
+      navigate,
+      notify,
+    ],
+  );
+
+  const onlineServicesLabel = useMemo(() => {
+    if (!health) return "—";
+    const ok = health.services.filter((s) => s.ok).length;
+    return `${ok}/${health.services.length}`;
+  }, [health]);
+
+  if (authLoading) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#09090d] text-zinc-400">
+        <div className="flex items-center gap-2.5 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+          <span>Vérification des autorisations…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!canAccess || !user) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#09090d] px-4 text-zinc-100">
+        <section className="w-full max-w-md rounded-xl border border-white/[0.08] bg-[#101016] p-8 text-center">
+          <div className="mx-auto grid h-11 w-11 place-items-center rounded-lg border border-red-500/25 bg-red-500/10 text-red-400">
+            <ShieldAlert className="h-5 w-5" />
+          </div>
+          <h1 className="mt-4 font-sans text-xl font-bold tracking-tight text-white">
+            Accès réservé
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            Cet espace est exclusivement réservé aux Fondateurs et à l&apos;équipe Staff Nocturia.
+            Les autorisations sont contrôlées côté serveur sur chaque requête.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Link
+              to="/"
+              className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground"
+            >
+              Retour à l&apos;accueil
+            </Link>
+            {!user ? (
+              <Link
+                to="/connexion"
+                className="inline-flex h-9 items-center rounded-lg border border-white/[0.1] px-4 text-xs font-medium text-zinc-200 hover:border-white/20"
+              >
+                Connexion Discord
+              </Link>
+            ) : null}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen bg-[#09090d] text-zinc-100">
+      <AdminSidebar
+        workspace={workspace}
+        onSelectWorkspace={(next) => {
+          setWorkspace(next);
+          setFeatureFocusQuery("");
+        }}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        siteLocked={siteStatus.isLocked}
+        usersCount={stats?.counts.users ?? users.length}
+        modifiedFeaturesCount={configState.modifiedCount}
+        totalFeaturesCount={ADMIN_FEATURES.length}
+        auditCount={audit.length}
+        onlineServicesLabel={onlineServicesLabel}
+        currentUser={{
+          username: user.discordUsername || user.username || "Admin",
+          avatar: user.discordAvatarUrl,
+          role: user.role ?? "staff",
+        }}
+        onSignOut={() => void signOut()}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#09090d]/95 px-4 backdrop-blur-md lg:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Ouvrir la navigation"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.09] text-zinc-300 lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="flex min-w-0 items-center gap-2 text-xs">
+              <span className="hidden text-zinc-500 sm:inline">Nocturia</span>
+              <span className="hidden text-zinc-700 sm:inline">/</span>
+              <span className="hidden text-zinc-500 md:inline">Administration</span>
+              <span className="hidden text-zinc-700 md:inline">/</span>
+              <h1 className="truncate font-sans text-sm font-semibold tracking-tight text-white">
+                {WORKSPACE_LABELS[workspace]}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden h-8 items-center gap-2 rounded-lg border border-white/[0.09] bg-[#101016] px-2.5 text-xs text-zinc-400 transition-colors hover:border-white/20 hover:text-zinc-200 sm:inline-flex"
+            >
+              <Command className="h-3.5 w-3.5" />
+              <span className="whitespace-nowrap">300 fonctions</span>
+              <kbd className="font-mono text-[10px] text-zinc-500">⌘K</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void loadAll();
+                void runHealth(undefined, true);
+              }}
+              disabled={loadingCore || loadingHealth}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#101016] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingCore || loadingHealth ? "animate-spin" : ""}`}
+              />
+              <span className="hidden sm:inline">Actualiser</span>
+            </button>
+
+            {isFounder ? (
+              <button
+                type="button"
+                disabled={savingSite}
+                onClick={() => void saveSiteStatus({ isLocked: !siteStatus.isLocked })}
+                className={
+                  siteStatus.isLocked
+                    ? "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-400 px-3 text-xs font-semibold text-black hover:bg-amber-300 disabled:opacity-50"
+                    : "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                }
+              >
+                {siteStatus.isLocked ? (
+                  <Unlock className="h-3.5 w-3.5" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
+                <span>{siteStatus.isLocked ? "Rouvrir le site" : "Verrouiller"}</span>
+              </button>
+            ) : null}
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 lg:px-6">
+          {workspace === "overview" ? (
+            <AdminOverviewSection
+              stats={stats}
+              analytics={analytics}
+              health={health}
+              users={users}
+              audit={audit}
+              loading={loadingCore}
+              featureValues={configState.values}
+              modifiedFeaturesCount={configState.modifiedCount}
+              totalFeaturesCount={ADMIN_FEATURES.length}
+              onNavigate={setWorkspace}
+              onSelectUser={(id) => {
+                setWorkspace("users");
+                setSelectedDetailsId(id);
+              }}
+              onRunAction={handleRunAction}
+            />
+          ) : null}
+
+          {workspace === "analytics" ? (
+            <AdminAnalyticsSection
+              analytics={analytics}
+              stats={stats}
+              days={analyticsDays}
+              loading={loadingCore}
+              featureValues={configState.values}
+              onChangeDays={(d) => {
+                setAnalyticsDays(d);
+                void fetchAnalytics(d);
+              }}
+              onRefresh={() => void fetchAnalytics(analyticsDays)}
+              onRunAction={handleRunAction}
+            />
+          ) : null}
+
+          {workspace === "users" ? (
+            <AdminUsersSection
+              users={users}
+              loading={loadingCore}
+              isFounder={isFounder}
+              isOwner={isOwner}
+              currentUserId={user.id}
+              quickFilter={userQuickFilter}
+              onQuickFilterChange={setUserQuickFilter}
+              featureValues={configState.values}
+              selectedDetailsId={selectedDetailsId}
+              selectedDetails={selectedDetails}
+              onSelectUser={setSelectedDetailsId}
+              onRefresh={() => void fetchUsers()}
+              onRequestRoleChange={(target, role) => {
+                if (
+                  role === "founder" ||
+                  configState.values["rbac_confirm_role_promotion"] !== false
+                ) {
+                  setModalTarget(target);
+                  setModalRole(role);
+                  setModal("role");
+                } else {
+                  void applyRole(target, role);
+                }
+              }}
+              onRequestModeration={(target, action) => {
+                setModalTarget(target);
+                setModalReason("");
+                setModal(action);
+              }}
+              onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+              onBulkAction={handleBulkAction}
+              onExportCsv={exportUsersCsv}
+              onExportJson={(rows) => {
+                downloadBlob(
+                  `nocturia-users-${new Date().toISOString().slice(0, 10)}.json`,
+                  JSON.stringify(rows, null, 2),
+                  "application/json",
+                );
+                notify(`${rows.length} compte(s) exporté(s) en JSON.`);
+              }}
+            />
+          ) : null}
+
+          {workspace === "health" ? (
+            <AdminHealthSection
+              health={health}
+              loading={loadingHealth}
+              isFounder={isFounder}
+              featureValues={configState.values}
+              onRunAllProbes={() => void runHealth(undefined, true)}
+              onProbeSingle={(key) => void runHealth(key, true)}
+              onResetHistory={() => handleRunAction("reset_health_history")}
+            />
+          ) : null}
+
+          {workspace === "site" ? (
+            <AdminSiteControlSection
+              isFounder={isFounder}
+              siteStatus={siteStatus}
+              savingSite={savingSite}
+              featureValues={configState.values}
+              onChangeSiteStatus={setSiteStatus}
+              onSaveSiteStatus={() => void saveSiteStatus()}
+              onUpdateConfigPatch={(patch) => void updateConfigPatch(patch)}
+            />
+          ) : null}
+
+          {workspace === "features" ? (
+            <AdminFeatureCenter
+              key={featureFocusQuery}
+              featureValues={configState.values}
+              modifiedCount={configState.modifiedCount}
+              activePreset={configState.preset}
+              isFounder={isFounder}
+              focusedQuery={featureFocusQuery}
+              onUpdateFeature={(key, value) => void updateConfigPatch({ [key]: value })}
+              onApplyPreset={(presetId) => void applyPreset(presetId)}
+              onRunAction={handleRunAction}
+            />
+          ) : null}
+
+          {workspace === "audit" ? (
+            <AdminAuditSection
+              key={auditSubTab}
+              audit={audit}
+              siteLogs={siteLogs}
+              siteLogsSource={siteLogsSource}
+              featureValues={configState.values}
+              isFounder={isFounder}
+              initialSubTab={auditSubTab}
+              onClearAudit={() => handleRunAction("clear_audit")}
+              onExportAuditJson={() => handleRunAction("export_audit_json")}
+              onExportAuditCsv={exportAuditCsv}
+              onRefreshSiteLogs={() => void fetchSiteLogs()}
+              onClearSiteLogs={() => {
+                void (async () => {
+                  const res = await fetch("/api/admin/logs", {
+                    method: "DELETE",
+                    credentials: "include",
+                  });
+                  if (res.ok) {
+                    notify("Logs du site purgés.");
+                    void fetchSiteLogs();
+                    void fetchAudit();
+                  } else {
+                    notify("Action réservée au Fondateur.", "error");
+                  }
+                })();
+              }}
+              onExportSiteLogsJson={() => {
+                downloadBlob(
+                  `nocturia-site-logs-${new Date().toISOString().slice(0, 10)}.json`,
+                  JSON.stringify(siteLogs, null, 2),
+                  "application/json",
+                );
+                notify("Logs du site exportés en JSON.");
+              }}
+              onExportSiteLogsCsv={exportSiteLogsCsv}
+              onExportConfigJson={() => handleRunAction("export_config_json")}
+              onCopyConfigJson={() => handleRunAction("copy_config_json")}
+              onImportConfigPatch={updateConfigPatch}
+              onRevertFeature={(key, defaultValue) =>
+                void updateConfigPatch({ [key]: defaultValue })
+              }
+            />
+          ) : null}
+        </main>
+      </div>
+
+      <AdminCommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        users={users}
+        featureValues={configState.values}
+        isFounder={isFounder}
+        onSelectWorkspace={setWorkspace}
+        onSelectUser={(discordId) => {
+          setWorkspace("users");
+          setSelectedDetailsId(discordId);
+        }}
+        onToggleFeature={(feature: AdminFeature) => {
+          const current = Boolean(configState.values[feature.key] ?? feature.defaultValue);
+          void updateConfigPatch({ [feature.key]: !current });
+          notify(`${feature.id} · ${feature.title} ${!current ? "activé" : "désactivé"}.`);
+        }}
+        onRunAction={handleRunAction}
+        onApplyPreset={(presetId) => void applyPreset(presetId)}
+        onFocusFeature={(feature) => {
+          setFeatureFocusQuery(feature.id);
+          setWorkspace("features");
+        }}
+      />
+
+      {modal && modalTarget ? (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setModal(null);
+          }}
+        >
+          <section className="w-full max-w-md rounded-xl border border-white/[0.12] bg-[#101016] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-lg bg-white/[0.08]">
+                  {modalTarget.avatar ? (
+                    <img
+                      src={modalTarget.avatar}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Shield className="h-4 w-4 text-zinc-400" />
+                  )}
+                </span>
+                <div>
+                  <h2 className="text-sm font-semibold text-white">
+                    {modal === "ban"
+                      ? "Suspendre le compte"
+                      : modal === "kick"
+                        ? "Fermer les sessions"
+                        : `Confirmer le rôle « ${modalRole} »`}
+                  </h2>
+                  <p className="font-mono text-[11px] text-zinc-500">
+                    {modalTarget.username} · {modalTarget.discordId}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                aria-label="Fermer"
+                className="grid h-7 w-7 place-items-center rounded-md text-zinc-400 hover:bg-white/[0.06]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {modal === "role" ? (
+              <p className="mt-4 text-xs leading-relaxed text-zinc-400">
+                Confirmez-vous l&apos;attribution du rôle{" "}
+                <strong className="text-white">{modalRole}</strong> à{" "}
+                <strong className="text-white">{modalTarget.username}</strong> ? Cette opération est
+                consignée dans le journal d&apos;audit.
+              </p>
+            ) : (
+              <>
+                <div className="mt-4 flex flex-wrap gap-1.5">
+                  {(modal === "ban"
+                    ? [
+                        String(configState.values["mod_template_spam"] || "Spam / abus"),
+                        String(
+                          configState.values["mod_template_tos"] || "Non-respect du règlement",
+                        ),
+                        "Comportement inapproprié",
+                        "Compte suspect",
+                      ]
+                    : ["Vérification de session", "Avertissement", "Sécurité"]
+                  ).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setModalReason(preset)}
+                      className="rounded-md border border-white/[0.09] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.05]"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  value={modalReason}
+                  onChange={(event) => setModalReason(event.target.value)}
+                  placeholder="Motif de l'opération…"
+                  className="mt-3 min-h-24 w-full rounded-lg border border-white/[0.09] bg-[#0b0b10] p-3 text-xs text-white focus:border-primary focus:outline-none"
+                />
+              </>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                className="h-8 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-zinc-300 hover:text-white"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={modalBusy}
+                onClick={async () => {
+                  setModalBusy(true);
+                  try {
+                    if (modal === "role") {
+                      await applyRole(modalTarget, modalRole);
+                    } else if (modal === "ban") {
+                      await moderateUser(modalTarget.discordId, "ban", modalReason);
+                    } else {
+                      await moderateUser(modalTarget.discordId, "kick", modalReason);
+                    }
+                  } finally {
+                    setModalBusy(false);
+                    setModal(null);
+                  }
+                }}
+                className={
+                  modal === "ban"
+                    ? "inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-500 px-3.5 text-xs font-semibold text-white disabled:opacity-50"
+                    : modal === "kick"
+                      ? "inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 text-xs font-semibold text-black disabled:opacity-50"
+                      : "inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                }
+              >
+                {modalBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                <span>Confirmer</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {toast ? (
+        <div
+          role="status"
+          className={
+            toast.type === "success"
+              ? "fixed bottom-5 right-5 z-[90] rounded-lg border border-emerald-400/30 bg-[#101016] px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-2xl"
+              : "fixed bottom-5 right-5 z-[90] rounded-lg border border-red-500/30 bg-[#101016] px-4 py-2.5 text-xs font-medium text-red-300 shadow-2xl"
+          }
+        >
+          {toast.message}
+        </div>
+      ) : null}
+    </div>
+  );
+}

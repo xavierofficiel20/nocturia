@@ -26,6 +26,7 @@ import {
 } from "./ai.insights.server";
 import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
 import type { AnimeInsightInput, ClientUserContext, TasteItem } from "./ai.insight.types";
+import { logSiteActivity } from "./site-logger.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -281,6 +282,17 @@ async function handleChat(request: Request): Promise<Response> {
   }
 
   if (rateLimited(key)) {
+    logSiteActivity({
+      category: "ai",
+      level: "warning",
+      eventType: "ai:rate_limited",
+      userId: session?.discordId ?? null,
+      username: session?.username ?? null,
+      path: "/api/ai/chat",
+      method: "POST",
+      statusCode: 429,
+      details: "Limite de requêtes IA atteinte (40/min)",
+    });
     return json(
       {
         ok: false,
@@ -324,6 +336,24 @@ async function handleChat(request: Request): Promise<Response> {
       };
       try {
         const clientContext = sanitizeClientContext(body.clientContext);
+        logSiteActivity({
+          category: "ai",
+          level: "info",
+          eventType: "ai:chat",
+          userId: session?.discordId ?? null,
+          username: session?.username ?? null,
+          path: "/api/ai/chat",
+          method: "POST",
+          statusCode: 200,
+          details: `Requête assistant IA (${typeof body.provider === "string" ? body.provider : "nvidia"})`,
+          metadata: {
+            provider: typeof body.provider === "string" ? body.provider : "nvidia",
+            model: typeof body.model === "string" ? body.model : AI_MODEL,
+            mode: typeof body.mode === "string" ? body.mode : "chat",
+            hasImage: typeof body.imageUrl === "string" && body.imageUrl.length > 0,
+            historyLength: history.length,
+          },
+        });
         await runAgent(request, history, send, {
           provider: body.provider ?? "nvidia",
           ...(typeof body.model === "string" ? { model: body.model.slice(0, 120) } : {}),
@@ -339,6 +369,17 @@ async function handleChat(request: Request): Promise<Response> {
         }
         const detail = error instanceof Error ? error.message : String(error);
         console.error("[AI] Échec de l'assistant:", detail);
+        logSiteActivity({
+          category: "ai",
+          level: "error",
+          eventType: "ai:error",
+          userId: session?.discordId ?? null,
+          username: session?.username ?? null,
+          path: "/api/ai/chat",
+          method: "POST",
+          statusCode: 500,
+          details: `Erreur assistant IA : ${detail.slice(0, 260)}`,
+        });
         const lower = detail.toLowerCase();
         let message = "L'assistant est momentanément indisponible. Réessayez dans un instant.";
         if (lower.includes("401") || lower.includes("invalid api key")) {

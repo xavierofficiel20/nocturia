@@ -20,6 +20,7 @@ import {
   sanitizeSessionPayload,
 } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
+import { logSiteActivity } from "./site-logger.server";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -75,6 +76,15 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
 
   if (error) {
     console.error("[Auth Routes] Erreur Discord:", error, errorDescription);
+    logSiteActivity({
+      category: "auth",
+      level: "warning",
+      eventType: "auth:oauth_denied",
+      path: "/api/auth/discord/callback",
+      method: "GET",
+      statusCode: 400,
+      details: `Autorisation Discord refusée : ${errorDescription || error}`,
+    });
     return htmlResponse(
       `<h1>Erreur d'authentification Discord</h1><p>${errorDescription || error}</p><a href="/connexion">Réessayer</a>`,
       400,
@@ -94,6 +104,15 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
   const storedState = cookies["nocturia_oauth_state"];
   if (!storedState || storedState !== state) {
     console.error("[Auth Routes] State CSRF invalide");
+    logSiteActivity({
+      category: "auth",
+      level: "warning",
+      eventType: "auth:csrf_invalid",
+      path: "/api/auth/discord/callback",
+      method: "GET",
+      statusCode: 400,
+      details: "Tentative OAuth avec state CSRF invalide",
+    });
     return htmlResponse(
       `<h1>Erreur de sécurité (CSRF)</h1><p>State invalide. Veuillez réessayer.</p><a href="/connexion">Réessayer</a>`,
       400,
@@ -139,6 +158,18 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
   // Créer le cookie de session
   const sessionCookie = createSessionCookie(discordUser);
   const clearStateCookie = createClearStateCookie();
+
+  logSiteActivity({
+    category: "auth",
+    level: "success",
+    eventType: "auth:login",
+    userId: discordUser.id,
+    username: discordUser.global_name ?? discordUser.username,
+    path: "/api/auth/discord/callback",
+    method: "GET",
+    statusCode: 302,
+    details: `Connexion Discord réussie pour ${discordUser.global_name ?? discordUser.username}`,
+  });
 
   // Rediriger vers /profil
   return redirectResponse("/profil", [sessionCookie, clearStateCookie]);
@@ -206,7 +237,21 @@ export async function handleAuthMe(request: Request): Promise<Response> {
 /*  POST /api/auth/logout — Déconnexion                                */
 /* ------------------------------------------------------------------ */
 
-export async function handleAuthLogout(): Promise<Response> {
+export async function handleAuthLogout(request?: Request): Promise<Response> {
+  const session = request ? getSessionFromRequest(request) : null;
+  if (session) {
+    logSiteActivity({
+      category: "auth",
+      level: "info",
+      eventType: "auth:logout",
+      userId: session.discordId,
+      username: session.globalName ?? session.username,
+      path: "/api/auth/logout",
+      method: "POST",
+      statusCode: 200,
+      details: `Déconnexion manuelle de ${session.globalName ?? session.username}`,
+    });
+  }
   const clearSessionCookie = createClearSessionCookie();
   return jsonResponse({ success: true }, 200, { "Set-Cookie": clearSessionCookie });
 }
@@ -236,7 +281,7 @@ export async function handleAuthRoutes(request: Request): Promise<Response | nul
         if (request.method === "GET") return handleAuthMe(request);
         break;
       case "/logout":
-        if (request.method === "POST") return handleAuthLogout();
+        if (request.method === "POST") return handleAuthLogout(request);
         break;
     }
   } catch (err) {

@@ -48,4 +48,77 @@ ON CONFLICT (id) DO NOTHING;
 
 ALTER TABLE public.site_status ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS public.admin_config (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  config_values JSONB NOT NULL DEFAULT '{}'::jsonb,
+  preset TEXT NOT NULL DEFAULT 'production',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by TEXT
+);
+
+INSERT INTO public.admin_config (id, config_values, preset)
+VALUES (1, '{}'::jsonb, 'production')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
+  id TEXT PRIMARY KEY,
+  actor_id TEXT NOT NULL,
+  actor_name TEXT NOT NULL,
+  actor_role TEXT NOT NULL DEFAULT 'staff',
+  action TEXT NOT NULL,
+  target TEXT,
+  details TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at
+  ON public.admin_audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_severity
+  ON public.admin_audit_logs (severity);
+
+CREATE TABLE IF NOT EXISTS public.service_health_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  service_key TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  ok BOOLEAN NOT NULL,
+  status_code INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  error_message TEXT,
+  checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_health_logs_key_checked
+  ON public.service_health_logs (service_key, checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.site_activity_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  category TEXT NOT NULL,
+  level TEXT NOT NULL DEFAULT 'info',
+  event_type TEXT NOT NULL,
+  user_id TEXT,
+  username TEXT,
+  path TEXT,
+  method TEXT,
+  status_code INTEGER,
+  details TEXT NOT NULL,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_site_activity_logs_created_at
+  ON public.site_activity_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_site_activity_logs_category
+  ON public.site_activity_logs (category);
+CREATE INDEX IF NOT EXISTS idx_site_activity_logs_level
+  ON public.site_activity_logs (level);
+CREATE INDEX IF NOT EXISTS idx_site_activity_logs_user_id
+  ON public.site_activity_logs (user_id);
+
+ALTER TABLE public.admin_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.service_health_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_activity_logs ENABLE ROW LEVEL SECURITY;
+
 NOTIFY pgrst, 'reload schema';

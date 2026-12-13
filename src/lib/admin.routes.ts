@@ -1,9 +1,32 @@
 import { getSessionFromRequest } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
+import {
+  ADMIN_PRESETS,
+  OWNER_DISCORD_ID,
+  applyAdminPreset,
+  computeDerivedSiteMetrics,
+  computeLatencyPercentiles,
+  countAdminFeatures,
+  diffFeatureConfigs,
+  getDefaultFeatureValues,
+  validateFeaturePatch,
+  type AdminFeatureValue,
+  type AdminRole,
+  type AuditSeverity,
+  type ServerAuditEntry,
+} from "./admin-features";
+import { getAvailableProviders } from "./ai.providers";
+import { AI_MODEL, AI_TOOL_COUNT } from "./ai.server";
+import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
+import {
+  clearSiteActivityLogs,
+  logSiteActivity,
+  readSiteActivityLogs,
+  resetSiteLogsForTests,
+} from "./site-logger.server";
 
-export const OWNER_DISCORD_ID = "1409981197043372164";
-export type AdminRole = "user" | "staff" | "founder";
+export { OWNER_DISCORD_ID, type AdminRole, type AuditSeverity, type ServerAuditEntry };
 
 const NO_STORE_HEADERS = {
   "Content-Type": "application/json",
@@ -33,10 +56,6 @@ export function getDiscordAccountCreatedAt(discordId: string): string | null {
   }
 }
 
-async function getCaller() {
-  return null;
-}
-
 async function requireCaller(request: Request) {
   const session = getSessionFromRequest(request);
   if (!session) return { session: null, role: "user" as AdminRole, dbUser: null };
@@ -64,106 +83,435 @@ async function requireCaller(request: Request) {
 async function requireAdmin(request: Request) {
   const caller = await requireCaller(request);
   if (!caller.session) return { caller, response: forbidden("Authentification requise") };
+  if (caller.dbUser?.is_banned && caller.session.discordId !== OWNER_DISCORD_ID) {
+    return { caller, response: forbidden("Compte suspendu") };
+  }
   if (caller.role !== "founder" && caller.role !== "staff") {
     return { caller, response: forbidden("Accès administrateur requis") };
   }
   return { caller, response: null };
 }
 
-// Historique en mémoire des sondes : sert au mini-graphique de latence du dashboard.
+// ============================================================================
+// État serveur (cache mémoire + persistance Supabase automatique)
+// ============================================================================
 type HealthSample = { at: number; latency: number; ok: boolean };
 const HEALTH_HISTORY: Record<string, HealthSample[]> = {};
 const HEALTH_MAX_SAMPLES = 40;
+let healthHydratedFromDb = false;
 const SERVER_STARTED_AT = Date.now();
 
-function recordSamples(services: Array<{ key: string; latency: number; ok: boolean }>) {
+let AUDIT_LOG: ServerAuditEntry[] = [];
+const AUDIT_MAX_ENTRIES = 500;
+
+let ADMIN_CONFIG: Record<string, AdminFeatureValue> = getDefaultFeatureValues();
+let ADMIN_CONFIG_META: { updatedAt: string | null; updatedBy: string | null; preset: string } = {
+  updatedAt: null,
+  updatedBy: null,
+  preset: "production",
+};
+let adminConfigHydratedFromDb = false;
+
+export function resetAdminRuntimeStateForTests(): void {
+  for (const key of Object.keys(HEALTH_HISTORY)) delete HEALTH_HISTORY[key];
+  healthHydratedFromDb = false;
+  AUDIT_LOG = [];
+  ADMIN_CONFIG = getDefaultFeatureValues();
+  ADMIN_CONFIG_META = { updatedAt: null, updatedBy: null, preset: "production" };
+  adminConfigHydratedFromDb = false;
+  resetSiteLogsForTests();
+}
+
+async function ensureAdminConfigLoaded(): Promise<void> {
+  if (adminConfigHydratedFromDb) return;
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return;
+  adminConfigHydratedFromDb = true;
+  try {
+    const { data, error } = await supabase
+      .from("admin_config")
+      .select("config_values, preset, updated_at, updated_by")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error || !data) return;
+    const rawValues =
+      data.config_values &&
+      typeof data.config_values === "object" &&
+      !Array.isArray(data.config_values)
+        ? (data.config_values as Record<string, unknown>)
+        : {};
+    const { validPatch } = validateFeaturePatch(rawValues, true);
+    ADMIN_CONFIG = { ...getDefaultFeatureValues(), ...validPatch };
+    ADMIN_CONFIG_META = {
+      updatedAt: data.updated_at ? String(data.updated_at) : null,
+      updatedBy: data.updated_by ? String(data.updated_by) : null,
+      preset: data.preset ? String(data.preset) : "production",
+    };
+  } catch {
+    /* Conserver le repli mémoire si la table admin_config n'existe pas encore */
+  }
+}
+
+async function saveAdminConfigToDb(): Promise<void> {
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return;
+  try {
+    await supabase.from("admin_config").upsert(
+      {
+        id: 1,
+        config_values: ADMIN_CONFIG,
+        preset: ADMIN_CONFIG_META.preset,
+        updated_at: ADMIN_CONFIG_META.updatedAt ?? new Date().toISOString(),
+        updated_by: ADMIN_CONFIG_META.updatedBy,
+      },
+      { onConflict: "id" },
+    );
+  } catch {
+    /* Tolérer absence de table avant migration SQL */
+  }
+}
+
+async function ensureHealthHistoryHydrated(): Promise<void> {
+  if (healthHydratedFromDb) return;
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return;
+  healthHydratedFromDb = true;
+  try {
+    const { data, error } = await supabase
+      .from("service_health_logs")
+      .select("service_key, latency_ms, ok, checked_at")
+      .order("checked_at", { ascending: false })
+      .limit(320);
+    if (error || !Array.isArray(data)) return;
+    const ordered = [...data].reverse();
+    for (const row of ordered) {
+      const key = String(row.service_key ?? "");
+      if (!key) continue;
+      const bucket = HEALTH_HISTORY[key] ?? (HEALTH_HISTORY[key] = []);
+      bucket.push({
+        at: row.checked_at ? new Date(row.checked_at).getTime() : Date.now(),
+        latency: Number(row.latency_ms) || 0,
+        ok: Boolean(row.ok),
+      });
+      if (bucket.length > HEALTH_MAX_SAMPLES) bucket.splice(0, bucket.length - HEALTH_MAX_SAMPLES);
+    }
+  } catch {
+    /* Tolérer absence de table avant migration SQL */
+  }
+}
+
+function pushAudit(entry: Omit<ServerAuditEntry, "id" | "at">): void {
+  const item: ServerAuditEntry = {
+    ...entry,
+    id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    at: new Date().toISOString(),
+  };
+  AUDIT_LOG.unshift(item);
+  if (AUDIT_LOG.length > AUDIT_MAX_ENTRIES) {
+    AUDIT_LOG.length = AUDIT_MAX_ENTRIES;
+  }
+
+  logSiteActivity({
+    category: "admin",
+    level: entry.severity,
+    eventType: entry.action,
+    userId: entry.actorId,
+    username: entry.actorName,
+    details: entry.details,
+    metadata: {
+      actorRole: entry.actorRole,
+      target: entry.target ?? undefined,
+    },
+  });
+
+  const supabase = getOptionalSupabaseServer();
+  if (supabase) {
+    void (async () => {
+      try {
+        await supabase.from("admin_audit_logs").insert({
+          id: item.id,
+          actor_id: item.actorId,
+          actor_name: item.actorName,
+          actor_role: item.actorRole,
+          action: item.action,
+          target: item.target,
+          details: item.details,
+          severity: item.severity,
+          created_at: item.at,
+        });
+      } catch {
+        /* Fallback mémoire si la table admin_audit_logs n'est pas encore créée */
+      }
+    })();
+  }
+}
+
+function callerActorName(caller: Awaited<ReturnType<typeof requireCaller>>): string {
+  return (
+    caller.dbUser?.username || caller.session?.username || caller.session?.discordId || "Admin"
+  );
+}
+
+function recordSamples(
+  services: Array<{
+    key: string;
+    name?: string;
+    category?: string;
+    latency: number;
+    ok: boolean;
+    status?: number;
+    error?: string;
+  }>,
+) {
   const at = Date.now();
+  const checkedAtIso = new Date(at).toISOString();
+  const limit = Number(ADMIN_CONFIG["health_history_window"] ?? HEALTH_MAX_SAMPLES);
+  const capped = Number.isFinite(limit) ? Math.min(100, Math.max(10, limit)) : HEALTH_MAX_SAMPLES;
   for (const service of services) {
     const bucket = HEALTH_HISTORY[service.key] ?? (HEALTH_HISTORY[service.key] = []);
     bucket.push({ at, latency: service.latency, ok: service.ok });
-    if (bucket.length > HEALTH_MAX_SAMPLES) bucket.splice(0, bucket.length - HEALTH_MAX_SAMPLES);
+    if (bucket.length > capped) bucket.splice(0, bucket.length - capped);
+  }
+
+  const supabase = getOptionalSupabaseServer();
+  if (supabase && services.length > 0) {
+    const rows = services.map((service) => ({
+      service_key: service.key,
+      service_name: service.name ?? service.key,
+      category: service.category ?? "Infrastructure",
+      ok: service.ok,
+      status_code: Number(service.status ?? 0),
+      latency_ms: Math.max(0, Math.round(service.latency)),
+      error_message: service.error ? String(service.error).slice(0, 300) : null,
+      checked_at: checkedAtIso,
+    }));
+    void (async () => {
+      try {
+        await supabase.from("service_health_logs").insert(rows);
+      } catch {
+        /* Fallback mémoire si la table service_health_logs n'est pas encore créée */
+      }
+    })();
   }
 }
 
 function summarizeService(key: string) {
   const samples = HEALTH_HISTORY[key] ?? [];
-  if (!samples.length) return { samples: 0, avg: 0, min: 0, max: 0, uptime: 0 };
+  if (!samples.length) {
+    return { samples: 0, avg: 0, min: 0, p50: 0, p95: 0, max: 0, uptime: 0 };
+  }
   const healthy = samples.filter((sample) => sample.ok);
   const latencies = (healthy.length ? healthy : samples).map((sample) => sample.latency);
+  const percentiles = computeLatencyPercentiles(latencies);
   return {
     samples: samples.length,
-    avg: Math.round(latencies.reduce((total, value) => total + value, 0) / latencies.length),
-    min: Math.min(...latencies),
-    max: Math.max(...latencies),
+    avg: percentiles.avg,
+    min: percentiles.min,
+    p50: percentiles.p50,
+    p95: percentiles.p95,
+    max: percentiles.max,
     uptime: Math.round((healthy.length / samples.length) * 100),
   };
 }
 
-// Sonde de santé : vérifie chaque service externe utilisé par le site et mesure sa latence réelle.
-async function ping(url: string, init?: RequestInit, timeoutMs = 8000) {
+function getServerTelemetry() {
+  const mem = process.memoryUsage();
+  return {
+    uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
+    node: process.version,
+    platform: process.platform,
+    memoryMb: Math.round(mem.rss / 1024 / 1024),
+    heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+    heapTotalMb: Math.round(mem.heapTotal / 1024 / 1024),
+    externalMb: Math.round(mem.external / 1024 / 1024),
+  };
+}
+
+async function probe(
+  key: string,
+  name: string,
+  category: string,
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 6500,
+) {
+  const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const started = performance.now();
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
+    const latency = Date.now() - start;
+    const ok = response.status >= 200 && response.status < 500;
+    return { key, name, category, ok, status: response.status, latency };
+  } catch (error) {
     return {
-      ok: response.ok,
-      status: response.status,
-      latency: Math.round(performance.now() - started),
-    };
-  } catch {
-    return {
+      key,
+      name,
+      category,
       ok: false,
       status: 0,
-      latency: Math.round(performance.now() - started),
+      latency: Date.now() - start,
+      error: error instanceof Error ? error.message : "Timeout",
     };
   } finally {
     clearTimeout(timer);
   }
 }
 
-// Mesure la base PostgreSQL (Supabase) : ce n'est pas une API du site, mais on surveille sa réponse.
-async function measureDatabase() {
-  const url = process.env["VITE_SUPABASE_URL"] ?? process.env["SUPABASE_URL"] ?? "";
-  const anonKey = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
-  if (!url || !anonKey) {
-    return { ok: false, status: 0, latency: 0, configured: false };
+async function probeDatabase() {
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) {
+    return {
+      key: "database",
+      name: "Supabase PostgreSQL",
+      category: "Base de données",
+      ok: false,
+      status: 0,
+      latency: 0,
+      configured: false,
+      error: "Non configurée",
+    };
   }
-  const result = await ping(
-    `${url}/rest/v1/profiles?select=id&limit=1`,
-    { headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` } },
-    5000,
-  );
-  recordSamples([{ key: "database", latency: result.latency, ok: result.ok }]);
-  return { ...result, configured: true };
+  const start = Date.now();
+  try {
+    const { error } = await supabase
+      .from("site_status")
+      .select("id", { head: true, count: "exact" });
+    const latency = Date.now() - start;
+    if (error) {
+      return {
+        key: "database",
+        name: "Supabase PostgreSQL",
+        category: "Base de données",
+        ok: false,
+        status: 500,
+        latency,
+        configured: true,
+        error: error.message,
+      };
+    }
+    return {
+      key: "database",
+      name: "Supabase PostgreSQL",
+      category: "Base de données",
+      ok: true,
+      status: 200,
+      latency,
+      configured: true,
+    };
+  } catch (error) {
+    return {
+      key: "database",
+      name: "Supabase PostgreSQL",
+      category: "Base de données",
+      ok: false,
+      status: 0,
+      latency: Date.now() - start,
+      configured: true,
+      error: error instanceof Error ? error.message : "Erreur DB",
+    };
+  }
 }
 
-async function handleHealth(request: Request) {
-  const { response } = await requireAdmin(request);
-  if (response) return response;
-
-  // Seuls les vrais services HTTP sont sondés ici. La base de données est mesurée à part.
-  const [anilist, discord, heiwa] = await Promise.all([
-    ping("https://graphql.anilist.co", {
+const SERVICE_PROBES = [
+  {
+    key: "anilist",
+    name: "AniList GraphQL",
+    category: "Catalogue",
+    url: "https://graphql.anilist.co",
+    init: {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: "{ Media(id:1){ id } }" }),
-    }),
-    ping("https://discord.com/api/v10/gateway"),
-    ping("https://heiwastream.fr/", undefined, 6000).then((result) => ({
-      ...result,
-      // Le lecteur embarque des iframes : une réponse HTTP (même 404/403) prouve que le domaine répond.
-      ok: result.status > 0,
-    })),
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query: "query { Page(perPage: 1) { media { id } } }" }),
+    } as RequestInit,
+  },
+  {
+    key: "discord",
+    name: "Discord OAuth2",
+    category: "Authentification",
+    url: "https://discord.com/api/v10/gateway",
+    init: {} as RequestInit,
+  },
+  {
+    key: "heiwastream",
+    name: "HeiwaStream",
+    category: "Sources vidéo",
+    url: "https://heiwastream.fr/",
+    init: { method: "HEAD" } as RequestInit,
+  },
+  {
+    key: "jikan",
+    name: "Jikan (MyAnimeList)",
+    category: "Métadonnées",
+    url: "https://api.jikan.moe/v4/top/anime?limit=1",
+    init: {} as RequestInit,
+  },
+  {
+    key: "kitsu",
+    name: "Kitsu API",
+    category: "Métadonnées",
+    url: "https://kitsu.io/api/edge/anime?page[limit]=1",
+    init: {} as RequestInit,
+  },
+];
+
+async function handleHealth(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  await ensureAdminConfigLoaded();
+  await ensureHealthHistoryHydrated();
+
+  const url = new URL(request.url);
+  const targetService = url.searchParams.get("service");
+  const timeoutMs = Number(ADMIN_CONFIG["health_probe_timeout_ms"] ?? 6500);
+  const safeTimeout = Number.isFinite(timeoutMs)
+    ? Math.min(15000, Math.max(1000, timeoutMs))
+    : 6500;
+
+  const selectedProbes =
+    targetService && targetService !== "database"
+      ? SERVICE_PROBES.filter((item) => item.key === targetService)
+      : SERVICE_PROBES;
+
+  const services = await Promise.all(
+    selectedProbes.map((item) =>
+      probe(item.key, item.name, item.category, item.url, item.init, safeTimeout),
+    ),
+  );
+  const database =
+    !targetService || targetService === "database"
+      ? await probeDatabase()
+      : {
+          key: "database",
+          name: "Supabase PostgreSQL",
+          category: "Base de données",
+          ok: Boolean(HEALTH_HISTORY["database"]?.at(-1)?.ok),
+          status: HEALTH_HISTORY["database"]?.at(-1)?.ok ? 200 : 0,
+          latency: HEALTH_HISTORY["database"]?.at(-1)?.latency ?? 0,
+          configured: Boolean(getOptionalSupabaseServer()),
+        };
+
+  recordSamples([
+    ...services,
+    ...(!targetService || targetService === "database" ? [database] : []),
   ]);
 
-  const services = [
-    { key: "anilist", name: "AniList — catalogue et fiches", ...anilist },
-    { key: "discord", name: "Discord — connexion OAuth", ...discord },
-    { key: "heiwa", name: "HeiwaStream — lecteur vidéo", ...heiwa },
-  ];
-
-  recordSamples(services);
+  if (
+    ADMIN_CONFIG["audit_capture_health_probes"] !== false &&
+    url.searchParams.get("manual") === "1"
+  ) {
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName: callerActorName(caller),
+      actorRole: caller.role,
+      action: targetService ? `probe:${targetService}` : "probe:all",
+      target: targetService ?? "infrastructure",
+      details: targetService
+        ? `Sonde individuelle exécutée sur ${targetService}`
+        : `Diagnostic complet (${services.filter((s) => s.ok).length}/${services.length} API en ligne)`,
+      severity: services.every((s) => s.ok) ? "success" : "warning",
+    });
+  }
 
   return json({
     ok: true,
@@ -173,73 +521,677 @@ async function handleHealth(request: Request) {
       stats: summarizeService(service.key),
       history: (HEALTH_HISTORY[service.key] ?? []).map((sample) => sample.latency),
     })),
-    // Supabase est une base de données PostgreSQL, pas une API publique : on mesure sa réponse à part.
     database: {
-      name: "Supabase — PostgreSQL",
-      ...(await measureDatabase()),
+      ...database,
       stats: summarizeService("database"),
       history: (HEALTH_HISTORY["database"] ?? []).map((sample) => sample.latency),
     },
-    allUp: services.every((service) => service.ok),
-    server: {
-      uptimeSeconds: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
-      node: process.version,
-      memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
-      region: process.env["VERCEL_REGION"] ?? process.env["FLY_REGION"] ?? "local",
-    },
+    server: getServerTelemetry(),
   });
 }
 
-// Compteurs globaux du site pour les cartes du dashboard.
+async function handleResetHealth(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") {
+    return forbidden("Seul le Fondateur peut réinitialiser l'historique des sondes");
+  }
+  for (const key of Object.keys(HEALTH_HISTORY)) delete HEALTH_HISTORY[key];
+  const supabase = getOptionalSupabaseServer();
+  if (supabase) {
+    try {
+      await supabase.from("service_health_logs").delete().neq("service_key", "");
+    } catch {
+      /* Ignorer si table absente */
+    }
+  }
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "health:reset",
+    target: "health_history",
+    details: "Historique de latence des sondes réinitialisé",
+    severity: "info",
+  });
+  return json({ ok: true });
+}
+
 async function handleStats(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
   const supabase = getOptionalSupabaseServer();
-  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
-  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const server = getServerTelemetry();
+  if (!supabase) {
+    return json({
+      ok: true,
+      configured: false,
+      counts: {
+        users: 0,
+        banned: 0,
+        active24h: 0,
+        active7d: 0,
+        new7d: 0,
+        new30d: 0,
+        staff: 0,
+        founders: 0,
+        profiles: 0,
+        history: 0,
+        list: 0,
+      },
+      derived: computeDerivedSiteMetrics({
+        users: 0,
+        banned: 0,
+        active24h: 0,
+        staff: 0,
+        profiles: 0,
+        history: 0,
+        list: 0,
+      }),
+      server,
+    });
+  }
 
-  const client = supabase;
-  const countOf = async (
-    table: string,
-    apply?: (query: ReturnType<ReturnType<typeof client.from>["select"]>) => unknown,
-  ) => {
-    let query = client.from(table).select("*", { count: "exact", head: true });
-    if (apply) query = apply(query) as typeof query;
-    const { count, error } = await query;
-    return error ? null : (count ?? 0);
-  };
+  const now = Date.now();
+  const since24h = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+  const since7d = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const since30d = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [users, banned, active24h, new7d, staff, profiles, history, list] = await Promise.all([
-    countOf("users"),
-    countOf("users", (query) => query.eq("is_banned", true)),
-    countOf("users", (query) => query.gte("last_login_at", since24h)),
-    countOf("users", (query) => query.gte("created_at", since7d)),
-    countOf("users", (query) => query.in("role", ["staff", "founder"])),
-    countOf("profiles"),
-    countOf("watch_history"),
-    countOf("watch_list"),
+  const [
+    usersRes,
+    bannedRes,
+    active24Res,
+    active7dRes,
+    new7dRes,
+    new30dRes,
+    staffRes,
+    foundersRes,
+    profilesRes,
+    historyRes,
+    listRes,
+  ] = await Promise.all([
+    supabase.from("users").select("discord_id", { count: "exact", head: true }),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .eq("is_banned", true),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .gte("last_login_at", since24h),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .gte("last_login_at", since7d),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .gte("created_at", since7d),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .gte("created_at", since30d),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .in("role", ["founder", "staff"]),
+    supabase
+      .from("users")
+      .select("discord_id", { count: "exact", head: true })
+      .eq("role", "founder"),
+    supabase.from("profiles").select("id", { count: "exact", head: true }),
+    supabase.from("watch_history").select("id", { count: "exact", head: true }),
+    supabase.from("watch_list").select("id", { count: "exact", head: true }),
   ]);
+
+  const counts = {
+    users: usersRes.count ?? 0,
+    banned: bannedRes.count ?? 0,
+    active24h: active24Res.count ?? 0,
+    active7d: active7dRes.count ?? 0,
+    new7d: new7dRes.count ?? 0,
+    new30d: new30dRes.count ?? 0,
+    staff: staffRes.count ?? 0,
+    founders: foundersRes.count ?? 0,
+    profiles: profilesRes.count ?? 0,
+    history: historyRes.count ?? 0,
+    list: listRes.count ?? 0,
+  };
 
   return json({
     ok: true,
-    counts: {
-      users: users ?? 0,
-      banned: banned ?? 0,
-      active24h: active24h ?? 0,
-      new7d: new7d ?? 0,
-      staff: staff ?? 0,
-      profiles: profiles ?? 0,
-      history: history ?? 0,
-      list: list ?? 0,
-    },
-    degraded: [users, profiles, history, list].some((value) => value === null),
-    server: {
-      uptimeSeconds: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
-      node: process.version,
-      memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
-    },
+    configured: true,
+    counts,
+    derived: computeDerivedSiteMetrics(counts),
+    server,
   });
+}
+
+function buildEmptyTimeline(days: number) {
+  const out: Array<{
+    date: string;
+    label: string;
+    signups: number;
+    active: number;
+    watches: number;
+  }> = [];
+  const now = new Date();
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(now);
+    d.setUTCHours(0, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() - i);
+    const iso = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" });
+    out.push({ date: iso, label, signups: 0, active: 0, watches: 0 });
+  }
+  return out;
+}
+
+async function handleAnalytics(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+
+  const url = new URL(request.url);
+  const requestedDays = Number(url.searchParams.get("days") ?? 30);
+  const days = [7, 14, 30].includes(requestedDays) ? requestedDays : 30;
+
+  const providers = getAvailableProviders();
+  const aiStatus = {
+    configuredProviders: providers,
+    primaryProvider: providers[0] ?? null,
+    activeModel: AI_MODEL,
+    toolCount: AI_TOOL_COUNT,
+    maxTokensLimit: AI_MAX_TOKENS_LIMIT,
+    rateLimitPerMin: 40,
+  };
+
+  const timeline = buildEmptyTimeline(days);
+  const supabase = getOptionalSupabaseServer();
+
+  if (!supabase) {
+    return json({
+      ok: true,
+      configured: false,
+      days,
+      timeline,
+      topWatchedAnime: [],
+      topListedAnime: [],
+      watchListByStatus: [],
+      languageBreakdown: [],
+      themeBreakdown: [],
+      roleBreakdown: [
+        { role: "founder", label: "Fondateurs", count: 0 },
+        { role: "staff", label: "Staff", count: 0 },
+        { role: "user", label: "Membres", count: 0 },
+      ],
+      accountHealth: {
+        total: 0,
+        active24h: 0,
+        active7d: 0,
+        active30d: 0,
+        inactive30d: 0,
+        banned: 0,
+      },
+      engagement: {
+        avgProfilesPerUser: 0,
+        avgEpisodesPerUser: 0,
+        avgListPerUser: 0,
+        favoriteRatePct: 0,
+        completionRatePct: 0,
+        retention7dPct: 0,
+        retention30dPct: 0,
+      },
+      aiStatus,
+    });
+  }
+
+  const [
+    { data: usersRows },
+    { data: historyRows },
+    { data: listRows },
+    { data: settingsRows },
+    { count: profilesCount },
+  ] = await Promise.all([
+    supabase
+      .from("users")
+      .select("discord_id, role, created_at, last_login_at, is_banned")
+      .limit(5000),
+    supabase
+      .from("watch_history")
+      .select("anime_id, title, language, updated_at, profile_id")
+      .order("updated_at", { ascending: false })
+      .limit(5000),
+    supabase
+      .from("watch_list")
+      .select("anime_id, title, status, is_favorite, updated_at")
+      .limit(5000),
+    supabase.from("user_settings").select("theme, preferred_language, autoplay").limit(5000),
+    supabase.from("profiles").select("id", { count: "exact", head: true }),
+  ]);
+
+  const timelineMap = new Map(timeline.map((item) => [item.date, item]));
+  const now = Date.now();
+  const dayMs = 86_400_000;
+
+  let active24h = 0;
+  let active7d = 0;
+  let active30d = 0;
+  let banned = 0;
+  const roleCounts: Record<AdminRole, number> = { founder: 0, staff: 0, user: 0 };
+
+  for (const row of usersRows ?? []) {
+    const role = resolveEffectiveRole(row.discord_id, row.role);
+    roleCounts[role] += 1;
+    if (row.is_banned) banned += 1;
+
+    if (row.created_at) {
+      const key = String(row.created_at).slice(0, 10);
+      const bucket = timelineMap.get(key);
+      if (bucket) bucket.signups += 1;
+    }
+
+    if (row.last_login_at) {
+      const ts = new Date(row.last_login_at).getTime();
+      if (Number.isFinite(ts)) {
+        const diff = now - ts;
+        if (diff <= dayMs) active24h += 1;
+        if (diff <= 7 * dayMs) active7d += 1;
+        if (diff <= 30 * dayMs) active30d += 1;
+      }
+      const key = String(row.last_login_at).slice(0, 10);
+      const bucket = timelineMap.get(key);
+      if (bucket) bucket.active += 1;
+    }
+  }
+
+  const watchedMap = new Map<
+    string,
+    { animeId: string; title: string; views: number; profiles: Set<string> }
+  >();
+  const languageCounts = new Map<string, number>();
+
+  for (const row of historyRows ?? []) {
+    const title = String(row.title ?? "Sans titre").trim() || "Sans titre";
+    const key = String(row.anime_id ?? title);
+    const existing = watchedMap.get(key) ?? {
+      animeId: key,
+      title,
+      views: 0,
+      profiles: new Set<string>(),
+    };
+    existing.views += 1;
+    if (row.profile_id) existing.profiles.add(String(row.profile_id));
+    watchedMap.set(key, existing);
+
+    const lang = String(row.language ?? "").toUpperCase();
+    if (lang === "VOSTFR" || lang === "VF") {
+      languageCounts.set(lang, (languageCounts.get(lang) ?? 0) + 1);
+    }
+
+    if (row.updated_at) {
+      const dateKey = String(row.updated_at).slice(0, 10);
+      const bucket = timelineMap.get(dateKey);
+      if (bucket) bucket.watches += 1;
+    }
+  }
+
+  const listedMap = new Map<
+    string,
+    { animeId: string; title: string; total: number; favorites: number }
+  >();
+  const statusCounts = new Map<string, number>();
+  let totalFavorites = 0;
+  let totalCompleted = 0;
+
+  for (const row of listRows ?? []) {
+    const title = String(row.title ?? "Sans titre").trim() || "Sans titre";
+    const key = String(row.anime_id ?? title);
+    const existing = listedMap.get(key) ?? { animeId: key, title, total: 0, favorites: 0 };
+    existing.total += 1;
+    if (row.is_favorite) {
+      existing.favorites += 1;
+      totalFavorites += 1;
+    }
+    listedMap.set(key, existing);
+
+    const status = String(row.status ?? "other").toLowerCase();
+    statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
+    if (status === "completed" || status === "termine" || status === "terminé") {
+      totalCompleted += 1;
+    }
+  }
+
+  const themeCounts = new Map<string, number>();
+  for (const row of settingsRows ?? []) {
+    const theme = String(row.theme ?? "violet").toLowerCase();
+    themeCounts.set(theme, (themeCounts.get(theme) ?? 0) + 1);
+    const lang = String(row.preferred_language ?? "").toUpperCase();
+    if (lang === "VOSTFR" || lang === "VF") {
+      languageCounts.set(lang, (languageCounts.get(lang) ?? 0) + 1);
+    }
+  }
+
+  const totalUsers = (usersRows ?? []).length;
+  const totalHistory = (historyRows ?? []).length;
+  const totalList = (listRows ?? []).length;
+  const safeUsers = Math.max(1, totalUsers);
+  const safeList = Math.max(1, totalList);
+  const round1 = (value: number) => Math.round(value * 10) / 10;
+
+  const statusLabels: Record<string, string> = {
+    watching: "En cours",
+    completed: "Terminés",
+    plan_to_watch: "À voir",
+    paused: "En pause",
+    dropped: "Abandonnés",
+  };
+
+  return json({
+    ok: true,
+    configured: true,
+    days,
+    timeline,
+    topWatchedAnime: [...watchedMap.values()]
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 12)
+      .map((item) => ({
+        animeId: item.animeId,
+        title: item.title,
+        views: item.views,
+        uniqueProfiles: item.profiles.size,
+      })),
+    topListedAnime: [...listedMap.values()].sort((a, b) => b.total - a.total).slice(0, 12),
+    watchListByStatus: [...statusCounts.entries()]
+      .map(([status, count]) => ({
+        status,
+        label: statusLabels[status] ?? status,
+        count,
+      }))
+      .sort((a, b) => b.count - a.count),
+    languageBreakdown: [...languageCounts.entries()]
+      .map(([language, count]) => ({ language, count }))
+      .sort((a, b) => b.count - a.count),
+    themeBreakdown: [...themeCounts.entries()]
+      .map(([theme, count]) => ({ theme, count }))
+      .sort((a, b) => b.count - a.count),
+    roleBreakdown: [
+      { role: "founder", label: "Fondateurs", count: roleCounts.founder },
+      { role: "staff", label: "Staff", count: roleCounts.staff },
+      { role: "user", label: "Membres", count: roleCounts.user },
+    ],
+    accountHealth: {
+      total: totalUsers,
+      active24h,
+      active7d,
+      active30d,
+      inactive30d: Math.max(0, totalUsers - active30d),
+      banned,
+    },
+    engagement: {
+      avgProfilesPerUser: totalUsers > 0 ? round1((profilesCount ?? 0) / safeUsers) : 0,
+      avgEpisodesPerUser: totalUsers > 0 ? round1(totalHistory / safeUsers) : 0,
+      avgListPerUser: totalUsers > 0 ? round1(totalList / safeUsers) : 0,
+      favoriteRatePct: totalList > 0 ? round1((totalFavorites / safeList) * 100) : 0,
+      completionRatePct: totalList > 0 ? round1((totalCompleted / safeList) * 100) : 0,
+      retention7dPct: totalUsers > 0 ? round1((active7d / safeUsers) * 100) : 0,
+      retention30dPct: totalUsers > 0 ? round1((active30d / safeUsers) * 100) : 0,
+    },
+    aiStatus,
+  });
+}
+
+async function handleConfigGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+  await ensureAdminConfigLoaded();
+  const diffs = diffFeatureConfigs(ADMIN_CONFIG);
+  return json({
+    ok: true,
+    totalFeatures: countAdminFeatures(),
+    values: ADMIN_CONFIG,
+    modifiedCount: diffs.length,
+    preset: ADMIN_CONFIG_META.preset,
+    updatedAt: ADMIN_CONFIG_META.updatedAt,
+    updatedBy: ADMIN_CONFIG_META.updatedBy,
+  });
+}
+
+async function handleConfigPut(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  await ensureAdminConfigLoaded();
+
+  let body: { patch?: Record<string, unknown> };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body.patch || typeof body.patch !== "object" || Array.isArray(body.patch)) {
+    return json({ ok: false, error: "Champ patch invalide" }, 400);
+  }
+
+  const isFounder = caller.role === "founder";
+  const { validPatch, rejected } = validateFeaturePatch(body.patch, isFounder);
+  const appliedKeys = Object.keys(validPatch);
+
+  if (appliedKeys.length === 0 && rejected.length > 0) {
+    const hasForbidden = rejected.some((item) => item.reason.includes("Fondateur"));
+    return json(
+      { ok: false, error: rejected[0]?.reason ?? "Aucune modification valide", rejected },
+      hasForbidden ? 403 : 400,
+    );
+  }
+
+  ADMIN_CONFIG = { ...ADMIN_CONFIG, ...validPatch };
+  ADMIN_CONFIG_META = {
+    updatedAt: new Date().toISOString(),
+    updatedBy: callerActorName(caller),
+    preset: "custom",
+  };
+  await saveAdminConfigToDb();
+
+  if (ADMIN_CONFIG["audit_capture_config_changes"] !== false && appliedKeys.length > 0) {
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName: callerActorName(caller),
+      actorRole: caller.role,
+      action: "config:update",
+      target: appliedKeys.slice(0, 3).join(", "),
+      details: `${appliedKeys.length} paramètre(s) mis à jour${rejected.length ? ` (${rejected.length} ignoré(s))` : ""}`,
+      severity: "info",
+    });
+  }
+
+  const diffs = diffFeatureConfigs(ADMIN_CONFIG);
+  return json({
+    ok: true,
+    values: ADMIN_CONFIG,
+    appliedCount: appliedKeys.length,
+    rejected,
+    modifiedCount: diffs.length,
+    updatedAt: ADMIN_CONFIG_META.updatedAt,
+    updatedBy: ADMIN_CONFIG_META.updatedBy,
+  });
+}
+
+async function handleConfigPreset(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") {
+    return forbidden("Seul le Fondateur peut appliquer un preset global");
+  }
+  await ensureAdminConfigLoaded();
+
+  let body: { presetId?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  const presetId = String(body.presetId ?? "");
+  const isValidPreset =
+    presetId === "defaults" || ADMIN_PRESETS.some((item) => item.id === presetId);
+  if (!isValidPreset) {
+    return json({ ok: false, error: "Preset inconnu" }, 400);
+  }
+
+  ADMIN_CONFIG = applyAdminPreset(presetId, ADMIN_CONFIG);
+  ADMIN_CONFIG_META = {
+    updatedAt: new Date().toISOString(),
+    updatedBy: callerActorName(caller),
+    preset: presetId,
+  };
+  await saveAdminConfigToDb();
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: `config:preset:${presetId}`,
+    target: presetId,
+    details:
+      presetId === "defaults"
+        ? "Réinitialisation des 300 réglages aux valeurs d'origine"
+        : `Preset opérationnel appliqué : ${presetId}`,
+    severity: "success",
+  });
+
+  const diffs = diffFeatureConfigs(ADMIN_CONFIG);
+  return json({
+    ok: true,
+    values: ADMIN_CONFIG,
+    preset: presetId,
+    modifiedCount: diffs.length,
+    updatedAt: ADMIN_CONFIG_META.updatedAt,
+    updatedBy: ADMIN_CONFIG_META.updatedBy,
+  });
+}
+
+async function handleAuditGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+
+  const url = new URL(request.url);
+  const severity = url.searchParams.get("severity") ?? "all";
+  const query = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+  const limit = Math.min(500, Math.max(10, Number(url.searchParams.get("limit") ?? 200) || 200));
+
+  let sourceEntries: ServerAuditEntry[] = AUDIT_LOG;
+  let totalCount = AUDIT_LOG.length;
+  const supabase = getOptionalSupabaseServer();
+  if (supabase) {
+    try {
+      const { data, count, error } = await supabase
+        .from("admin_audit_logs")
+        .select(
+          "id, actor_id, actor_name, actor_role, action, target, details, severity, created_at",
+          {
+            count: "exact",
+          },
+        )
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (!error && Array.isArray(data)) {
+        sourceEntries = data.map((row) => ({
+          id: String(row.id),
+          at: String(row.created_at ?? new Date().toISOString()),
+          actorId: String(row.actor_id ?? "unknown"),
+          actorName: String(row.actor_name ?? "Admin"),
+          actorRole: resolveEffectiveRole(String(row.actor_id ?? ""), row.actor_role),
+          action: String(row.action ?? "admin:action"),
+          target: row.target ? String(row.target) : null,
+          details: String(row.details ?? ""),
+          severity:
+            row.severity === "success" || row.severity === "warning" || row.severity === "error"
+              ? row.severity
+              : "info",
+        }));
+        totalCount = count ?? sourceEntries.length;
+      }
+    } catch {
+      /* Fallback mémoire */
+    }
+  }
+
+  const filtered = sourceEntries
+    .filter((entry) => {
+      if (severity !== "all" && entry.severity !== severity) return false;
+      if (query) {
+        const text =
+          `${entry.actorName} ${entry.actorId} ${entry.action} ${entry.target ?? ""} ${entry.details}`.toLowerCase();
+        if (!text.includes(query)) return false;
+      }
+      return true;
+    })
+    .slice(0, limit);
+
+  return json({ ok: true, entries: filtered, total: totalCount });
+}
+
+async function handleAuditClear(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") {
+    return forbidden("Seul le Fondateur peut vider le journal d'audit");
+  }
+  let previousCount = AUDIT_LOG.length;
+  AUDIT_LOG = [];
+  const supabase = getOptionalSupabaseServer();
+  if (supabase) {
+    try {
+      const { count } = await supabase
+        .from("admin_audit_logs")
+        .select("id", { count: "exact", head: true });
+      if (typeof count === "number") previousCount = count;
+      await supabase.from("admin_audit_logs").delete().neq("id", "");
+    } catch {
+      /* Ignorer si table absente */
+    }
+  }
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "audit:clear",
+    target: "audit_log",
+    details: `Journal purgé (${previousCount} entrée(s) supprimée(s))`,
+    severity: "warning",
+  });
+  return json({ ok: true, cleared: previousCount });
+}
+
+async function handleSiteLogsGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+
+  const url = new URL(request.url);
+  const result = await readSiteActivityLogs({
+    category: url.searchParams.get("category"),
+    level: url.searchParams.get("level"),
+    q: url.searchParams.get("q"),
+    limit: Number(url.searchParams.get("limit") ?? 250),
+  });
+  return json({ ok: true, ...result });
+}
+
+async function handleSiteLogsClear(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") {
+    return forbidden("Seul le Fondateur peut vider les journaux du site");
+  }
+  const cleared = await clearSiteActivityLogs();
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "logs:clear",
+    target: "site_activity_logs",
+    details: `Journaux du site purgés (${cleared} entrée(s) supprimée(s))`,
+    severity: "warning",
+  });
+  return json({ ok: true, cleared });
 }
 
 const DEFAULT_SITE_STATUS = {
@@ -282,7 +1234,7 @@ async function handleSiteStatus(request: Request) {
 }
 
 async function handleUsers(request: Request) {
-  const { caller, response } = await requireAdmin(request);
+  const { response } = await requireAdmin(request);
   if (response) return response;
   const supabase = getOptionalSupabaseServer();
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
@@ -299,50 +1251,44 @@ async function handleUsers(request: Request) {
     (users ?? []).map(async (user) => {
       const { data: profileRows, count: profilesCount } = await supabase
         .from("profiles")
-        .select("id", { count: "exact" })
+        .select("id, name", { count: "exact" })
         .eq("user_id", user.discord_id);
       const accountProfileIds = (profileRows ?? []).map((profile) => profile.id);
       let historyCount = 0;
       let watchListCount = 0;
+      let lastWatched: unknown = null;
+
       if (accountProfileIds.length) {
-        const [{ count: historyTotal }, { count: listTotal }] = await Promise.all([
-          supabase
-            .from("watch_history")
-            .select("id", { count: "exact", head: true })
-            .in("profile_id", accountProfileIds),
-          supabase
-            .from("watch_list")
-            .select("id", { count: "exact", head: true })
-            .in("profile_id", accountProfileIds),
-        ]);
+        const [{ count: historyTotal }, { count: listTotal }, { data: history }] =
+          await Promise.all([
+            supabase
+              .from("watch_history")
+              .select("id", { count: "exact", head: true })
+              .in("profile_id", accountProfileIds),
+            supabase
+              .from("watch_list")
+              .select("id", { count: "exact", head: true })
+              .in("profile_id", accountProfileIds),
+            supabase
+              .from("watch_history")
+              .select("*")
+              .in("profile_id", accountProfileIds)
+              .order("updated_at", { ascending: false })
+              .limit(1),
+          ]);
         historyCount = historyTotal ?? 0;
         watchListCount = listTotal ?? 0;
-      }
-      let lastWatched: unknown = null;
-      const { data: profileIds } = await supabase
-        .from("profiles")
-        .select("id, name")
-        .eq("user_id", user.discord_id);
-      if (profileIds?.length) {
-        const { data: history } = await supabase
-          .from("watch_history")
-          .select("*")
-          .in(
-            "profile_id",
-            profileIds.map((profile) => profile.id),
-          )
-          .order("updated_at", { ascending: false })
-          .limit(1);
         if (history?.[0]) {
-          const profile = profileIds.find((item) => item.id === history[0].profile_id);
+          const profile = (profileRows ?? []).find((item) => item.id === history[0].profile_id);
           lastWatched = {
             ...history[0],
             profileName: profile?.name ?? null,
           };
         }
       }
+
       const role = resolveEffectiveRole(user.discord_id, user.role);
-      const result: Record<string, unknown> = {
+      return {
         discordId: user.discord_id,
         username: user.username,
         avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
@@ -355,11 +1301,10 @@ async function handleUsers(request: Request) {
         banReason: user.ban_reason,
         bannedAt: user.banned_at,
         profilesCount: profilesCount ?? 0,
-        historyCount: historyCount ?? 0,
-        watchListCount: watchListCount ?? 0,
+        historyCount,
+        watchListCount,
         lastWatched,
       };
-      return result;
     }),
   );
   return json({ ok: true, users: list });
@@ -369,7 +1314,9 @@ async function handleUserDetails(request: Request) {
   const { caller, response } = await requireAdmin(request);
   if (response) return response;
   const discordId = new URL(request.url).searchParams.get("discordId");
-  if (!discordId) return json({ ok: false, error: "discordId requis" }, 400);
+  if (!discordId || !/^\d{5,30}$/.test(discordId)) {
+    return json({ ok: false, error: "discordId invalide ou manquant" }, 400);
+  }
   const supabase = getOptionalSupabaseServer();
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: user, error } = await supabase
@@ -382,39 +1329,35 @@ async function handleUserDetails(request: Request) {
   if (error) return json({ ok: false, error: error.message }, 500);
   if (!user) return json({ ok: false, error: "Compte introuvable" }, 404);
 
-  const [{ data: profiles }, { data: settings }, { data: watchHistory }, { data: watchList }] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("*")
-        .eq("user_id", discordId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("user_settings")
-        .select("theme, preferred_language, autoplay")
-        .eq("user_id", discordId)
-        .maybeSingle(),
-      supabase
-        .from("watch_history")
-        .select("*")
-        .in(
-          "profile_id",
-          (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map(
-            (p) => p.id,
-          ) ?? [],
-        )
-        .order("updated_at", { ascending: false }),
-      supabase
-        .from("watch_list")
-        .select("*")
-        .in(
-          "profile_id",
-          (await supabase.from("profiles").select("id").eq("user_id", discordId)).data?.map(
-            (p) => p.id,
-          ) ?? [],
-        )
-        .order("updated_at", { ascending: false }),
-    ]);
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("user_id", discordId)
+    .order("created_at", { ascending: true });
+  const profileIds = (profiles ?? []).map((p) => p.id);
+
+  const [{ data: settings }, { data: watchHistory }, { data: watchList }] = await Promise.all([
+    supabase
+      .from("user_settings")
+      .select("theme, preferred_language, autoplay")
+      .eq("user_id", discordId)
+      .maybeSingle(),
+    profileIds.length
+      ? supabase
+          .from("watch_history")
+          .select("*")
+          .in("profile_id", profileIds)
+          .order("updated_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+    profileIds.length
+      ? supabase
+          .from("watch_list")
+          .select("*")
+          .in("profile_id", profileIds)
+          .order("updated_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+  ]);
+
   const profileMap = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
   const normalizeHistory = (watchHistory ?? []).map((item) => ({
     ...item,
@@ -424,22 +1367,34 @@ async function handleUserDetails(request: Request) {
     ...item,
     profileName: profileMap.get(item.profile_id)?.name ?? null,
   }));
-  const normalizedUser: Record<string, unknown> = {
-    discordId: user.discord_id,
-    username: user.username,
-    avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
-    role: resolveEffectiveRole(user.discord_id, user.role),
-    isOwner: user.discord_id === OWNER_DISCORD_ID,
-    discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
-    createdAt: user.created_at,
-    lastLoginAt: user.last_login_at,
-    isBanned: Boolean(user.is_banned),
-    banReason: user.ban_reason,
-    bannedAt: user.banned_at,
-  };
+
+  if (ADMIN_CONFIG["mod_audit_every_inspection"] === true) {
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName: callerActorName(caller),
+      actorRole: caller.role,
+      action: "user:inspect",
+      target: discordId,
+      details: `Inspection détaillée de ${user.username}`,
+      severity: "info",
+    });
+  }
+
   return json({
     ok: true,
-    user: normalizedUser,
+    user: {
+      discordId: user.discord_id,
+      username: user.username,
+      avatar: buildDiscordAvatarUrl(user.discord_id, user.avatar, 128),
+      role: resolveEffectiveRole(user.discord_id, user.role),
+      isOwner: user.discord_id === OWNER_DISCORD_ID,
+      discordCreatedAt: getDiscordAccountCreatedAt(user.discord_id),
+      createdAt: user.created_at,
+      lastLoginAt: user.last_login_at,
+      isBanned: Boolean(user.is_banned),
+      banReason: user.ban_reason,
+      bannedAt: user.banned_at,
+    },
     profiles: profiles ?? [],
     watchHistory: normalizeHistory,
     watchList: normalizeList,
@@ -477,7 +1432,7 @@ async function handleSetRole(request: Request) {
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: target, error: targetError } = await supabase
     .from("users")
-    .select("discord_id")
+    .select("discord_id, username")
     .eq("discord_id", body.discordId)
     .maybeSingle();
   if (targetError) return json({ ok: false, error: targetError.message }, 500);
@@ -487,6 +1442,17 @@ async function handleSetRole(request: Request) {
     .update({ role: body.role, updated_at: new Date().toISOString() })
     .eq("discord_id", body.discordId);
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "user:role",
+    target: body.discordId,
+    details: `Rôle de ${target.username ?? body.discordId} changé en ${body.role}`,
+    severity: "warning",
+  });
+
   return json({ ok: true, discordId: body.discordId, role: body.role });
 }
 
@@ -509,7 +1475,7 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: target, error: targetError } = await supabase
     .from("users")
-    .select("discord_id, role")
+    .select("discord_id, username, role")
     .eq("discord_id", body.discordId)
     .maybeSingle();
   if (targetError) return json({ ok: false, error: targetError.message }, 500);
@@ -520,11 +1486,12 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   }
 
   const now = new Date().toISOString();
+  const safeReason = (body.reason ?? "").trim().slice(0, 300);
   let payload: Record<string, unknown>;
   if (action === "ban") {
     payload = {
       is_banned: true,
-      ban_reason: body.reason?.trim() || "Compte suspendu",
+      ban_reason: safeReason || String(ADMIN_CONFIG["mod_default_ban_reason"] || "Compte suspendu"),
       banned_at: now,
       banned_by: caller.session?.discordId,
       force_logout_at: now,
@@ -543,15 +1510,150 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   }
   const { error } = await supabase.from("users").update(payload).eq("discord_id", body.discordId);
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: `user:${action}`,
+    target: body.discordId,
+    details: `${action.toUpperCase()} sur ${target.username ?? body.discordId}${safeReason ? ` — ${safeReason}` : ""}`,
+    severity: action === "ban" ? "error" : action === "kick" ? "warning" : "success",
+  });
+
   if (action === "kick") {
     return json({
       ok: true,
       discordId: body.discordId,
       kickedAt: now,
-      reason: body.reason?.trim() || null,
+      reason: safeReason || null,
     });
   }
   return json({ ok: true, discordId: body.discordId, action });
+}
+
+async function handleBulkAction(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+
+  let body: {
+    action?: "ban" | "unban" | "kick" | "role";
+    discordIds?: string[];
+    reason?: string;
+    role?: AdminRole;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+
+  const allowedActions = ["ban", "unban", "kick", "role"];
+  if (!body.action || !allowedActions.includes(body.action)) {
+    return json({ ok: false, error: "Action groupée invalide" }, 400);
+  }
+  if (!Array.isArray(body.discordIds) || body.discordIds.length === 0) {
+    return json({ ok: false, error: "Aucun compte sélectionné" }, 400);
+  }
+  if (body.discordIds.length > 50) {
+    return json({ ok: false, error: "Maximum 50 comptes par lot" }, 400);
+  }
+  if (body.action === "role" && caller.role !== "founder") {
+    return forbidden("Seul le Fondateur peut modifier des rôles en lot");
+  }
+  if (caller.role === "staff" && ADMIN_CONFIG["rbac_staff_can_bulk_moderate"] !== true) {
+    return forbidden("Les actions groupées sont actuellement réservées au Fondateur");
+  }
+  if (body.action === "role") {
+    if (!body.role || !["founder", "staff", "user"].includes(body.role)) {
+      return json({ ok: false, error: "Rôle cible invalide" }, 400);
+    }
+    if (body.role === "founder" && caller.session?.discordId !== OWNER_DISCORD_ID) {
+      return forbidden("Seul le Fondateur principal peut nommer un Fondateur");
+    }
+  }
+
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
+
+  const uniqueIds = [...new Set(body.discordIds.map((id) => String(id).trim()).filter(Boolean))];
+  const now = new Date().toISOString();
+  const safeReason = (body.reason ?? "").trim().slice(0, 300);
+  const results: Array<{ discordId: string; ok: boolean; error?: string }> = [];
+
+  for (const discordId of uniqueIds) {
+    if (discordId === OWNER_DISCORD_ID) {
+      results.push({ discordId, ok: false, error: "Compte Propriétaire protégé" });
+      continue;
+    }
+    if (discordId === caller.session?.discordId) {
+      results.push({ discordId, ok: false, error: "Auto-action interdite" });
+      continue;
+    }
+
+    const { data: target, error: targetError } = await supabase
+      .from("users")
+      .select("discord_id, role")
+      .eq("discord_id", discordId)
+      .maybeSingle();
+
+    if (targetError || !target) {
+      results.push({ discordId, ok: false, error: "Compte introuvable" });
+      continue;
+    }
+
+    const targetRole = resolveEffectiveRole(target.discord_id, target.role);
+    if (caller.role === "staff" && targetRole !== "user") {
+      results.push({ discordId, ok: false, error: "Permissions insuffisantes" });
+      continue;
+    }
+
+    let payload: Record<string, unknown>;
+    if (body.action === "role") {
+      payload = { role: body.role, updated_at: now };
+    } else if (body.action === "ban") {
+      payload = {
+        is_banned: true,
+        ban_reason: safeReason || "Suspension groupée",
+        banned_at: now,
+        banned_by: caller.session?.discordId,
+        force_logout_at: now,
+        updated_at: now,
+      };
+    } else if (body.action === "unban") {
+      payload = {
+        is_banned: false,
+        ban_reason: null,
+        banned_at: null,
+        banned_by: null,
+        updated_at: now,
+      };
+    } else {
+      payload = { force_logout_at: now, updated_at: now };
+    }
+
+    const { error } = await supabase.from("users").update(payload).eq("discord_id", discordId);
+    if (error) {
+      results.push({ discordId, ok: false, error: error.message });
+    } else {
+      results.push({ discordId, ok: true });
+    }
+  }
+
+  const succeeded = results.filter((item) => item.ok).length;
+  const failed = results.length - succeeded;
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: `bulk:${body.action}`,
+    target: `${uniqueIds.length} comptes`,
+    details: `Action groupée ${body.action} : ${succeeded} réussi(s), ${failed} ignoré(s)`,
+    severity: failed > 0 ? "warning" : "success",
+  });
+
+  return json({ ok: true, action: body.action, succeeded, failed, results });
 }
 
 async function handleSiteStatusUpdate(request: Request) {
@@ -574,19 +1676,36 @@ async function handleSiteStatusUpdate(request: Request) {
     body.reasonType && allowed.includes(body.reasonType) ? body.reasonType : "maintenance";
   const supabase = getOptionalSupabaseServer();
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
+  const title = body.reasonTitle?.trim().slice(0, 140) || "Site en maintenance";
+  const message =
+    body.reasonMessage?.trim().slice(0, 600) || "Nocturia est temporairement indisponible.";
+
   const { error } = await supabase.from("site_status").upsert(
     {
       id: 1,
       is_locked: body.isLocked === true,
       reason_type: reasonType,
-      reason_title: body.reasonTitle?.trim() || "Site en maintenance",
-      reason_message: body.reasonMessage?.trim() || "Nocturia est temporairement indisponible.",
+      reason_title: title,
+      reason_message: message,
       updated_at: new Date().toISOString(),
       updated_by: caller.session?.discordId,
     },
     { onConflict: "id" },
   );
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: body.isLocked ? "site:lock" : "site:unlock",
+    target: "site_status",
+    details: body.isLocked
+      ? `Site verrouillé (${reasonType}) — ${title}`
+      : "Site rouvert au public",
+    severity: body.isLocked ? "warning" : "success",
+  });
+
   return json({ ok: true, isLocked: body.isLocked === true });
 }
 
@@ -595,12 +1714,31 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
   if (path !== "/api/site/status" && !path.startsWith("/api/admin/")) return null;
   try {
     if (path === "/api/site/status") return await handleSiteStatus(request);
-    if (path === "/api/admin/health" && request.method === "GET")
-      return await handleHealth(request);
-    if (path === "/api/admin/stats" && request.method === "GET") return await handleStats(request);
-    if (path === "/api/admin/site-status") {
-      if (request.method === "PUT") return await handleSiteStatusUpdate(request);
+    if (path === "/api/admin/health") {
+      if (request.method === "GET") return await handleHealth(request);
+      if (request.method === "DELETE") return await handleResetHealth(request);
     }
+    if (path === "/api/admin/stats" && request.method === "GET") return await handleStats(request);
+    if (path === "/api/admin/analytics" && request.method === "GET")
+      return await handleAnalytics(request);
+    if (path === "/api/admin/config") {
+      if (request.method === "GET") return await handleConfigGet(request);
+      if (request.method === "PUT") return await handleConfigPut(request);
+    }
+    if (path === "/api/admin/config/preset" && request.method === "POST")
+      return await handleConfigPreset(request);
+    if (path === "/api/admin/audit") {
+      if (request.method === "GET") return await handleAuditGet(request);
+      if (request.method === "DELETE") return await handleAuditClear(request);
+    }
+    if (path === "/api/admin/logs") {
+      if (request.method === "GET") return await handleSiteLogsGet(request);
+      if (request.method === "DELETE") return await handleSiteLogsClear(request);
+    }
+    if (path === "/api/admin/bulk" && request.method === "POST")
+      return await handleBulkAction(request);
+    if (path === "/api/admin/site-status" && request.method === "PUT")
+      return await handleSiteStatusUpdate(request);
     if (path === "/api/admin/users" && request.method === "GET") return await handleUsers(request);
     if (path === "/api/admin/user-details" && request.method === "GET")
       return await handleUserDetails(request);

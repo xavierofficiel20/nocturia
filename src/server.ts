@@ -11,6 +11,7 @@ import { handleAdminRoutes } from "./lib/admin.routes";
 import { handleAiRoutes } from "./lib/ai.routes";
 import { handleExtrasRoutes } from "./lib/extras.routes";
 import { handleExternalHubRoutes } from "./lib/external-apis.routes";
+import { logSiteActivity } from "./lib/site-logger.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -37,7 +38,15 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  const err = consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`);
+  console.error(err);
+  logSiteActivity({
+    category: "error",
+    level: "error",
+    eventType: "server:ssr_error",
+    statusCode: 500,
+    details: err instanceof Error ? err.message : String(err),
+  });
   return new Response(renderErrorPage(), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -110,6 +119,15 @@ export default {
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {
       console.error(error);
+      logSiteActivity({
+        category: "error",
+        level: "error",
+        eventType: "server:unhandled_error",
+        path: new URL(request.url).pathname,
+        method: request.method,
+        statusCode: 500,
+        details: error instanceof Error ? error.message : String(error),
+      });
       return new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },

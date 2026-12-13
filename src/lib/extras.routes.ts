@@ -1,5 +1,6 @@
 import { createClearSessionCookie, getSessionFromRequest, isSessionKicked } from "./auth.server";
 import { getOptionalSupabaseServer, type getSupabaseServer } from "./supabase.server";
+import { logSiteActivity } from "./site-logger.server";
 import type {
   CompareAnimeItem,
   CustomCollection,
@@ -812,6 +813,19 @@ async function handlePutExtras(request: Request): Promise<Response> {
       }
     }
 
+    logSiteActivity({
+      category: "extras",
+      level: "info",
+      eventType: "extras:sync",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/extras",
+      method: request.method,
+      statusCode: 200,
+      details: "Données extras, collections et arcade synchronisées",
+      metadata: { profileId },
+    });
+
     return jsonResponse({ ok: true, profileId, syncedAt: nowIso });
   } catch (error) {
     return errorResponse("Erreur sauvegarde synchronisation extras", 500, String(error));
@@ -964,6 +978,19 @@ async function handlePutNotes(request: Request): Promise<Response> {
       if (error) return errorResponse("Erreur sauvegarde note", 500, error.message);
     }
 
+    logSiteActivity({
+      category: "extras",
+      level: "info",
+      eventType: "notes:save",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/notes",
+      method: request.method,
+      statusCode: 200,
+      details: `Note personnelle enregistrée pour l'animé #${animeId}`,
+      metadata: { animeId, rating },
+    });
+
     return jsonResponse({ ok: true, profileId });
   } catch (error) {
     return errorResponse("Erreur sauvegarde notes", 500, String(error));
@@ -1091,6 +1118,19 @@ async function handlePostPollVote(request: Request): Promise<Response> {
       { onConflict: "poll_id,user_id" },
     );
     if (error) return errorResponse("Erreur enregistrement vote", 500, error.message);
+
+    logSiteActivity({
+      category: "extras",
+      level: "success",
+      eventType: "poll:vote",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/community/polls/vote",
+      method: request.method,
+      statusCode: 200,
+      details: `Vote sondage ${body.pollId} → ${body.optionId}`,
+      metadata: { pollId: body.pollId, optionId: body.optionId },
+    });
 
     const totals = await readGlobalPollTotals(supabase);
     return jsonResponse({ ok: true, pollId: body.pollId, optionId: body.optionId, totals });

@@ -7,6 +7,7 @@
 import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
+import { logSiteActivity } from "./site-logger.server";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -261,6 +262,19 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
       });
     }
 
+    logSiteActivity({
+      category: "profile",
+      level: "success",
+      eventType: "profile:create",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/profiles",
+      method: "POST",
+      statusCode: 200,
+      details: `Profil créé : ${newProfile.name}`,
+      metadata: { profileId: newProfile.id, isPrimary: newProfile.is_primary },
+    });
+
     return jsonResponse({
       ok: true,
       profile: {
@@ -368,6 +382,19 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
       });
     }
 
+    logSiteActivity({
+      category: "profile",
+      level: "info",
+      eventType: "profile:update",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/profiles",
+      method: "PATCH",
+      statusCode: 200,
+      details: `Profil modifié : ${updated.name}`,
+      metadata: { profileId: updated.id },
+    });
+
     return jsonResponse({
       ok: true,
       profile: {
@@ -474,6 +501,19 @@ export async function handleDeleteProfile(request: Request): Promise<Response> {
         error: deleteError.message,
       });
     }
+
+    logSiteActivity({
+      category: "profile",
+      level: "warning",
+      eventType: "profile:delete",
+      userId: session.discordId,
+      username: session.username,
+      path: "/api/profiles",
+      method: "DELETE",
+      statusCode: 200,
+      details: `Profil supprimé (${body.profileId})`,
+      metadata: { profileId: body.profileId },
+    });
 
     return jsonResponse({ ok: true, deleted: true });
   } catch (err) {

@@ -177,7 +177,9 @@ function RootComponent() {
 
 function RootContent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const immersive = pathname.startsWith("/profils") || pathname.startsWith("/connexion");
+  const isAdminRoute = pathname.startsWith("/admin");
+  const immersive =
+    pathname.startsWith("/profils") || pathname.startsWith("/connexion") || isAdminRoute;
   const { user, signOut } = useAuth();
   const [siteStatus, setSiteStatus] = useState({
     isLocked: false,
@@ -285,7 +287,7 @@ function RootContent() {
     <>
       <CinemaIntro />
       <div aria-hidden="true" className="cinema-grain" />
-      {siteStatus.isLocked && user?.role === "founder" ? (
+      {siteStatus.isLocked && user?.role === "founder" && !isAdminRoute ? (
         <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-md border border-amber-400/25 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-300 backdrop-blur-md">
           Mode verrouillage actif —{" "}
           <a href="/admin" className="underline">
@@ -300,9 +302,9 @@ function RootContent() {
       {immersive ? null : <Footer />}
       {immersive ? null : <MobileTabBar />}
       <CloudExtrasSync />
-      <AmbientMusic pathname={pathname} />
-      <AiCompanion pathname={pathname} />
-      <InfoBannerOverlay />
+      {isAdminRoute ? null : <AmbientMusic pathname={pathname} />}
+      {isAdminRoute ? null : <AiCompanion pathname={pathname} />}
+      {isAdminRoute ? null : <InfoBannerOverlay />}
       {immersive ? null : <GlobalUtilities />}
       {immersive ? null : <ChristmasSnow />}
     </>
