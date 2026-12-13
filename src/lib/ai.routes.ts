@@ -89,6 +89,10 @@ interface ChatBody {
   model?: unknown;
   /** "off" | "low" | "medium" | "high" */
   reasoning?: unknown;
+  /** Mode actif choisi dans le compositeur. */
+  mode?: unknown;
+  /** URL d'image jointe pour la reconnaissance de scène. */
+  imageUrl?: unknown;
   clientContext?: unknown;
 }
 
@@ -117,98 +121,110 @@ function sanitizeClientContext(raw: unknown): ClientUserContext | undefined {
     }
   }
 
+  const timeOfDay =
+    typeof obj["timeOfDay"] === "string" && timeValues.has(obj["timeOfDay"])
+      ? (obj["timeOfDay"] as ClientUserContext["timeOfDay"])
+      : undefined;
+  const streakDays = optionalNumber(obj["streakDays"]);
+  const bestStreakDays = optionalNumber(obj["bestStreakDays"]);
+  const yearlyGoalEpisodes = optionalNumber(obj["yearlyGoalEpisodes"]);
+  const collections = Array.isArray(obj["collections"])
+    ? obj["collections"]
+        .slice(0, 12)
+        .map((c) => {
+          const rec = (c ?? {}) as Record<string, unknown>;
+          return {
+            name: optionalText(rec["name"], 60) ?? "",
+            count: optionalNumber(rec["count"]) ?? 0,
+          };
+        })
+        .filter((c) => c.name.length > 0)
+    : undefined;
+  const recentlyViewed = Array.isArray(obj["recentlyViewed"])
+    ? obj["recentlyViewed"]
+        .slice(0, 12)
+        .map((r) => {
+          const rec = (r ?? {}) as Record<string, unknown>;
+          return {
+            id: optionalNumber(rec["id"]) ?? 0,
+            title: optionalText(rec["title"], 160) ?? "",
+            score: optionalNumber(rec["score"]),
+            year: optionalNumber(rec["year"]),
+          };
+        })
+        .filter((r) => r.id > 0 && r.title.length > 0)
+    : undefined;
+  const watchList = Array.isArray(obj["watchList"])
+    ? obj["watchList"]
+        .slice(0, 80)
+        .map((w) => {
+          const rec = (w ?? {}) as Record<string, unknown>;
+          return {
+            animeId: optionalNumber(rec["animeId"]) ?? 0,
+            title: optionalText(rec["title"], 160) ?? "",
+            status: optionalText(rec["status"], 40) ?? "plan_to_watch",
+            isFavorite: rec["isFavorite"] === true,
+            episode: optionalNumber(rec["episode"]) ?? 0,
+            totalEpisodes: optionalNumber(rec["totalEpisodes"]) ?? 0,
+          };
+        })
+        .filter((w) => w.animeId > 0 && w.title.length > 0)
+    : undefined;
+  const watchHistory = Array.isArray(obj["watchHistory"])
+    ? obj["watchHistory"]
+        .slice(0, 40)
+        .map((h) => {
+          const rec = (h ?? {}) as Record<string, unknown>;
+          return {
+            animeId: optionalNumber(rec["animeId"]) ?? 0,
+            title: optionalText(rec["title"], 160) ?? "",
+            season: optionalNumber(rec["season"]) ?? 1,
+            episode: optionalNumber(rec["episode"]) ?? 1,
+            totalEpisodes: optionalNumber(rec["totalEpisodes"]) ?? 0,
+            updatedAt: optionalNumber(rec["updatedAt"]) ?? 0,
+          };
+        })
+        .filter((h) => h.animeId > 0 && h.title.length > 0)
+    : undefined;
+  const notes = Array.isArray(obj["notes"])
+    ? obj["notes"]
+        .slice(0, 40)
+        .map((n) => {
+          const rec = (n ?? {}) as Record<string, unknown>;
+          return {
+            animeId: optionalNumber(rec["animeId"]) ?? 0,
+            rating: optionalNumber(rec["rating"]),
+            note: optionalText(rec["note"], 240) ?? "",
+          };
+        })
+        .filter((n) => n.animeId > 0)
+    : undefined;
+
   return {
     profileName: optionalText(obj["profileName"], 80),
     lastVisitAt: optionalNumber(obj["lastVisitAt"]),
     daysSinceLastVisit: optionalNumber(obj["daysSinceLastVisit"]),
     currentPath: optionalText(obj["currentPath"], 120),
-    timeOfDay:
-      typeof obj["timeOfDay"] === "string" && timeValues.has(obj["timeOfDay"])
-        ? (obj["timeOfDay"] as ClientUserContext["timeOfDay"])
-        : undefined,
+    ...(timeOfDay ? { timeOfDay } : {}),
     preferredLanguage: optionalText(obj["preferredLanguage"], 20),
     theme: optionalText(obj["theme"], 40),
-    streakDays: optionalNumber(obj["streakDays"]) ?? undefined,
-    bestStreakDays: optionalNumber(obj["bestStreakDays"]) ?? undefined,
-    yearlyGoalEpisodes: optionalNumber(obj["yearlyGoalEpisodes"]) ?? undefined,
-    arcade: rawArcade
+    ...(streakDays != null ? { streakDays } : {}),
+    ...(bestStreakDays != null ? { bestStreakDays } : {}),
+    ...(yearlyGoalEpisodes != null ? { yearlyGoalEpisodes } : {}),
+    ...(rawArcade
       ? {
-          totalXp: optionalNumber(rawArcade["totalXp"]) ?? 0,
-          gamesPlayed: optionalNumber(rawArcade["gamesPlayed"]) ?? 0,
-          bestStreak: optionalNumber(rawArcade["bestStreak"]) ?? 0,
+          arcade: {
+            totalXp: optionalNumber(rawArcade["totalXp"]) ?? 0,
+            gamesPlayed: optionalNumber(rawArcade["gamesPlayed"]) ?? 0,
+            bestStreak: optionalNumber(rawArcade["bestStreak"]) ?? 0,
+          },
         }
-      : undefined,
-    collections: Array.isArray(obj["collections"])
-      ? obj["collections"]
-          .slice(0, 12)
-          .map((c) => {
-            const rec = (c ?? {}) as Record<string, unknown>;
-            return {
-              name: optionalText(rec["name"], 60) ?? "",
-              count: optionalNumber(rec["count"]) ?? 0,
-            };
-          })
-          .filter((c) => c.name.length > 0)
-      : undefined,
-    recentlyViewed: Array.isArray(obj["recentlyViewed"])
-      ? obj["recentlyViewed"]
-          .slice(0, 12)
-          .map((r) => {
-            const rec = (r ?? {}) as Record<string, unknown>;
-            return {
-              id: optionalNumber(rec["id"]) ?? 0,
-              title: optionalText(rec["title"], 160) ?? "",
-              score: optionalNumber(rec["score"]),
-              year: optionalNumber(rec["year"]),
-            };
-          })
-          .filter((r) => r.id > 0 && r.title.length > 0)
-      : undefined,
-    watchList: Array.isArray(obj["watchList"])
-      ? obj["watchList"]
-          .slice(0, 80)
-          .map((w) => {
-            const rec = (w ?? {}) as Record<string, unknown>;
-            return {
-              animeId: optionalNumber(rec["animeId"]) ?? 0,
-              title: optionalText(rec["title"], 160) ?? "",
-              status: optionalText(rec["status"], 40) ?? "plan_to_watch",
-              isFavorite: rec["isFavorite"] === true,
-              episode: optionalNumber(rec["episode"]) ?? 0,
-              totalEpisodes: optionalNumber(rec["totalEpisodes"]) ?? 0,
-            };
-          })
-          .filter((w) => w.animeId > 0 && w.title.length > 0)
-      : undefined,
-    watchHistory: Array.isArray(obj["watchHistory"])
-      ? obj["watchHistory"]
-          .slice(0, 40)
-          .map((h) => {
-            const rec = (h ?? {}) as Record<string, unknown>;
-            return {
-              animeId: optionalNumber(rec["animeId"]) ?? 0,
-              title: optionalText(rec["title"], 160) ?? "",
-              season: optionalNumber(rec["season"]) ?? 1,
-              episode: optionalNumber(rec["episode"]) ?? 1,
-              totalEpisodes: optionalNumber(rec["totalEpisodes"]) ?? 0,
-              updatedAt: optionalNumber(rec["updatedAt"]) ?? 0,
-            };
-          })
-          .filter((h) => h.animeId > 0 && h.title.length > 0)
-      : undefined,
-    notes: Array.isArray(obj["notes"])
-      ? obj["notes"]
-          .slice(0, 40)
-          .map((n) => {
-            const rec = (n ?? {}) as Record<string, unknown>;
-            return {
-              animeId: optionalNumber(rec["animeId"]) ?? 0,
-              rating: optionalNumber(rec["rating"]),
-              note: optionalText(rec["note"], 240) ?? "",
-            };
-          })
-          .filter((n) => n.animeId > 0)
-      : undefined,
+      : {}),
+    ...(collections ? { collections } : {}),
+    ...(recentlyViewed ? { recentlyViewed } : {}),
+    ...(watchList ? { watchList } : {}),
+    ...(watchHistory ? { watchHistory } : {}),
+    ...(notes ? { notes } : {}),
     tagsByAnime,
   };
 }
@@ -307,10 +323,14 @@ async function handleChat(request: Request): Promise<Response> {
         }
       };
       try {
+        const clientContext = sanitizeClientContext(body.clientContext);
         await runAgent(request, history, send, {
           provider: "groq",
-          reasoning: "low",
-          clientContext: sanitizeClientContext(body.clientContext),
+          ...(typeof body.model === "string" ? { model: body.model.slice(0, 120) } : {}),
+          reasoning: body.reasoning ?? "low",
+          ...(typeof body.mode === "string" ? { mode: body.mode.slice(0, 40) } : {}),
+          ...(typeof body.imageUrl === "string" ? { imageUrl: body.imageUrl.slice(0, 2048) } : {}),
+          ...(clientContext ? { clientContext } : {}),
         });
       } catch (error) {
         if (request.signal.aborted) {

@@ -16,8 +16,15 @@ import {
   Swords,
   Wrench,
 } from "lucide-react";
-import { AiPromptBox } from "@/components/ui/ai-prompt-box";
-import { TextShimmer } from "@/components/ui/text-shimmer";
+import { AiThinkingCard } from "@/components/ui/ai-thinking-card";
+import type { AiToolStep } from "@/components/ui/ai-tool-steps";
+import { ChatReasoning } from "@/components/ui/chat-reasoning";
+import {
+  COMPOSER_MODEL_PRESETS,
+  PromptComposer,
+  type ComposerAttachment,
+  type ComposerModeId,
+} from "@/components/ui/prompt-composer";
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
@@ -116,6 +123,7 @@ interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
+  steps?: AiToolStep[];
   anime?: AiAnime[];
   sources?: WebResult[];
   themes?: ThemeTrackResult[];
@@ -140,33 +148,37 @@ const CURATED_PROMPTS = [
   {
     index: "01",
     title: "Une pépite pour ce soir",
+    mode: "conseil" as ComposerModeId,
     prompt: "Conseille-moi un animé court et marquant en 12 épisodes à commencer ce soir",
   },
   {
     index: "02",
     title: "Écouter des génériques",
+    mode: "musiques" as ComposerModeId,
     prompt: "Fais-moi écouter les musiques et génériques les plus connus de Jujutsu Kaisen",
   },
   {
     index: "03",
     title: "Départager deux séries",
+    mode: "comparateur" as ComposerModeId,
     prompt: "Aide-moi à choisir entre Frieren et Vinland Saga pour ma prochaine série",
   },
   {
     index: "04",
     title: "Préparer un marathon",
+    mode: "marathon" as ComposerModeId,
     prompt:
       "Combien de temps pour regarder Fullmetal Alchemist Brotherhood à 4 épisodes par jour ?",
   },
 ] as const;
 
 const FEATURED_TOOL_SHORTCUTS = [
-  { id: "jukebox", icon: Music },
-  { id: "comparateur", icon: Swords },
-  { id: "actus", icon: Newspaper },
-  { id: "planificateur", icon: CalendarClock },
-  { id: "studios", icon: Building2 },
-  { id: "roue", icon: Dices },
+  { id: "jukebox", icon: Music, mode: "musiques" as ComposerModeId },
+  { id: "comparateur", icon: Swords, mode: "comparateur" as ComposerModeId },
+  { id: "actus", icon: Newspaper, mode: "conseil" as ComposerModeId },
+  { id: "planificateur", icon: CalendarClock, mode: "marathon" as ComposerModeId },
+  { id: "studios", icon: Building2, mode: "conseil" as ComposerModeId },
+  { id: "roue", icon: Dices, mode: "conseil" as ComposerModeId },
 ] as const;
 
 function newId(): string {
@@ -236,6 +248,24 @@ const RichText = memo(function RichText({ text }: { text: string }) {
                 </li>
               ))}
             </ul>
+          );
+        }
+        const trimmed = block.trim();
+        const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+        if (headingMatch && !trimmed.includes("\n")) {
+          const level = headingMatch[1]?.length ?? 2;
+          const headingText = headingMatch[2] ?? "";
+          return (
+            <h3
+              key={blockIndex}
+              className={
+                level === 1
+                  ? "text-lg font-semibold tracking-tight text-foreground"
+                  : "text-[16px] font-semibold tracking-tight text-foreground"
+              }
+            >
+              {renderInline(headingText, String(blockIndex))}
+            </h3>
           );
         }
         return (
@@ -548,7 +578,15 @@ const SiteActionList = memo(function SiteActionList({ actions }: { actions: AiSi
   );
 });
 
-const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
+const MessageRow = memo(function MessageRow({
+  message,
+  isStreaming = false,
+  onStop,
+}: {
+  message: Message;
+  isStreaming?: boolean;
+  onStop: () => void;
+}) {
   if (message.role === "user") {
     return (
       <motion.div
@@ -564,6 +602,13 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
     );
   }
 
+  const steps = message.steps ?? [];
+  const activeStep =
+    [...steps].reverse().find((s) => s.status === "waiting" || s.status === "running") ??
+    steps[steps.length - 1] ??
+    null;
+  const isWaitingReply = isStreaming && !message.content && !message.error;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -571,7 +616,11 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
       transition={{ duration: 0.28, ease: CINEMA_EASE }}
       className="border-t border-white/[0.07] pt-5 first:border-t-0 first:pt-0"
     >
-      <p className="mb-2.5 text-xs font-medium text-primary">Assistant Nocturia</p>
+      <p className="mb-2 text-xs font-medium text-primary">Assistant Nocturia</p>
+
+      {steps.length > 0 ? (
+        <ChatReasoning partsInAccordion={steps} isRunning={isWaitingReply} className="mb-3" />
+      ) : null}
 
       {message.error ? (
         <p className="flex items-start gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.07] px-3.5 py-2.5 text-[13px] text-red-300">
@@ -581,7 +630,7 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
       ) : message.content ? (
         <RichText text={message.content} />
       ) : (
-        <TextShimmer className="text-[13.5px] font-medium">Je prépare votre réponse…</TextShimmer>
+        <AiThinkingCard activeStep={activeStep} onStop={onStop} />
       )}
 
       {message.anime && message.anime.length > 0 ? (
@@ -610,6 +659,9 @@ function AssistantIa() {
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const [mode, setMode] = useState<ComposerModeId>("conseil");
+  const [presetId, setPresetId] = useState<string>("equilibre");
+  const [attachment, setAttachment] = useState<ComposerAttachment | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<AiStatus>({
     configured: true,
@@ -749,24 +801,111 @@ function AssistantIa() {
   }, []);
 
   const send = useCallback(
-    async (raw: string) => {
-      const question = raw.trim();
-      if (!question || busy || cooldownRemainingMs > 0) return;
+    async (
+      raw: string,
+      overrides?: { mode?: ComposerModeId; attachment?: ComposerAttachment | null },
+    ) => {
+      const activeAttachment =
+        overrides && "attachment" in overrides ? (overrides.attachment ?? null) : attachment;
+      const activeMode = overrides?.mode ?? mode;
+      const trimmed = raw.trim();
+      if ((!trimmed && !activeAttachment) || busy || cooldownRemainingMs > 0) return;
+
+      const question =
+        trimmed ||
+        (activeAttachment
+          ? `Identifie l'animé présent sur cette image (${activeAttachment.label}).`
+          : "");
+      const displayQuestion = activeAttachment
+        ? `${question}${trimmed ? `\n[Image jointe : ${activeAttachment.label}]` : ""}`
+        : question;
+
       setError(null);
       setInput("");
+      setAttachment(null);
       stickRef.current = true;
 
-      const userMessage: Message = { id: newId(), role: "user", content: question };
+      const userMessage: Message = { id: newId(), role: "user", content: displayQuestion };
       const assistantId = newId();
       const history = [...messages, userMessage];
-      setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
+      setMessages([...history, { id: assistantId, role: "assistant", content: "", steps: [] }]);
       setBusy(true);
 
       const controller = new AbortController();
       abortRef.current = controller;
       let nextCooldown = status.cooldownMs;
 
+      const upsertStep = (step: AiToolStep) => {
+        patchLastAssistant((current) => {
+          const prev = current.steps ?? [];
+          const existingIdx = prev.findIndex((item) => item.key === step.key);
+          const nextSteps =
+            existingIdx >= 0
+              ? prev.map((item, idx) => (idx === existingIdx ? step : item))
+              : [...prev, step];
+          return { ...current, steps: nextSteps };
+        });
+      };
+
       try {
+        let modelUserMessage = question;
+        let attachedImageUrl: string | undefined =
+          activeAttachment?.kind === "url" ? activeAttachment.url : undefined;
+
+        if (activeAttachment?.kind === "file" && activeAttachment.file) {
+          upsertStep({
+            key: "local_scene_trace",
+            name: "identify_anime_scene",
+            label: "Analyse de la capture jointe",
+            status: "running",
+            summary: "",
+          });
+          const fd = new FormData();
+          fd.append("image", activeAttachment.file);
+          fd.append("cutBorders", "true");
+          const traceRes = await fetch("/api/hub/trace", {
+            method: "POST",
+            body: fd,
+            signal: controller.signal,
+          });
+          const traceData = (await traceRes.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: string;
+            matches?: Array<{
+              anilistId: number | null;
+              title: string;
+              episode: number | string | null;
+              similarity: number;
+            }>;
+          } | null;
+
+          const top = traceData?.matches?.[0];
+          if (traceRes.ok && traceData?.ok && top) {
+            const pct = Math.round(top.similarity * 100);
+            upsertStep({
+              key: "local_scene_trace",
+              name: "identify_anime_scene",
+              label: "Analyse de la capture jointe",
+              status: "done",
+              summary: `${top.title} (${pct}%)`,
+            });
+            modelUserMessage = `${question}\nRésultat d'identification de la capture jointe : "${top.title}"${top.anilistId ? ` (AniList ID ${top.anilistId})` : ""}${top.episode ? `, épisode ${top.episode}` : ""}, fiabilité ${pct}%. Présente cet animé clairement à l'utilisateur et utilise anime_details si tu as son ID.`;
+            attachedImageUrl = undefined;
+          } else {
+            upsertStep({
+              key: "local_scene_trace",
+              name: "identify_anime_scene",
+              label: "Analyse de la capture jointe",
+              status: "error",
+              summary: traceData?.error ?? "Aucune correspondance fiable",
+            });
+            modelUserMessage = `${question}\nNote : l'analyse automatique de la capture jointe n'a trouvé aucune correspondance fiable.`;
+          }
+        }
+
+        const activePreset =
+          COMPOSER_MODEL_PRESETS.find((item) => item.id === presetId) ?? COMPOSER_MODEL_PRESETS[1]!;
+
         const clientContext = buildClientUserContext({
           activeProfile,
           fallbackName: user?.globalName ?? user?.discordUsername ?? user?.username ?? null,
@@ -777,12 +916,21 @@ function AssistantIa() {
           currentPath: "/ia",
         });
 
+        const outgoingMessages = history.map((message, idx) => ({
+          role: message.role,
+          content: idx === history.length - 1 ? modelUserMessage : message.content,
+        }));
+
         const response = await fetch("/api/ai/chat", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            messages: history.map((message) => ({ role: message.role, content: message.content })),
+            messages: outgoingMessages,
+            model: activePreset.model,
+            reasoning: activePreset.reasoning,
+            mode: attachedImageUrl ? "scene" : activeMode,
+            ...(attachedImageUrl ? { imageUrl: attachedImageUrl } : {}),
             clientContext,
           }),
           signal: controller.signal,
@@ -817,24 +965,45 @@ function AssistantIa() {
         const flushPending = () => {
           if (published) return;
           published = true;
-          patchLastAssistant((message) => ({
-            ...message,
-            content: pendingText,
-            anime: pendingAnime.size > 0 ? [...pendingAnime.values()] : undefined,
-            sources: pendingSources.length > 0 ? pendingSources : undefined,
-            themes: pendingThemes.size > 0 ? [...pendingThemes.values()] : undefined,
-            characters: pendingCharacters.size > 0 ? [...pendingCharacters.values()] : undefined,
-            studios: pendingStudios.size > 0 ? [...pendingStudios.values()] : undefined,
-            actions: pendingActions.size > 0 ? [...pendingActions.values()] : undefined,
-            error: pendingError,
-          }));
+          patchLastAssistant((message) => {
+            const next: Message = {
+              id: message.id,
+              role: message.role,
+              content: pendingText,
+            };
+            if (message.steps && message.steps.length > 0) next.steps = message.steps;
+            if (pendingAnime.size > 0) next.anime = [...pendingAnime.values()];
+            if (pendingSources.length > 0) next.sources = pendingSources;
+            if (pendingThemes.size > 0) next.themes = [...pendingThemes.values()];
+            if (pendingCharacters.size > 0) next.characters = [...pendingCharacters.values()];
+            if (pendingStudios.size > 0) next.studios = [...pendingStudios.values()];
+            if (pendingActions.size > 0) next.actions = [...pendingActions.values()];
+            if (pendingError) next.error = pendingError;
+            return next;
+          });
           if (pendingError) setError(pendingError);
         };
 
         const handleEvent = (event: Record<string, unknown>) => {
           const type = String(event["type"] ?? "");
-          if (type === "ping" || type === "meta" || type === "step") {
+          if (type === "ping" || type === "meta") {
             return;
+          } else if (type === "step") {
+            const rawStep = event["step"] as Partial<AiToolStep> | undefined;
+            if (!rawStep || !rawStep.key || !rawStep.label) return;
+            const step: AiToolStep = {
+              key: String(rawStep.key),
+              name: String(rawStep.name ?? rawStep.key),
+              label: String(rawStep.label),
+              status:
+                rawStep.status === "waiting" ||
+                rawStep.status === "running" ||
+                rawStep.status === "error"
+                  ? rawStep.status
+                  : "done",
+              summary: typeof rawStep.summary === "string" ? rawStep.summary : "",
+            };
+            upsertStep(step);
           } else if (type === "text") {
             pendingText = String(event["text"] ?? "");
           } else if (type === "anime") {
@@ -912,12 +1081,15 @@ function AssistantIa() {
     },
     [
       activeProfile,
+      attachment,
       busy,
       cooldownRemainingMs,
       messages,
+      mode,
       patchLastAssistant,
       preferences.defaultLanguage,
       preferences.theme,
+      presetId,
       startCooldown,
       status.cooldownMs,
       user?.discordUsername,
@@ -933,6 +1105,7 @@ function AssistantIa() {
     setMessages([]);
     setError(null);
     setInput("");
+    setAttachment(null);
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -980,7 +1153,10 @@ function AssistantIa() {
                     key={item.index}
                     type="button"
                     disabled={busy || coolingDown}
-                    onClick={() => void send(item.prompt)}
+                    onClick={() => {
+                      setMode(item.mode);
+                      void send(item.prompt, { mode: item.mode });
+                    }}
                     className="group flex w-full items-start gap-3 py-2.5 text-left transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span className="mt-0.5 font-mono text-[11px] text-primary tabular-nums">
@@ -1085,7 +1261,7 @@ function AssistantIa() {
                     </Link>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
-                    {FEATURED_TOOL_SHORTCUTS.map(({ id, icon: Icon }) => {
+                    {FEATURED_TOOL_SHORTCUTS.map(({ id, icon: Icon, mode: shortcutMode }) => {
                       const tool = SITE_TOOL_CATALOG.find((item) => item.id === id);
                       if (!tool) return null;
                       return (
@@ -1094,6 +1270,7 @@ function AssistantIa() {
                           type="button"
                           disabled={busy || coolingDown}
                           onClick={() => {
+                            setMode(shortcutMode);
                             setInput(tool.examplePrompt);
                             inputRef.current?.focus();
                           }}
@@ -1114,8 +1291,13 @@ function AssistantIa() {
               </div>
             ) : (
               <div className="mx-auto max-w-3xl space-y-8">
-                {messages.map((message) => (
-                  <MessageRow key={message.id} message={message} />
+                {messages.map((message, index) => (
+                  <MessageRow
+                    key={message.id}
+                    message={message}
+                    isStreaming={busy && index === messages.length - 1}
+                    onStop={stop}
+                  />
                 ))}
               </div>
             )}
@@ -1131,9 +1313,15 @@ function AssistantIa() {
                 </p>
               ) : null}
 
-              <AiPromptBox
+              <PromptComposer
                 value={input}
                 onChange={setInput}
+                mode={mode}
+                onModeChange={setMode}
+                presetId={presetId}
+                onPresetChange={setPresetId}
+                attachment={attachment}
+                onAttachmentChange={setAttachment}
                 onSubmit={() => void send(input)}
                 onStop={stop}
                 busy={busy}

@@ -87,11 +87,13 @@ export function getNvidiaKey(): string | undefined {
   return getProviderKey("nvidia");
 }
 
-/** Choix envoyés par l'interface : fournisseur, modèle et niveau de réflexion. */
+/** Choix envoyés par l'interface : fournisseur, modèle, niveau de réflexion et contexte. */
 export interface AgentOptions {
   provider?: unknown;
   model?: unknown;
   reasoning?: unknown;
+  mode?: string;
+  imageUrl?: string;
   clientContext?: ClientUserContext;
   /** Temps d'attente minimum (en ms) entre deux appels d'outils consécutifs par l'IA. */
   toolCooldownMs?: number;
@@ -146,6 +148,7 @@ export interface AiAnime {
   banner?: string | null;
   description?: string | null;
   score?: number | null;
+  popularity?: number | null;
   genres: string[];
   episodes?: number | null;
   duration?: number | null;
@@ -201,6 +204,7 @@ function toAnime(media: RawMedia): AiAnime {
     banner: media.bannerImage ?? null,
     description: stripHtml(media.description),
     score: media.averageScore ?? null,
+    popularity: media.popularity ?? null,
     genres: (media.genres ?? []).filter(Boolean),
     episodes: media.episodes ?? null,
     duration: media.duration ?? null,
@@ -721,9 +725,10 @@ export async function loadAccountSnapshot(request: Request): Promise<AccountSnap
           snapshot.notes = (notesRes.data as Row[])
             .map((row) => {
               const animeId = pickNumber(row, ["anime_id"]) ?? 0;
+              const title = titleById.get(animeId);
               return {
                 animeId,
-                title: titleById.get(animeId),
+                ...(title ? { title } : {}),
                 rating: pickNumber(row, ["rating"]),
                 note: pickString(row, ["note"]) ?? "",
               };
@@ -797,7 +802,8 @@ export function mergeAccountWithClientContext(
     );
   }
   if (clientContext.yearlyGoalEpisodes || account.yearlyGoalEpisodes) {
-    merged.yearlyGoalEpisodes = clientContext.yearlyGoalEpisodes ?? account.yearlyGoalEpisodes;
+    const goal = clientContext.yearlyGoalEpisodes ?? account.yearlyGoalEpisodes;
+    if (goal != null) merged.yearlyGoalEpisodes = goal;
   }
 
   if (clientContext.arcade || account.arcade) {
@@ -924,13 +930,20 @@ export function mergeAccountWithClientContext(
       { animeId: number; title?: string; rating: number | null; note: string }
     >();
     for (const n of account.notes ?? []) {
-      notesMap.set(n.animeId, { ...n, title: n.title ?? titleLookup.get(n.animeId) });
+      const resolvedTitle = n.title ?? titleLookup.get(n.animeId);
+      notesMap.set(n.animeId, {
+        animeId: n.animeId,
+        ...(resolvedTitle ? { title: resolvedTitle } : {}),
+        rating: n.rating,
+        note: n.note,
+      });
     }
     for (const n of clientContext.notes ?? []) {
       if (n.animeId > 0 && (n.rating != null || n.note.trim())) {
+        const resolvedTitle = titleLookup.get(n.animeId);
         notesMap.set(n.animeId, {
           animeId: n.animeId,
-          title: titleLookup.get(n.animeId),
+          ...(resolvedTitle ? { title: resolvedTitle } : {}),
           rating: n.rating,
           note: n.note,
         });
@@ -1221,7 +1234,20 @@ export const AI_TOOL_COUNT = TOOLS.length;
 
 /* ------------------------------------------------------------------ Prompt */
 
-function buildSystemPrompt(account: AccountSnapshot): string {
+const MODE_HINTS: Record<string, string> = {
+  conseil: "Orientation demandée : privilégie des recommandations personnalisées et ciblées.",
+  musiques:
+    "Orientation demandée : privilégie les extraits musicaux, openings et OST via search_anime_themes.",
+  comparateur: "Orientation demandée : privilégie une comparaison structurée via compare_animes.",
+  marathon:
+    "Orientation demandée : privilégie la planification d'épisodes et de rythme via plan_marathon.",
+  scene: "Orientation demandée : privilégie l'identification de scène ou de fiche anime.",
+};
+
+function buildSystemPrompt(
+  account: AccountSnapshot,
+  options?: { mode?: string; imageUrl?: string },
+): string {
   const lines = [
     "Tu es Nocturia IA, le conseiller animé francophone du site Nocturia. Ton naturel, direct et chaleureux, sans mentionner de modèle technique.",
     "Règles :",
@@ -1230,6 +1256,16 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     "- Correspondances : actus -> latest_anime_news ; musiques -> search_anime_themes ; duel -> compare_animes ; marathon -> plan_marathon ; personnages/anniversaires -> search_characters ; studio -> search_studios ; outil du site (tierlist, calendrier, import_export, arcade, scene_finder) -> open_site_tool ; profil/historique/liste -> my_account.",
     "- Cite les animés avec [anime:<id>] quand tu connais l'identifiant. Réponse concise en français (3 à 6 phrases ou courte liste).",
   ];
+  const modeHint = options?.mode ? MODE_HINTS[options.mode] : undefined;
+  if (modeHint) lines.push(modeHint);
+  if (options?.imageUrl) {
+    const checked = validatePublicImageUrl(options.imageUrl);
+    if (checked.ok) {
+      lines.push(
+        `Image jointe par l'utilisateur : ${checked.url} — utilise identify_anime_scene avec cette URL si la demande concerne cette image.`,
+      );
+    }
+  }
   const hasUserContext =
     account.authenticated ||
     Boolean(
@@ -1353,7 +1389,7 @@ async function callModel(
   try {
     reservation = await globalAiTokenLedger.waitAndReserve(compacted.estimatedTotalTokens, {
       maxWaitMs: 65_000,
-      signal: options.signal,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } finally {
     if (keepAliveTimer) clearInterval(keepAliveTimer);
@@ -1477,17 +1513,22 @@ export async function runAgent(
 
   const lastUserMessage =
     [...history].reverse().find((message) => message.role === "user")?.content ?? "";
+  const requestedModel =
+    typeof _options.model === "string" && _options.model.trim()
+      ? _options.model.trim()
+      : AUTO_GROQ_MODEL;
   let plan = resolvePlan({
     provider: "groq",
-    model: AUTO_GROQ_MODEL,
-    reasoning: "low",
+    model: requestedModel,
+    reasoning: _options.reasoning ?? "low",
     lastUserMessage,
     turns: history.length,
     available: ["groq"],
   });
   const liveIds = await listProviderModels("groq").catch(() => [] as string[]);
   if (liveIds.length > 0) {
-    const resolved = candidateModels("groq", plan.model, liveIds)[0];
+    const preferred = liveIds.includes(requestedModel) ? requestedModel : plan.model;
+    const resolved = candidateModels("groq", preferred, liveIds)[0];
     if (resolved && resolved !== plan.model) plan = { ...plan, model: resolved };
   }
   const announced = { provider: plan.provider, model: plan.model };
@@ -1503,7 +1544,13 @@ export async function runAgent(
   const rawAccount = await loadAccountSnapshot(request);
   const account = mergeAccountWithClientContext(rawAccount, _options.clientContext);
   const messages: GroqMessage[] = [
-    { role: "system", content: buildSystemPrompt(account) },
+    {
+      role: "system",
+      content: buildSystemPrompt(account, {
+        ...(_options.mode ? { mode: _options.mode } : {}),
+        ...(_options.imageUrl ? { imageUrl: _options.imageUrl } : {}),
+      }),
+    },
     ...history.slice(-16).map((message) => ({
       role: message.role,
       content: message.content.slice(0, 4000),
@@ -1558,6 +1605,17 @@ export async function runAgent(
 
   for (let turn = 0; turn < 5; turn += 1) {
     if (request.signal.aborted) break;
+    const analyzeKey = turn === 0 ? "analyze" : `analyze_${turn}`;
+    emit({
+      type: "step",
+      step: {
+        key: analyzeKey,
+        name: "analyze",
+        label: turn === 0 ? "Analyse de votre demande" : "Synthèse des informations recueillies",
+        status: "running",
+        summary: "",
+      },
+    });
     const outcome = await callModel(messages, plan, {
       signal: request.signal,
       onKeepAlive: sendPing,
@@ -1575,15 +1633,46 @@ export async function runAgent(
     }
     const message = outcome.payload.choices?.[0]?.message;
     if (!message) {
+      emit({
+        type: "step",
+        step: {
+          key: analyzeKey,
+          name: "analyze",
+          label: turn === 0 ? "Analyse de votre demande" : "Synthèse des informations recueillies",
+          status: "error",
+          summary: "Réponse vide du service IA",
+        },
+      });
       finalError = "Réponse vide du service IA.";
       break;
     }
 
     const toolCalls = message.tool_calls ?? [];
     if (toolCalls.length === 0) {
+      emit({
+        type: "step",
+        step: {
+          key: analyzeKey,
+          name: "analyze",
+          label: turn === 0 ? "Analyse de votre demande" : "Synthèse des informations recueillies",
+          status: "done",
+          summary: "Réponse prête",
+        },
+      });
       finalText = (message.content ?? "").trim();
       break;
     }
+
+    emit({
+      type: "step",
+      step: {
+        key: analyzeKey,
+        name: "analyze",
+        label: turn === 0 ? "Analyse de votre demande" : "Synthèse des informations recueillies",
+        status: "done",
+        summary: `${toolCalls.length} recherche${toolCalls.length > 1 ? "s" : ""} prévue${toolCalls.length > 1 ? "s" : ""}`,
+      },
+    });
 
     messages.push({
       role: "assistant",
@@ -1594,16 +1683,40 @@ export async function runAgent(
     for (const call of toolCalls) {
       if (request.signal.aborted) break;
       const name = call.function.name;
+      const stepLabel = TOOL_LABELS[name] ?? name;
 
       // Pause obligatoire de 2 s entre deux utilisations d'outils consécutives par l'IA
       const pingTimer = setInterval(sendPing, 4_000);
       try {
-        await toolGate.waitBeforeTool(undefined, request.signal);
+        await toolGate.waitBeforeTool((waitMs) => {
+          const seconds = (waitMs / 1000).toFixed(1).replace(".", ",");
+          emit({
+            type: "step",
+            step: {
+              key: call.id,
+              name,
+              label: stepLabel,
+              status: "waiting",
+              summary: `Pause de ${seconds} s`,
+            },
+          });
+        }, request.signal);
       } catch {
         break;
       } finally {
         clearInterval(pingTimer);
       }
+
+      emit({
+        type: "step",
+        step: {
+          key: call.id,
+          name,
+          label: stepLabel,
+          status: "running",
+          summary: "",
+        },
+      });
 
       let args: Record<string, unknown> = {};
       try {
@@ -1779,11 +1892,11 @@ export async function runAgent(
             const pool = planned.length > 0 ? planned : account.list;
             const chosen = pickRouletteCandidate(pool);
             if (!chosen) throw new Error("Aucun animé disponible dans la liste.");
-            const details = await getAnimeDetails(chosen.animeId).catch(() => null);
+            const details = await getAnimeDetails(chosen.anilistId).catch(() => null);
             result = {
               source: "watchlist",
               poolSize: pool.length,
-              picked: details?.anime ?? { id: chosen.animeId, title: chosen.title, genres: [] },
+              picked: details?.anime ?? { id: chosen.anilistId, title: chosen.title, genres: [] },
             };
           } else {
             const candidates = await searchAnime({
@@ -1810,6 +1923,16 @@ export async function runAgent(
         }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
+        emit({
+          type: "step",
+          step: {
+            key: call.id,
+            name,
+            label: stepLabel,
+            status: "error",
+            summary: detail.slice(0, 90),
+          },
+        });
         messages.push({
           role: "tool",
           tool_call_id: call.id,
@@ -1819,6 +1942,17 @@ export async function runAgent(
       } finally {
         toolGate.markToolFinished();
       }
+
+      emit({
+        type: "step",
+        step: {
+          key: call.id,
+          name,
+          label: stepLabel,
+          status: "done",
+          summary: summarizeToolResult(name, result),
+        },
+      });
 
       if (Array.isArray(result) && (name === "search_catalogue" || name === "trending")) {
         for (const anime of result as AiAnime[]) collectedAnime.set(anime.id, anime);

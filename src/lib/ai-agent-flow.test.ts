@@ -111,15 +111,21 @@ describe("runAgent — plafond 6000 tokens et publication finale groupée", () =
       { toolCooldownMs: 25 },
     );
 
-    // 1. Aucune étape intermédiaire "step" ni publication avant la fin du traitement
+    // 1. Les étapes de raisonnement/outils sont émises pour ChatReasoning,
+    // tandis que la réponse finale et les cartes restent tamponnées jusqu'à la fin
     const eventTypes = events.map((e) => e.type);
-    expect(eventTypes).not.toContain("step");
+    const stepEvents = events.filter((e) => e.type === "step");
+    expect(stepEvents.length).toBeGreaterThanOrEqual(4);
+    expect(
+      stepEvents.some((e) => (e["step"] as { status?: string } | undefined)?.status === "waiting"),
+    ).toBe(true);
 
+    const lastStepIndex = eventTypes.lastIndexOf("step");
     const actionsIndex = eventTypes.indexOf("actions");
     const textIndex = eventTypes.indexOf("text");
     const doneIndex = eventTypes.indexOf("done");
 
-    expect(actionsIndex).toBeGreaterThan(-1);
+    expect(actionsIndex).toBeGreaterThan(lastStepIndex);
     expect(textIndex).toBeGreaterThan(actionsIndex);
     expect(doneIndex).toBe(eventTypes.length - 1);
 
