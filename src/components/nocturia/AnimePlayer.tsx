@@ -511,15 +511,15 @@ function AnimePlayer({
   }
 
   const playerMaxWidth = wide
-    ? "min(100%, 112rem, max(320px, calc((100dvh - 7.5rem) * 16 / 9)))"
-    : "min(100%, 82rem, max(320px, calc((100dvh - 11.5rem) * 16 / 9)))";
+    ? "min(100%, 128rem, max(320px, calc((100dvh - 6rem) * 16 / 9)))"
+    : "min(100%, 96rem, max(320px, calc((100dvh - 9rem) * 16 / 9)))";
 
   return (
     <div
       data-testid="anime-player-shell"
       data-player-width={wide ? "cinema" : "normal"}
       style={{ maxWidth: playerMaxWidth }}
-      className="mx-auto w-full px-3 py-4 transition-[max-width] duration-300 sm:px-6 sm:py-6"
+      className="mx-auto w-full px-2 py-3 transition-[max-width] duration-300 sm:px-4 sm:py-5 lg:px-6"
     >
       {/* Voile Lumières Éteintes façon salle obscure */}
       {lightsOff ? (
@@ -861,7 +861,7 @@ function AnimePlayer({
               allowFullScreen
               scrolling="no"
               onLoad={resumeSavedProgress}
-              className="absolute inset-0 block h-full w-full border-0 bg-black"
+              className="absolute -top-[1.5%] -left-[1.5%] block h-[103%] w-[103%] border-0 bg-black"
             />
             <div
               aria-hidden="true"

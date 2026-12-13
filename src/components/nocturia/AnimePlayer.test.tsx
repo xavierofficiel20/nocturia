@@ -85,7 +85,15 @@ describe("AnimePlayer ZPLAYER", () => {
     // L'iframe remplit exactement la scène 16:9 (sans bordure qui rogne le ratio ni décalage horizontal)
     // avec scrolling="no" pour éviter toute barre de défilement/bande noire à droite sur grand écran.
     expect(iframe).toHaveAttribute("scrolling", "no");
-    expect(iframe).toHaveClass("absolute", "inset-0", "block", "h-full", "w-full", "border-0");
+    expect(iframe).toHaveClass(
+      "absolute",
+      "-top-[1.5%]",
+      "-left-[1.5%]",
+      "block",
+      "h-[103%]",
+      "w-[103%]",
+      "border-0",
+    );
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(
       0,
@@ -305,6 +313,6 @@ describe("AnimePlayer ZPLAYER", () => {
     const cinemaBtn = screen.getByRole("button", { name: /Cinéma/i });
     fireEvent.click(cinemaBtn);
     expect(shell.getAttribute("data-player-width")).toBe("cinema");
-    expect(shell.style.maxWidth).toContain("112rem");
+    expect(shell.style.maxWidth).toContain("128rem");
   });
 });
