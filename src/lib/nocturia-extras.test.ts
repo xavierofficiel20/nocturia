@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   BADGE_RARITY_ORDER,
+  FOOTER_GEMINI_SECRET_ID,
+  GEMINI_THEME_SECRET_ID,
   claimQuestReward,
   computeNocturiaBadges,
   computeNocturiaQuests,
@@ -8,10 +10,13 @@ import {
   getPlayerRank,
   getRankMinXp,
   getRankStepXp,
+  hasUnlockedGeminiTheme,
   MAX_PLAYER_RANK,
   readExtras,
   readQuestState,
   recordGameRound,
+  unlockGeminiThemeSecret,
+  unlockSecretBadge,
   voteInPoll,
   type NocturiaExtrasState,
 } from "./nocturia-extras";
@@ -75,18 +80,23 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
     expect(readExtras().gameStats.totalXp).toBe(125);
   });
 
-  it("computes 24 badges spanning all 5 rarities and unlocks pantheon & rank-100", () => {
+  it("computes 25 badges spanning all 5 rarities and keeps secret badge hidden until discovered", () => {
     const empty = computeNocturiaBadges({
       watchListCount: 0,
       episodesWatched: 0,
       notesCount: 0,
       extras: makeExtras(),
     });
-    expect(empty).toHaveLength(24);
+    expect(empty).toHaveLength(25);
     for (const rarity of BADGE_RARITY_ORDER) {
       expect(empty.some((b) => b.rarity === rarity)).toBe(true);
     }
     expect(empty.every((b) => !b.unlocked)).toBe(true);
+
+    const lockedSecret = empty.find((b) => b.id === "secret-footer-gemini");
+    expect(lockedSecret?.secret).toBe(true);
+    expect(lockedSecret?.title).toBe("???");
+    expect(lockedSecret?.desc).not.toMatch(/footer|bas de page/i);
 
     const maxExtras = makeExtras({
       tagsByAnime: { "1": ["Culte"] },
@@ -115,15 +125,30 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
       },
     });
 
-    const full = computeNocturiaBadges({
+    const fullWithoutSecret = computeNocturiaBadges({
       watchListCount: 30,
       episodesWatched: 320,
       notesCount: 5,
       extras: maxExtras,
     });
-    expect(full.every((b) => b.unlocked)).toBe(true);
-    expect(full.find((b) => b.id === "rank-100")?.rarity).toBe("mythic");
-    expect(full.find((b) => b.id === "pantheon")?.unlocked).toBe(true);
+    expect(fullWithoutSecret.filter((b) => !b.secret).every((b) => b.unlocked)).toBe(true);
+    expect(fullWithoutSecret.find((b) => b.id === "secret-footer-gemini")?.unlocked).toBe(false);
+    expect(fullWithoutSecret.find((b) => b.id === "rank-100")?.rarity).toBe("mythic");
+    expect(fullWithoutSecret.find((b) => b.id === "pantheon")?.unlocked).toBe(true);
+
+    expect(unlockSecretBadge(FOOTER_GEMINI_SECRET_ID)).toBe(true);
+    expect(unlockSecretBadge(FOOTER_GEMINI_SECRET_ID)).toBe(false);
+    expect(readExtras().discoveredSecrets).toContain(FOOTER_GEMINI_SECRET_ID);
+
+    const unlockedBadges = computeNocturiaBadges({
+      watchListCount: 0,
+      episodesWatched: 0,
+      notesCount: 0,
+      extras: readExtras(),
+    });
+    const unlockedSecret = unlockedBadges.find((b) => b.id === "secret-footer-gemini");
+    expect(unlockedSecret?.unlocked).toBe(true);
+    expect(unlockedSecret?.title).toBe("Double Étoile Gemini");
   });
 
   it("tracks daily/weekly XP quests and awards XP only once on claim", () => {
@@ -158,5 +183,16 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
     expect(collections).toHaveLength(1);
     expect(collections[0]?.id).toBe(createdId);
     expect(collections[0]?.animeIds).toEqual([1, 1535]);
+  });
+
+  it("unlocks the special Gemini theme & glow secret once and persists both secret IDs", () => {
+    expect(hasUnlockedGeminiTheme(readExtras())).toBe(false);
+    expect(unlockGeminiThemeSecret()).toBe(true);
+    expect(unlockGeminiThemeSecret()).toBe(false);
+
+    const state = readExtras();
+    expect(hasUnlockedGeminiTheme(state)).toBe(true);
+    expect(state.discoveredSecrets).toContain(FOOTER_GEMINI_SECRET_ID);
+    expect(state.discoveredSecrets).toContain(GEMINI_THEME_SECRET_ID);
   });
 });

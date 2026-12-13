@@ -23,6 +23,8 @@ import { useSiteConfig } from "@/lib/site-config";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
   COMPARE_OPEN_EVENT,
+  GEMINI_THEME_UNLOCKED_EVENT,
+  SECRET_BADGE_UNLOCKED_EVENT,
   SLEEP_TIMER_EVENT,
   setGlobalSleepTimer,
   touchDailyStreak,
@@ -123,6 +125,24 @@ export function GlobalUtilities() {
     };
     window.addEventListener(SLEEP_TIMER_EVENT, onSleepEvent);
     return () => window.removeEventListener(SLEEP_TIMER_EVENT, onSleepEvent);
+  }, [showToast]);
+
+  // Notification lorsqu'un badge secret ou le thème Gemini est débloqué
+  useEffect(() => {
+    const onSecretUnlocked = (e: Event) => {
+      const detail = (e as CustomEvent<{ title?: string }>).detail;
+      const label = detail?.title || "Badge Secret";
+      showToast(`✨ Badge secret débloqué : ${label} !`);
+    };
+    const onGeminiThemeUnlocked = () => {
+      showToast("✨ Thème spécial Gemini & Effet Glow débloqués dans les Paramètres !");
+    };
+    window.addEventListener(SECRET_BADGE_UNLOCKED_EVENT, onSecretUnlocked);
+    window.addEventListener(GEMINI_THEME_UNLOCKED_EVENT, onGeminiThemeUnlocked);
+    return () => {
+      window.removeEventListener(SECRET_BADGE_UNLOCKED_EVENT, onSecretUnlocked);
+      window.removeEventListener(GEMINI_THEME_UNLOCKED_EVENT, onGeminiThemeUnlocked);
+    };
   }, [showToast]);
 
   useEffect(() => {

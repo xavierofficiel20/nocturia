@@ -256,34 +256,41 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
     const userId = String(profileRow.user_id);
     const profileId = String(profileRow.id);
 
-    const [userRes, arcadeRes, watchRes, collectionsRes, extrasRes] = await Promise.all([
-      supabase
-        .from("users")
-        .select("discord_id, username, avatar")
-        .eq("discord_id", userId)
-        .maybeSingle(),
-      supabase
-        .from("arcade_stats")
-        .select("total_xp, games_played, best_streak, best_scores")
-        .eq("user_id", userId)
-        .maybeSingle(),
-      supabase
-        .from("watch_list")
-        .select("anime_id, title, cover_image, status, is_favorite, episode")
-        .eq("profile_id", profileId)
-        .limit(200),
-      supabase
-        .from("custom_collections")
-        .select("id, name, custom_collection_items(anime_id)")
-        .eq("profile_id", profileId)
-        .order("created_at", { ascending: false })
-        .limit(12),
-      supabase
-        .from("user_extras")
-        .select("best_streak_days, bingo_checked")
-        .eq("profile_id", profileId)
-        .maybeSingle(),
-    ]);
+    const [userRes, arcadeRes, watchRes, collectionsRes, extrasRes, secretsRes] = await Promise.all(
+      [
+        supabase
+          .from("users")
+          .select("discord_id, username, avatar")
+          .eq("discord_id", userId)
+          .maybeSingle(),
+        supabase
+          .from("arcade_stats")
+          .select("total_xp, games_played, best_streak, best_scores")
+          .eq("user_id", userId)
+          .maybeSingle(),
+        supabase
+          .from("watch_list")
+          .select("anime_id, title, cover_image, status, is_favorite, episode")
+          .eq("profile_id", profileId)
+          .limit(200),
+        supabase
+          .from("custom_collections")
+          .select("id, name, custom_collection_items(anime_id)")
+          .eq("profile_id", profileId)
+          .order("created_at", { ascending: false })
+          .limit(12),
+        supabase
+          .from("user_extras")
+          .select("best_streak_days, bingo_checked")
+          .eq("profile_id", profileId)
+          .maybeSingle(),
+        supabase
+          .from("community_poll_votes")
+          .select("poll_id")
+          .eq("user_id", userId)
+          .like("poll_id", "__secret__%"),
+      ],
+    );
 
     const totalXp = Math.max(0, Number(arcadeRes.data?.total_xp) || 0);
     const rank = getPlayerRank(totalXp);
@@ -346,6 +353,13 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
           ? extrasRes.data.bingo_checked
           : [],
         hiddenAnimeIds: [],
+        discoveredSecrets: (secretsRes.data ?? [])
+          .map((row) =>
+            typeof row.poll_id === "string" && row.poll_id.startsWith("__secret__")
+              ? row.poll_id.slice("__secret__".length)
+              : "",
+          )
+          .filter(Boolean),
       },
     });
 

@@ -29,10 +29,15 @@ import {
   X,
 } from "lucide-react";
 import { genreLabel, scoreOf, searchQuery, titleOf } from "@/lib/anilist";
-import { THEMES, useThemePreferences } from "@/lib/theme";
+import { GEMINI_THEME_META, THEMES, useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { pickSurpriseAnime } from "@/lib/surprise";
-import { openComparatorModal, setGlobalSleepTimer, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  hasUnlockedGeminiTheme,
+  openComparatorModal,
+  setGlobalSleepTimer,
+  useNocturiaExtras,
+} from "@/lib/nocturia-extras";
 import {
   filterCommandActions,
   isSlashCommandQuery,
@@ -482,6 +487,32 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                       </button>
                     );
                   })}
+                  {hasUnlockedGeminiTheme(extras) ? (
+                    <button
+                      type="button"
+                      onClick={() => setTheme("gemini")}
+                      aria-label={`Appliquer le thème ${GEMINI_THEME_META.label}`}
+                      aria-pressed={preferences.theme === "gemini"}
+                      className={cn(
+                        "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+                        preferences.theme === "gemini"
+                          ? "border-sky-300/60 bg-sky-400/15 text-foreground"
+                          : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-sky-300/35 hover:text-foreground",
+                      )}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full ring-1 ring-white/25"
+                        style={{
+                          background:
+                            "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
+                        }}
+                      />
+                      <span>{GEMINI_THEME_META.label}</span>
+                      {preferences.theme === "gemini" ? (
+                        <Check className="h-3 w-3 text-sky-300" />
+                      ) : null}
+                    </button>
+                  ) : null}
                 </div>
               </div>
 

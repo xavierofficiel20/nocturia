@@ -383,9 +383,15 @@ async function handleGetExtras(request: Request): Promise<Response> {
     }));
 
     const pollVotes: Record<string, string> = {};
+    const discoveredSecrets: string[] = [];
     for (const row of pollVotesRes.data ?? []) {
       if (typeof row.poll_id === "string" && typeof row.option_id === "string") {
-        pollVotes[row.poll_id] = row.option_id;
+        if (row.poll_id.startsWith("__secret__")) {
+          const secretId = row.poll_id.slice("__secret__".length);
+          if (isValidSlug(secretId)) discoveredSecrets.push(secretId);
+        } else {
+          pollVotes[row.poll_id] = row.option_id;
+        }
       }
     }
 
@@ -442,6 +448,7 @@ async function handleGetExtras(request: Request): Promise<Response> {
             (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0,
           )
         : [],
+      discoveredSecrets,
     };
 
     const hasCloudData = Boolean(
@@ -451,7 +458,8 @@ async function handleGetExtras(request: Request): Promise<Response> {
       Object.keys(momentsByAnime).length > 0 ||
       collections.length > 0 ||
       arcadeStatsRes.data ||
-      Object.keys(pollVotes).length > 0,
+      Object.keys(pollVotes).length > 0 ||
+      discoveredSecrets.length > 0,
     );
 
     return jsonResponse({ ok: true, profileId, hasCloudData, extras: state });
@@ -794,23 +802,44 @@ async function handlePutExtras(request: Request): Promise<Response> {
       }
     }
 
-    // 7. community_poll_votes (niveau compte)
-    if (extras.pollVotes && typeof extras.pollVotes === "object") {
-      const voteRows = Object.entries(extras.pollVotes)
-        .slice(0, 30)
-        .filter(([pollId, optionId]) => isValidSlug(pollId) && isValidSlug(optionId))
-        .map(([pollId, optionId]) => ({
-          poll_id: pollId,
-          user_id: session.discordId,
-          option_id: optionId,
-          voted_at: nowIso,
-        }));
+    // 7. community_poll_votes & easter eggs secrets (niveau compte)
+    const voteRows: {
+      poll_id: string;
+      user_id: string;
+      option_id: string;
+      voted_at: string;
+    }[] = [];
 
-      if (voteRows.length > 0) {
-        await supabase
-          .from("community_poll_votes")
-          .upsert(voteRows, { onConflict: "poll_id,user_id" });
+    if (extras.pollVotes && typeof extras.pollVotes === "object") {
+      for (const [pollId, optionId] of Object.entries(extras.pollVotes).slice(0, 30)) {
+        if (!pollId.startsWith("__secret__") && isValidSlug(pollId) && isValidSlug(optionId)) {
+          voteRows.push({
+            poll_id: pollId,
+            user_id: session.discordId,
+            option_id: optionId,
+            voted_at: nowIso,
+          });
+        }
       }
+    }
+
+    if (Array.isArray(extras.discoveredSecrets)) {
+      for (const secretId of extras.discoveredSecrets.slice(0, 20)) {
+        if (isValidSlug(secretId)) {
+          voteRows.push({
+            poll_id: `__secret__${secretId}`,
+            user_id: session.discordId,
+            option_id: "discovered",
+            voted_at: nowIso,
+          });
+        }
+      }
+    }
+
+    if (voteRows.length > 0) {
+      await supabase
+        .from("community_poll_votes")
+        .upsert(voteRows, { onConflict: "poll_id,user_id" });
     }
 
     logSiteActivity({

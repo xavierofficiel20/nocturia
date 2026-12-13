@@ -43,6 +43,7 @@ import {
   AI_TOOL_COOLDOWN_MS,
   computeAnimeComparison,
   createToolCooldownGate,
+  formatColoredTextTool,
   pickRouletteCandidate,
   resolveSiteToolAction,
   type AiSiteAction,
@@ -1154,6 +1155,7 @@ export const TOOL_LABELS: Record<string, string> = {
   plan_marathon: "Calcul du marathon",
   compare_animes: "Comparaison des deux titres",
   spin_anime_roulette: "Tirage au sort",
+  format_colored_text: "Mise en couleur du texte",
   open_site_tool: "Raccourci vers l'Atelier",
 };
 
@@ -1535,6 +1537,56 @@ const TOOLS = [
   {
     type: "function" as const,
     function: {
+      name: "format_colored_text",
+      description:
+        "Crée du texte coloré, des badges, des surlignages ou des dégradés (arc-en-ciel, gemini, bicouleur) prêts à insérer dans ta réponse.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: {
+            type: "string",
+            description: "Texte à colorer lorsque tu formates un seul bloc.",
+          },
+          color: {
+            type: "string",
+            description:
+              "Couleur ou preset (violet, bleu, vert, jaune, orange, rouge, rose, cyan, gris, blanc, #hex, ou rainbow, gemini, sunset, ocean, sakura, cyber, aurora).",
+          },
+          style: {
+            type: "string",
+            enum: ["text", "badge", "highlight", "gradient"],
+            description: "Style visuel : texte coloré, badge, surlignage ou dégradé.",
+          },
+          toColor: {
+            type: "string",
+            description: "Seconde couleur optionnelle si style='gradient'.",
+          },
+          separator: {
+            type: "string",
+            description: "Séparateur optionnel entre plusieurs segments.",
+          },
+          segments: {
+            type: "array",
+            description:
+              "Liste de segments pour composer une phrase multicolore (ex. chaque mot ou bloc d'une couleur différente).",
+            items: {
+              type: "object",
+              properties: {
+                text: { type: "string" },
+                color: { type: "string" },
+                style: { type: "string", enum: ["text", "badge", "highlight", "gradient"] },
+                toColor: { type: "string" },
+              },
+              required: ["text"],
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
       name: "open_site_tool",
       description: "Affiche un bouton direct vers une page/outil Nocturia.",
       parameters: {
@@ -1593,7 +1645,8 @@ function buildSystemPrompt(
     "- Réponds toujours directement et concrètement à la question posée dès que tu as les données. Si une date exacte n'est pas encore annoncée officiellement dans les fiches/sources, dis-le clairement et précise les éléments confirmés (statut, saison/année prévue, studio, etc.).",
     "- Réponds librement sur TOUS les sujets (pas seulement les animés) grâce à tes outils externes.",
     "- Mise en forme riche Markdown : utilise titres (## / ###), listes, tableaux (| Col | Col |), blocs de code (```lang), citations (> [!TIP], > [!NOTE], > [!WARNING], > [!IMPORTANT]), surlignage (==texte==) et texte coloré :",
-    "  Couleurs disponibles : {color:violet}...{/color}, {color:vert}...{/color}, {color:bleu}...{/color}, {color:jaune}...{/color}, {color:orange}...{/color}, {color:rouge}...{/color}, {color:cyan}...{/color}, {color:rose}...{/color}, ou {badge:vert}...{/badge} / {badge:bleu}...{/badge} / {badge:jaune}...{/badge} pour mettre en valeur des points clés, notes, alertes ou valeurs.",
+    "  Couleurs disponibles : {color:violet}...{/color}, {color:vert}...{/color}, {color:bleu}...{/color}, {color:jaune}...{/color}, {color:orange}...{/color}, {color:rouge}...{/color}, {color:cyan}...{/color}, {color:rose}...{/color}, {badge:vert}...{/badge}, {bg:jaune}...{/bg} et dégradés {gradient:gemini}...{/gradient} / {gradient:rainbow}...{/gradient} / {gradient:bleu-violet}...{/gradient}.",
+    "- Outil de couleur dédié (`format_colored_text`) : dès que l'utilisateur demande du texte en couleur, un arc-en-ciel, des mots colorés, des badges ou un dégradé, appelle `format_colored_text` puis recopie exactement la valeur `formatted` retournée dans ta réponse finale (sans l'entourer de backticks).",
     "- Cite les animés avec [anime:<id>] quand tu as l'ID AniList. Adapte la longueur à la question, en français clair et agréable.",
   ];
   const modeHint = options?.mode ? MODE_HINTS[options.mode] : undefined;
@@ -1872,6 +1925,10 @@ export function summarizeToolResult(name: string, result: unknown): string {
     if (name === "spin_anime_roulette") {
       const picked = record["picked"] as { title?: string } | undefined;
       return picked?.title ? `Tirage : ${picked.title}` : "Tirage effectué";
+    }
+    if (name === "format_colored_text") {
+      const count = typeof record["segmentsCount"] === "number" ? record["segmentsCount"] : 1;
+      return count > 1 ? `${count} segments colorés` : "Texte coloré prêt";
     }
     if (name === "open_site_tool") {
       const action = record["action"] as { label?: string } | undefined;
@@ -2397,6 +2454,15 @@ export async function runAgent(
               picked: chosen,
             };
           }
+        } else if (name === "format_colored_text") {
+          result = formatColoredTextTool({
+            text: args["text"],
+            color: args["color"],
+            style: args["style"],
+            toColor: args["toColor"],
+            separator: args["separator"],
+            segments: args["segments"],
+          });
         } else if (name === "open_site_tool") {
           const toolId = typeof args["toolId"] === "string" ? args["toolId"] : "";
           const action = resolveSiteToolAction(toolId);

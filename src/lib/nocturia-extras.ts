@@ -79,13 +79,16 @@ export interface NocturiaExtrasState {
   pollVotes: Record<string, string>;
   bingoChecked: number[];
   hiddenAnimeIds: number[];
+  discoveredSecrets: string[];
 }
 
 const STORAGE_KEY = "nocturia.extras.v1";
 const CHANGE_EVENT = "nocturia:extras-changed";
 const EXTRAS_LOCAL_MUTATION_EVENT = "nocturia:extras-local-mutation";
-const COMPARE_OPEN_EVENT = "nocturia:open-comparator";
-const SLEEP_TIMER_EVENT = "nocturia:sleep-timer";
+export const COMPARE_OPEN_EVENT = "nocturia:open-comparator";
+export const SLEEP_TIMER_EVENT = "nocturia:sleep-timer";
+export const SECRET_BADGE_UNLOCKED_EVENT = "nocturia:secret-badge-unlocked";
+export const GEMINI_THEME_UNLOCKED_EVENT = "nocturia:gemini-theme-unlocked";
 
 export const ANIME_QUOTES: { text: string; author: string; anime: string }[] = [
   {
@@ -172,6 +175,7 @@ const DEFAULT_EXTRAS: NocturiaExtrasState = {
   pollVotes: {},
   bingoChecked: [],
   hiddenAnimeIds: [],
+  discoveredSecrets: [],
 };
 
 function todayKey(): string {
@@ -193,6 +197,9 @@ export function readExtras(): NocturiaExtrasState {
     return {
       ...DEFAULT_EXTRAS,
       ...parsed,
+      discoveredSecrets: Array.isArray(parsed.discoveredSecrets)
+        ? parsed.discoveredSecrets.filter((s): s is string => typeof s === "string")
+        : [],
       gameStats: {
         ...DEFAULT_EXTRAS.gameStats,
         ...(parsed.gameStats ?? {}),
@@ -217,10 +224,18 @@ function writeExtras(next: NocturiaExtrasState, emitMutation = true) {
 }
 
 export function hydrateExtrasFromCloud(cloud: NocturiaExtrasState): void {
+  const local = readExtras();
+  const mergedSecrets = Array.from(
+    new Set([
+      ...(Array.isArray(local.discoveredSecrets) ? local.discoveredSecrets : []),
+      ...(Array.isArray(cloud.discoveredSecrets) ? cloud.discoveredSecrets : []),
+    ]),
+  );
   writeExtras(
     {
       ...DEFAULT_EXTRAS,
       ...cloud,
+      discoveredSecrets: mergedSecrets,
       gameStats: {
         ...DEFAULT_EXTRAS.gameStats,
         ...(cloud.gameStats ?? {}),
@@ -240,6 +255,7 @@ export function hasLocalExtrasData(state: NocturiaExtrasState): boolean {
     state.gameStats.gamesPlayed > 0 ||
     Object.keys(state.pollVotes).length > 0 ||
     state.bingoChecked.length > 0 ||
+    state.discoveredSecrets.length > 0 ||
     state.yearlyGoalEpisodes !== DEFAULT_EXTRAS.yearlyGoalEpisodes
   );
 }
@@ -402,7 +418,7 @@ export const MAX_PLAYER_RANK = 100;
 
 export type BadgeRarity = "common" | "rare" | "epic" | "legendary" | "mythic";
 
-export type BadgeCategory = "library" | "arcade" | "community" | "mastery";
+export type BadgeCategory = "library" | "arcade" | "community" | "mastery" | "secret";
 
 export interface BadgeRarityMeta {
   id: BadgeRarity;
@@ -655,6 +671,59 @@ export function setGlobalSleepTimer(minutes: number): void {
   window.dispatchEvent(new CustomEvent(SLEEP_TIMER_EVENT, { detail: { endsAt, minutes } }));
 }
 
+export const FOOTER_GEMINI_SECRET_ID = "footer_gemini";
+export const GEMINI_THEME_SECRET_ID = "gemini_theme";
+
+export function hasUnlockedGeminiTheme(extras: NocturiaExtrasState): boolean {
+  return (extras.discoveredSecrets ?? []).includes(GEMINI_THEME_SECRET_ID);
+}
+
+export function unlockSecretBadge(secretId: string): boolean {
+  const cleanId = secretId.trim();
+  if (!cleanId) return false;
+  const current = readExtras();
+  const existing = Array.isArray(current.discoveredSecrets) ? current.discoveredSecrets : [];
+  if (existing.includes(cleanId)) return false;
+
+  writeExtras({
+    ...current,
+    discoveredSecrets: [...existing, cleanId].slice(0, 20),
+  });
+
+  if (typeof window !== "undefined") {
+    const title = cleanId === FOOTER_GEMINI_SECRET_ID ? "Double Étoile Gemini" : "Badge Secret";
+    window.dispatchEvent(
+      new CustomEvent(SECRET_BADGE_UNLOCKED_EVENT, {
+        detail: { secretId: cleanId, title },
+      }),
+    );
+  }
+  return true;
+}
+
+export function unlockGeminiThemeSecret(): boolean {
+  const current = readExtras();
+  const existing = Array.isArray(current.discoveredSecrets) ? current.discoveredSecrets : [];
+  const alreadyHasTheme = existing.includes(GEMINI_THEME_SECRET_ID);
+  if (alreadyHasTheme && existing.includes(FOOTER_GEMINI_SECRET_ID)) {
+    return false;
+  }
+
+  const nextSecrets = Array.from(
+    new Set([...existing, FOOTER_GEMINI_SECRET_ID, GEMINI_THEME_SECRET_ID]),
+  ).slice(0, 20);
+
+  writeExtras({
+    ...current,
+    discoveredSecrets: nextSecrets,
+  });
+
+  if (!alreadyHasTheme && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(GEMINI_THEME_UNLOCKED_EVENT));
+  }
+  return !alreadyHasTheme;
+}
+
 export interface NocturiaBadge {
   id: string;
   title: string;
@@ -662,6 +731,7 @@ export interface NocturiaBadge {
   rarity: BadgeRarity;
   category: BadgeCategory;
   unlocked: boolean;
+  secret?: boolean;
   progress?: { current: number; target: number };
 }
 
@@ -913,6 +983,19 @@ export function computeNocturiaBadges(input: {
     category: "mastery",
     unlocked: unlockedBaseCount >= 18,
     progress: { current: Math.min(18, unlockedBaseCount), target: 18 },
+  });
+
+  const footerGeminiFound = (extras.discoveredSecrets ?? []).includes(FOOTER_GEMINI_SECRET_ID);
+  baseBadges.push({
+    id: "secret-footer-gemini",
+    title: footerGeminiFound ? "Double Étoile Gemini" : "???",
+    desc: footerGeminiFound
+      ? "Tu as découvert l'easter egg Gemini caché sur Nocturia."
+      : "??? — Un secret bien gardé attend les plus curieux quelque part sur le site.",
+    rarity: "mythic",
+    category: "secret",
+    secret: true,
+    unlocked: footerGeminiFound,
   });
 
   return baseBadges;
@@ -1252,4 +1335,4 @@ export function useNocturiaQuests(): NocturiaQuest[] {
   return computeNocturiaQuests(state);
 }
 
-export { COMPARE_OPEN_EVENT, EXTRAS_LOCAL_MUTATION_EVENT, SLEEP_TIMER_EVENT };
+export { EXTRAS_LOCAL_MUTATION_EVENT };

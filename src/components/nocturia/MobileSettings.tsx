@@ -13,6 +13,7 @@ import {
   Languages,
   Layers,
   Leaf,
+  Lock,
   MonitorPlay,
   Moon,
   Palette,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { CINEMA_EASE, triggerCinemaIntroReplay } from "@/components/nocturia/CinemaMotion";
+import { GeminiLogoMark } from "@/components/nocturia/GeminiThemeVisuals";
 import { NavbarCustomizer } from "@/components/nocturia/NavbarCustomizer";
 import {
   BackupControls,
@@ -33,7 +35,9 @@ import {
   SegmentedChoice,
   SettingSwitchRow,
 } from "@/components/nocturia/SettingsControls";
+import { hasUnlockedGeminiTheme, useNocturiaExtras } from "@/lib/nocturia-extras";
 import {
+  GEMINI_THEME_META,
   HOME_BLOCK_LABELS,
   STYLE_PRESETS,
   SURFACE_MOODS,
@@ -58,6 +62,7 @@ export function MobileSettings() {
   const {
     preferences,
     setTheme,
+    setGeminiGlow,
     setCustomAccent,
     setSurfaceMood,
     setFontStyle,
@@ -108,13 +113,17 @@ export function MobileSettings() {
     resetAll,
   } = useThemePreferences();
 
+  const extras = useNocturiaExtras();
+  const geminiUnlocked = hasUnlockedGeminiTheme(extras);
   const [section, setSection] = useState<MobileSection>(null);
   const [resetDone, setResetDone] = useState(false);
 
   const activeThemeLabel =
     preferences.theme === "custom"
       ? "Couleur perso"
-      : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
+      : preferences.theme === "gemini"
+        ? GEMINI_THEME_META.label
+        : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
   const visibleBlocksCount = preferences.homeBlocks.filter((b) => b.visible).length;
@@ -512,6 +521,84 @@ export function MobileSettings() {
                       {preferences.customAccent.toUpperCase()}
                     </span>
                   </label>
+                </section>
+
+                <section
+                  aria-label="Édition Spéciale Gemini"
+                  className={cn(
+                    "rounded-3xl border p-4",
+                    geminiUnlocked
+                      ? "border-sky-400/35 bg-gradient-to-br from-[#4285F4]/12 via-[#9B72CB]/10 to-[#D96570]/10"
+                      : "border-white/[0.08] bg-surface",
+                  )}
+                >
+                  {geminiUnlocked ? (
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-black/35">
+                            <GeminiLogoMark className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              Thème Spécial {GEMINI_THEME_META.label}
+                            </p>
+                            <p className="truncate text-[11px] text-sky-200/85">
+                              Édition secrète débloquée
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTheme("gemini")}
+                          aria-pressed={preferences.theme === "gemini"}
+                          className={cn(
+                            "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold active:scale-95",
+                            preferences.theme === "gemini"
+                              ? "border-sky-300/70 bg-white/15 text-white"
+                              : "border-white/15 bg-black/30 text-foreground",
+                          )}
+                        >
+                          {preferences.theme === "gemini" ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-sky-300" />
+                              Actif
+                            </>
+                          ) : (
+                            "Activer"
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="border-t border-white/[0.08] pt-1">
+                        <SettingSwitchRow
+                          title="Effet Glow autour du site"
+                          description="Halo lumineux Gemini tout autour de l'écran."
+                          checked={preferences.geminiGlow}
+                          onCheckedChange={setGeminiGlow}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/[0.1] bg-white/[0.04] text-muted-foreground">
+                          <Lock className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-foreground">
+                            ??? — Thème &amp; Glow Secrets
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            À découvrir quelque part sur Nocturia.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        ???
+                      </span>
+                    </div>
+                  )}
                 </section>
 
                 <section className="rounded-3xl border border-white/[0.09] bg-surface p-4">

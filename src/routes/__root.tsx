@@ -26,6 +26,7 @@ import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
 import { CinemaIntro } from "../components/nocturia/CinemaMotion";
+import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
 import { AmbientMusic } from "../components/nocturia/AmbientMusic";
@@ -268,6 +269,7 @@ function RootContent({ pathname }: { pathname: string }) {
   return (
     <>
       <CinemaIntro />
+      <GeminiSiteGlow />
       <div aria-hidden="true" className="cinema-grain" />
       {siteStatus.isLocked &&
       user?.role === "founder" &&

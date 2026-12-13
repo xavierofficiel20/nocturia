@@ -80,4 +80,22 @@ describe("AiRichMarkdown — Markdown riche, couleurs et sécurité", () => {
     expect(safeLink.getAttribute("href")).toBe("https://fr.wikipedia.org/wiki/Markdown_(langage)");
     expect(safeLink.getAttribute("rel")).toContain("noopener");
   });
+
+  it("rend les dégradés sûrs {gradient:...} (presets et bicouleurs)", () => {
+    const text =
+      "Bienvenue sur {gradient:gemini}Nocturia{/gradient} avec {gradient:bleu-violet}un style net{/gradient} et {gradient:#38bdf8-#f472b6}du rose ciel{/gradient}.";
+    render(<AiRichMarkdown text={text} />);
+
+    const geminiSpan = screen.getByText("Nocturia");
+    expect(geminiSpan.className).toContain("text-transparent");
+    expect(geminiSpan.getAttribute("style")).toContain("linear-gradient");
+
+    const duoSpan = screen.getByText("un style net");
+    expect(duoSpan.getAttribute("style")).toContain("#38bdf8");
+    expect(duoSpan.getAttribute("style")).toContain("#c084fc");
+
+    const hexSpan = screen.getByText("du rose ciel");
+    expect(hexSpan.getAttribute("style")).toContain("#38bdf8");
+    expect(hexSpan.getAttribute("style")).toContain("#f472b6");
+  });
 });

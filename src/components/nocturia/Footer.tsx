@@ -1,16 +1,116 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, Mail, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { CINEMA_EASE } from "./CinemaMotion";
+import { GeminiLogoMark } from "./GeminiThemeVisuals";
 import { Logo } from "./Logo";
-import { ANIME_QUOTES } from "@/lib/nocturia-extras";
+import {
+  ANIME_QUOTES,
+  FOOTER_GEMINI_SECRET_ID,
+  hasUnlockedGeminiTheme,
+  unlockGeminiThemeSecret,
+  unlockSecretBadge,
+  useNocturiaExtras,
+} from "@/lib/nocturia-extras";
 import { THEMES, useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
+
+function FooterBrandGeminiLockup() {
+  const { setTheme, setGeminiGlow } = useThemePreferences();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const revealed = hovered || focused || pinned;
+
+  const handleDiscoverHover = () => {
+    unlockSecretBadge(FOOTER_GEMINI_SECRET_ID);
+  };
+
+  const handleClickGemini = () => {
+    const newlyUnlocked = unlockGeminiThemeSecret();
+    if (newlyUnlocked) {
+      setTheme("gemini");
+      setGeminiGlow(true);
+      setPinned(true);
+      return;
+    }
+    setPinned((prev) => !prev);
+  };
+
+  return (
+    <button
+      type="button"
+      onMouseEnter={() => {
+        setHovered(true);
+        handleDiscoverHover();
+      }}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => {
+        setFocused(true);
+        handleDiscoverHover();
+      }}
+      onBlur={() => setFocused(false)}
+      onClick={handleClickGemini}
+      aria-expanded={revealed}
+      aria-label="Nocturia — Propulsé avec Gemini"
+      data-revealed={revealed ? "true" : "false"}
+      className="relative inline-flex cursor-pointer items-center rounded-xl py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+    >
+      <Logo />
+
+      <AnimatePresence initial={false}>
+        {revealed ? (
+          <motion.span
+            key="gemini-reveal"
+            initial={{ opacity: 0, x: -10 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -8 }}
+            transition={{ duration: 0.34, ease: CINEMA_EASE }}
+            className="inline-flex items-center gap-2.5 pl-3.5 whitespace-nowrap"
+          >
+            <span
+              aria-hidden="true"
+              className="h-4 w-px bg-gradient-to-b from-transparent via-white/30 to-transparent"
+            />
+            <span className="inline-flex items-center gap-1.5">
+              <motion.span
+                initial={{ opacity: 0, scale: 0.45, rotate: -90 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, scale: 0.6, rotate: 45 }}
+                transition={{ duration: 0.42, ease: CINEMA_EASE }}
+                className="inline-flex items-center justify-center"
+              >
+                <GeminiLogoMark />
+              </motion.span>
+              <motion.span
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -4 }}
+                transition={{ duration: 0.32, delay: 0.05, ease: CINEMA_EASE }}
+                className="nx-gemini-text-shimmer bg-clip-text font-sans text-[16px] font-semibold tracking-[-0.02em] text-transparent"
+                style={{
+                  backgroundImage: "linear-gradient(90deg, #8AB4F8 0%, #C58AF9 50%, #F28B82 100%)",
+                  backgroundSize: "200% 100%",
+                }}
+              >
+                Gemini
+              </motion.span>
+            </span>
+          </motion.span>
+        ) : null}
+      </AnimatePresence>
+    </button>
+  );
+}
 
 export function Footer() {
   const year = new Date().getUTCFullYear();
   const { preferences, setTheme } = useThemePreferences();
   const { siteConfig } = useSiteConfig();
+  const extras = useNocturiaExtras();
+  const geminiUnlocked = hasUnlockedGeminiTheme(extras);
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [copied, setCopied] = useState(false);
 
@@ -72,7 +172,7 @@ export function Footer() {
         {/* Desktop Editorial Colophon */}
         <div className="hidden grid-cols-[1.4fr_1fr_1fr] gap-12 lg:grid">
           <div>
-            <Logo />
+            <FooterBrandGeminiLockup />
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
               Salle de projection dédiée à l'animation japonaise — tendances, calendrier de saison,
               mini-jeux et suivi personnel.
@@ -93,6 +193,22 @@ export function Footer() {
                   style={{ backgroundColor: t.hex }}
                 />
               ))}
+              {geminiUnlocked ? (
+                <button
+                  type="button"
+                  title="Thème spécial Gemini"
+                  aria-label="Thème Gemini"
+                  onClick={() => setTheme("gemini")}
+                  className={cn(
+                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
+                    preferences.theme === "gemini" &&
+                      "ring-2 ring-white ring-offset-2 ring-offset-[#070709]",
+                  )}
+                  style={{
+                    background: "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
+                  }}
+                />
+              ) : null}
             </div>
             <p className="mt-6 font-mono text-xs text-muted-foreground/75 tabular-nums">
               Données AniList · © {year} Nocturia · v{siteConfig.changelogVersion}
@@ -181,7 +297,7 @@ export function Footer() {
 
         {/* Mobile Compact Colophon */}
         <div className="flex flex-col items-center gap-4 text-center lg:hidden">
-          <Logo />
+          <FooterBrandGeminiLockup />
           <div className="flex items-center gap-2" aria-label="Couleur du thème rapide">
             {THEMES.map((t) => (
               <button
@@ -197,6 +313,21 @@ export function Footer() {
                 style={{ backgroundColor: t.hex }}
               />
             ))}
+            {geminiUnlocked ? (
+              <button
+                type="button"
+                aria-label="Thème Gemini"
+                onClick={() => setTheme("gemini")}
+                className={cn(
+                  "h-5 w-5 rounded-full transition-transform active:scale-95",
+                  preferences.theme === "gemini" &&
+                    "ring-2 ring-white ring-offset-2 ring-offset-[#070709]",
+                )}
+                style={{
+                  background: "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
+                }}
+              />
+            ) : null}
           </div>
           <nav
             aria-label="Liens rapides"

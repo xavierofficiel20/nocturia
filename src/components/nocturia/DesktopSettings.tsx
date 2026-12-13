@@ -12,6 +12,7 @@ import {
   Keyboard,
   Layers,
   LayoutGrid,
+  Lock,
   MonitorPlay,
   Palette,
   RotateCcw,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { CinemaReveal, triggerCinemaIntroReplay } from "@/components/nocturia/CinemaMotion";
+import { GeminiLogoMark } from "@/components/nocturia/GeminiThemeVisuals";
 import { NavbarCustomizer } from "@/components/nocturia/NavbarCustomizer";
 import {
   BackupControls,
@@ -33,8 +35,10 @@ import {
   SegmentedChoice,
   SettingSwitchRow,
 } from "@/components/nocturia/SettingsControls";
+import { hasUnlockedGeminiTheme, useNocturiaExtras } from "@/lib/nocturia-extras";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
+  GEMINI_THEME_META,
   HOME_BLOCK_LABELS,
   STYLE_PRESETS,
   SURFACE_MOODS,
@@ -70,7 +74,7 @@ const CATEGORIES: {
     desc: "Couleurs, fond, nuit chaude et thèmes",
     icon: Palette,
     keywords:
-      "couleur theme violet fond oled minuit ardoise cinema neige ambiance preset lumiere bleue nuit chaude filtre",
+      "couleur theme violet fond oled minuit ardoise cinema neige ambiance preset lumiere bleue nuit chaude filtre gemini glow aura secret",
   },
   {
     id: "affichage",
@@ -125,6 +129,7 @@ export function DesktopSettings() {
   const {
     preferences,
     setTheme,
+    setGeminiGlow,
     setCustomAccent,
     setSurfaceMood,
     setFontStyle,
@@ -179,6 +184,8 @@ export function DesktopSettings() {
     resetAll,
   } = useThemePreferences();
 
+  const extras = useNocturiaExtras();
+  const geminiUnlocked = hasUnlockedGeminiTheme(extras);
   const [category, setCategory] = useState<DesktopCategory>("ambiance");
   const [query, setQuery] = useState("");
   const [draggedBlock, setDraggedBlock] = useState<HomeBlockId | null>(null);
@@ -408,6 +415,98 @@ export function DesktopSettings() {
                       {preferences.customAccent.toUpperCase()}
                     </span>
                   </label>
+                </section>
+
+                <section
+                  aria-label="Édition Spéciale Gemini"
+                  className={cn(
+                    "rounded-3xl border p-7 transition-colors",
+                    geminiUnlocked
+                      ? "border-sky-400/35 bg-gradient-to-br from-[#4285F4]/12 via-[#9B72CB]/10 to-[#D96570]/10"
+                      : "border-white/[0.08] bg-surface/80",
+                  )}
+                >
+                  {geminiUnlocked ? (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex items-start gap-3.5">
+                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-white/15 bg-black/35">
+                            <GeminiLogoMark className="h-5 w-5" />
+                          </span>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h2 className="text-lg font-semibold text-foreground">
+                                Thème Spécial {GEMINI_THEME_META.label}
+                              </h2>
+                              <span className="rounded-full border border-sky-400/35 bg-sky-400/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-sky-200 uppercase">
+                                Débloqué
+                              </span>
+                            </div>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              Couleurs signature Gemini et aura lumineuse tout autour du site.
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setTheme("gemini")}
+                          aria-pressed={preferences.theme === "gemini"}
+                          className={cn(
+                            "inline-flex h-10 shrink-0 items-center gap-2.5 rounded-full border px-4 text-xs font-semibold transition-all",
+                            preferences.theme === "gemini"
+                              ? "border-sky-300/70 bg-white/15 text-white shadow-[0_10px_24px_-12px_rgba(138,180,248,0.65)]"
+                              : "border-white/15 bg-black/30 text-foreground hover:border-sky-300/45 hover:bg-white/10",
+                          )}
+                        >
+                          <span
+                            className="h-4 w-4 rounded-full ring-1 ring-white/30"
+                            style={{
+                              background:
+                                "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
+                            }}
+                          />
+                          <span>
+                            {preferences.theme === "gemini"
+                              ? "Thème Gemini actif"
+                              : "Activer le thème Gemini"}
+                          </span>
+                          {preferences.theme === "gemini" ? (
+                            <Check className="h-3.5 w-3.5 text-sky-300" />
+                          ) : null}
+                        </button>
+                      </div>
+
+                      <div className="mt-5 border-t border-white/[0.08] pt-2">
+                        <SettingSwitchRow
+                          title="Effet Glow autour du site"
+                          description="Diffuse un halo lumineux aux couleurs Gemini tout autour de l'écran sur l'ensemble du site."
+                          checked={preferences.geminiGlow}
+                          onCheckedChange={setGeminiGlow}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-white/[0.1] bg-white/[0.04] text-muted-foreground">
+                          <Lock className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <h2 className="text-base font-semibold text-foreground">
+                            ??? — Thème &amp; Effet Glow Secrets
+                          </h2>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Un thème spécial et une aura lumineuse autour du site attendent d'être
+                            découverts quelque part sur Nocturia.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-muted-foreground">
+                        ???
+                      </span>
+                    </div>
+                  )}
                 </section>
 
                 <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">

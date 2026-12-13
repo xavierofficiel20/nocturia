@@ -13,6 +13,7 @@ import {
   Loader2,
   Music,
   Newspaper,
+  Palette,
   ScanSearch,
   Search,
   Sparkles,
@@ -47,6 +48,7 @@ const STEP_ICONS: Record<string, typeof Search> = {
   plan_marathon: CalendarClock,
   compare_animes: Swords,
   spin_anime_roulette: Dices,
+  format_colored_text: Palette,
   open_site_tool: Wrench,
 };
 

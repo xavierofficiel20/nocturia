@@ -11,6 +11,7 @@ import {
   Disc3,
   Download,
   Flame,
+  HelpCircle,
   Image as ImageIcon,
   Languages,
   Lock,
@@ -1091,6 +1092,8 @@ function ProfilPage() {
                           >
                             {badge.unlocked ? (
                               <Star className="h-4 w-4 fill-current" />
+                            ) : badge.secret ? (
+                              <HelpCircle className="h-4 w-4" />
                             ) : (
                               <Lock className="h-4 w-4" />
                             )}
@@ -1104,6 +1107,7 @@ function ProfilPage() {
                                   meta.textClass,
                                 )}
                               >
+                                {badge.secret ? "Secret · " : ""}
                                 {meta.label}
                               </span>
                               <span className="font-mono text-[10px] text-muted-foreground">
@@ -1113,7 +1117,9 @@ function ProfilPage() {
                                     ? "Communauté"
                                     : badge.category === "mastery"
                                       ? "Maîtrise"
-                                      : "Bibliothèque"}
+                                      : badge.category === "secret"
+                                        ? "Secret"
+                                        : "Bibliothèque"}
                               </span>
                             </div>
                             <p className="mt-1.5 text-sm font-semibold text-foreground">
@@ -1147,6 +1153,10 @@ function ProfilPage() {
                                 "Épingler"
                               )}
                             </button>
+                          </div>
+                        ) : badge.secret ? (
+                          <div className="border-t border-white/[0.06] pt-2.5 font-mono text-[10.5px] tracking-wider text-muted-foreground">
+                            ??? · Mystère à découvrir
                           </div>
                         ) : badge.progress ? (
                           <div className="space-y-1.5 pt-1">

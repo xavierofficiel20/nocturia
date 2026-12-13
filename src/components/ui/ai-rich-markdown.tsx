@@ -91,6 +91,60 @@ const BADGE_COLOR_CLASSES: Record<AiColorName, string> = {
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
+const GRADIENT_COLOR_HEX: Record<AiColorName, string> = {
+  rouge: "#fb7185",
+  vert: "#34d399",
+  bleu: "#38bdf8",
+  violet: "#c084fc",
+  jaune: "#fcd34d",
+  orange: "#fb923c",
+  rose: "#f472b6",
+  cyan: "#67e8f9",
+  gris: "#a1a1aa",
+  blanc: "#f4f2f8",
+};
+
+const GRADIENT_PRESETS: Record<string, readonly string[]> = {
+  rainbow: ["#fb7185", "#fb923c", "#fcd34d", "#34d399", "#38bdf8", "#c084fc"],
+  "arc-en-ciel": ["#fb7185", "#fb923c", "#fcd34d", "#34d399", "#38bdf8", "#c084fc"],
+  gemini: ["#60a5fa", "#a78bfa", "#f472b6", "#fbbf24"],
+  sunset: ["#fb7185", "#fb923c", "#fcd34d"],
+  ocean: ["#38bdf8", "#2dd4bf", "#818cf8"],
+  sakura: ["#f472b6", "#fda4af", "#c084fc"],
+  cyber: ["#22d3ee", "#a3e635"],
+  aurora: ["#34d399", "#38bdf8", "#a78bfa"],
+  fire: ["#ef4444", "#f97316", "#facc15"],
+  feu: ["#ef4444", "#f97316", "#facc15"],
+};
+
+function resolveSingleGradientHex(token: string): string | null {
+  const cleaned = token.trim().toLowerCase();
+  const named = COLOR_ALIASES[cleaned];
+  if (named) return GRADIENT_COLOR_HEX[named];
+  if (HEX_COLOR_RE.test(cleaned)) return cleaned;
+  return null;
+}
+
+export function resolveSafeGradient(rawGradient: string): string {
+  const cleaned = rawGradient.trim().toLowerCase();
+  const preset = GRADIENT_PRESETS[cleaned];
+  if (preset) {
+    return `linear-gradient(90deg, ${preset.join(", ")})`;
+  }
+  const stops = cleaned
+    .split(/[-,]/)
+    .map((part) => resolveSingleGradientHex(part))
+    .filter((hex): hex is string => Boolean(hex))
+    .slice(0, 6);
+  if (stops.length >= 2) {
+    return `linear-gradient(90deg, ${stops.join(", ")})`;
+  }
+  if (stops.length === 1) {
+    return `linear-gradient(90deg, ${stops[0]}, #c084fc)`;
+  }
+  return "linear-gradient(90deg, #60a5fa, #c084fc, #f472b6)";
+}
+
 export function resolveSafeColor(rawColor: string): {
   className?: string;
   hex?: string;
@@ -125,28 +179,30 @@ const INLINE_PATTERN = new RegExp(
     String.raw`\{(?:color|c):([a-zA-Z0-9_-]+|#[0-9a-fA-F]{3,6})\}([\s\S]*?)\{\/(?:color|c)\}`,
     // 2. Surlignage / badge coloré : {bg:amber}...{/bg} ou {badge:emerald}...{/badge}
     String.raw`\{(?:bg|badge):([a-zA-Z0-9_-]+)\}([\s\S]*?)\{\/(?:bg|badge)\}`,
-    // 3. Syntaxe courte ::vert[texte]
+    // 3. Dégradé de texte sûr : {gradient:bleu-violet}...{/gradient} ou {grad:gemini}...{/grad}
+    String.raw`\{(?:gradient|grad):([a-zA-Z0-9_#,-]+)\}([\s\S]*?)\{\/(?:gradient|grad)\}`,
+    // 4. Syntaxe courte ::vert[texte]
     String.raw`::([a-zA-Z_-]+)\[([^\]]+)\]`,
-    // 4. Balises HTML simples sûres converties en JSX : <span style="color:..."> ou <font color="..."> ou <mark>
+    // 5. Balises HTML simples sûres converties en JSX : <span style="color:..."> ou <font color="..."> ou <mark>
     String.raw`<span\b[^>]*style=["'][^"']*color\s*:\s*(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)[^"']*["'][^>]*>([\s\S]*?)<\/span>`,
     String.raw`<font\b[^>]*color=["'](#[0-9a-fA-F]{3,6}|[a-zA-Z]+)["'][^>]*>([\s\S]*?)<\/font>`,
     String.raw`<mark>([\s\S]*?)<\/mark>`,
-    // 5. Références internes Nocturia [anime:123]
+    // 6. Références internes Nocturia [anime:123]
     String.raw`\[anime:(\d+)\]`,
-    // 6. Liens Markdown [label](url) (gère une paire de parenthèses imbriquées comme Wikipédia)
+    // 7. Liens Markdown [label](url) (gère une paire de parenthèses imbriquées comme Wikipédia)
     String.raw`\[([^\]\n]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)`,
-    // 7. Code inline `code`
+    // 8. Code inline `code`
     "`([^`\\n]+)`",
-    // 8. Surlignage ==texte==
+    // 9. Surlignage ==texte==
     String.raw`==([^=\n]+)==`,
-    // 9. Gras + Italique ***texte***
+    // 10. Gras + Italique ***texte***
     String.raw`\*\*\*([^*]+?)\*\*\*`,
-    // 10. Gras **texte** ou __texte__
+    // 11. Gras **texte** ou __texte__
     String.raw`\*\*([^*]+?)\*\*`,
     String.raw`__([^_]+?)__`,
-    // 11. Barré ~~texte~~
+    // 12. Barré ~~texte~~
     String.raw`~~([^~]+?)~~`,
-    // 12. Italique *texte*
+    // 13. Italique *texte*
     String.raw`\*([^*\n]+?)\*`,
   ].join("|"),
   "g",
@@ -207,19 +263,19 @@ export function renderMarkdownInline(
         </span>,
       );
     } else if (match[5] !== undefined && match[6] !== undefined) {
-      // ::couleur[texte]
-      const resolved = resolveSafeColor(match[5]);
+      // {gradient:...}...{/gradient}
+      const gradientCss = resolveSafeGradient(match[5]);
       nodes.push(
         <span
           key={key}
-          className={cn("font-medium", resolved.className)}
-          style={resolved.hex ? { color: resolved.hex } : undefined}
+          className="bg-[image:var(--nx-ai-grad)] bg-clip-text font-semibold text-transparent"
+          style={{ "--nx-ai-grad": gradientCss } as React.CSSProperties}
         >
           {recurse(match[6], key)}
         </span>,
       );
     } else if (match[7] !== undefined && match[8] !== undefined) {
-      // <span style="color:...">...</span>
+      // ::couleur[texte]
       const resolved = resolveSafeColor(match[7]);
       nodes.push(
         <span
@@ -231,7 +287,7 @@ export function renderMarkdownInline(
         </span>,
       );
     } else if (match[9] !== undefined && match[10] !== undefined) {
-      // <font color="...">...</font>
+      // <span style="color:...">...</span>
       const resolved = resolveSafeColor(match[9]);
       nodes.push(
         <span
@@ -242,16 +298,28 @@ export function renderMarkdownInline(
           {recurse(match[10], key)}
         </span>,
       );
-    } else if (match[11] !== undefined) {
+    } else if (match[11] !== undefined && match[12] !== undefined) {
+      // <font color="...">...</font>
+      const resolved = resolveSafeColor(match[11]);
+      nodes.push(
+        <span
+          key={key}
+          className={cn("font-medium", resolved.className)}
+          style={resolved.hex ? { color: resolved.hex } : undefined}
+        >
+          {recurse(match[12], key)}
+        </span>,
+      );
+    } else if (match[13] !== undefined) {
       // <mark>...</mark>
       nodes.push(
         <mark key={key} className="rounded bg-amber-400/18 px-1 py-0.5 font-medium text-amber-200">
-          {recurse(match[11], key)}
+          {recurse(match[13], key)}
         </mark>,
       );
-    } else if (match[12] !== undefined) {
+    } else if (match[14] !== undefined) {
       // [anime:123]
-      const animeId = Number(match[12]);
+      const animeId = Number(match[14]);
       if (options.onRenderAnimeLink) {
         nodes.push(options.onRenderAnimeLink(animeId, key));
       } else {
@@ -266,10 +334,10 @@ export function renderMarkdownInline(
           </a>,
         );
       }
-    } else if (match[13] !== undefined && match[14] !== undefined) {
+    } else if (match[15] !== undefined && match[16] !== undefined) {
       // [label](url)
-      const label = match[13];
-      const rawUrl = match[14];
+      const label = match[15];
+      const rawUrl = match[16];
       const safeExt = safeExternalUrl(rawUrl);
       if (safeExt) {
         nodes.push(
@@ -302,49 +370,49 @@ export function renderMarkdownInline(
       } else {
         nodes.push(label);
       }
-    } else if (match[15] !== undefined) {
+    } else if (match[17] !== undefined) {
       // `code`
       nodes.push(
         <code
           key={key}
           className="rounded-md border border-white/[0.08] bg-white/[0.07] px-1.5 py-0.5 font-mono text-[0.84em] text-cyan-200"
         >
-          {match[15]}
+          {match[17]}
         </code>,
       );
-    } else if (match[16] !== undefined) {
+    } else if (match[18] !== undefined) {
       // ==surlignage==
       nodes.push(
         <mark key={key} className="rounded bg-amber-400/18 px-1 py-0.5 font-medium text-amber-200">
-          {recurse(match[16], key)}
+          {recurse(match[18], key)}
         </mark>,
       );
-    } else if (match[17] !== undefined) {
+    } else if (match[19] !== undefined) {
       // ***gras italique***
       nodes.push(
         <strong key={key} className="font-semibold italic text-foreground">
-          {recurse(match[17], key)}
+          {recurse(match[19], key)}
         </strong>,
       );
-    } else if (match[18] !== undefined || match[19] !== undefined) {
+    } else if (match[20] !== undefined || match[21] !== undefined) {
       // **gras** ou __gras__
       nodes.push(
         <strong key={key} className="font-semibold text-foreground">
-          {recurse(match[18] ?? match[19] ?? "", key)}
+          {recurse(match[20] ?? match[21] ?? "", key)}
         </strong>,
       );
-    } else if (match[20] !== undefined) {
+    } else if (match[22] !== undefined) {
       // ~~barré~~
       nodes.push(
         <del key={key} className="text-muted-foreground/75 line-through">
-          {recurse(match[20], key)}
+          {recurse(match[22], key)}
         </del>,
       );
-    } else if (match[21] !== undefined) {
+    } else if (match[23] !== undefined) {
       // *italique*
       nodes.push(
         <em key={key} className="italic text-foreground/95">
-          {recurse(match[21], key)}
+          {recurse(match[23], key)}
         </em>,
       );
     }

@@ -322,7 +322,7 @@ function JeuxPage() {
     episodesWatched,
     notesCount: Object.keys(allNotes).length,
     extras,
-  }).filter((b) => b.category === "arcade" || b.category === "mastery");
+  }).filter((b) => b.category === "arcade" || b.category === "mastery" || b.category === "secret");
 
   const playerName = activeProfile?.name || user?.discordUsername || "Joueur Nocturia";
   const publicProfileId = activeProfile?.id || user?.discordId || null;
@@ -984,7 +984,7 @@ function JeuxPage() {
                   </p>
                 </div>
                 <Link to="/profil" className="text-xs font-semibold text-primary hover:underline">
-                  Voir les 24 badges →
+                  Voir tous les badges →
                 </Link>
               </div>
               <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -1017,6 +1017,8 @@ function JeuxPage() {
                         >
                           {badge.unlocked ? (
                             <Star className="h-3.5 w-3.5 fill-current" />
+                          ) : badge.secret ? (
+                            <HelpCircle className="h-3.5 w-3.5" />
                           ) : (
                             <Lock className="h-3.5 w-3.5" />
                           )}
@@ -1025,6 +1027,7 @@ function JeuxPage() {
                           <span
                             className={cn("font-mono text-[10px] font-semibold", meta.textClass)}
                           >
+                            {badge.secret ? "Secret · " : ""}
                             {meta.label}
                           </span>
                           <p className="truncate text-xs font-semibold text-foreground">

@@ -8,7 +8,13 @@ import {
   importAllExtrasJson,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
-import { SURFACE_MOODS, THEMES, useThemePreferences, type ThemePreferences } from "@/lib/theme";
+import {
+  GEMINI_THEME_META,
+  SURFACE_MOODS,
+  THEMES,
+  useThemePreferences,
+  type ThemePreferences,
+} from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const RECENT_SEARCHES_KEY = "nocturia.recent_searches";
@@ -106,7 +112,9 @@ export function LivePreviewCard({
   const activeThemeLabel =
     preferences.theme === "custom"
       ? preferences.customAccent.toUpperCase()
-      : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
+      : preferences.theme === "gemini"
+        ? GEMINI_THEME_META.label
+        : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
 
@@ -119,7 +127,13 @@ export function LivePreviewCard({
 
   if (compact) {
     return (
-      <div className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-surface p-4">
+      <div
+        className={cn(
+          "relative overflow-hidden rounded-3xl border border-white/[0.1] bg-surface p-4",
+          preferences.geminiGlow &&
+            "border-sky-400/40 shadow-[inset_0_0_24px_rgba(138,180,248,0.24)]",
+        )}
+      >
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full opacity-35 blur-3xl"
@@ -157,7 +171,13 @@ export function LivePreviewCard({
         </div>
 
         {/* Mini écran Nocturia simulé */}
-        <div className="relative mt-4 overflow-hidden rounded-2xl border border-white/[0.09] bg-background p-4">
+        <div
+          className={cn(
+            "relative mt-4 overflow-hidden rounded-2xl border border-white/[0.09] bg-background p-4",
+            preferences.geminiGlow &&
+              "border-sky-400/45 shadow-[inset_0_0_26px_rgba(66,133,244,0.28),inset_0_0_38px_rgba(155,114,203,0.24)]",
+          )}
+        >
           {preferences.warmFilter ? (
             <div
               aria-hidden="true"

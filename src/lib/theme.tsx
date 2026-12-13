@@ -29,8 +29,14 @@ export const THEMES = [
   { id: "cyber", label: "Lime", hex: "#a6cf52" },
 ] as const;
 
+export const GEMINI_THEME_META = {
+  id: "gemini",
+  label: "Gemini",
+  hex: "#8ab4f8",
+} as const;
+
 export type ThemeId = (typeof THEMES)[number]["id"];
-export type ThemeSelection = ThemeId | "custom";
+export type ThemeSelection = ThemeId | "gemini" | "custom";
 export type SurfaceMood = "obsidienne" | "minuit" | "oled" | "ardoise";
 export type FontStyle = "editorial" | "moderne" | "douce";
 export type TextScale = "compact" | "normal" | "large";
@@ -53,6 +59,7 @@ export interface HomeBlockPreference {
 
 export interface ThemePreferences {
   theme: ThemeSelection;
+  geminiGlow: boolean;
   customAccent: string;
   surfaceMood: SurfaceMood;
   fontStyle: FontStyle;
@@ -247,6 +254,7 @@ export const DEFAULT_HOME_BLOCKS: HomeBlockPreference[] = [
 
 export const DEFAULT_PREFERENCES: ThemePreferences = {
   theme: "violet",
+  geminiGlow: false,
   customAccent: "#8b5cf6",
   surfaceMood: "obsidienne",
   fontStyle: "editorial",
@@ -342,9 +350,11 @@ export function normalizePreferences(value: unknown): ThemePreferences {
   const theme: ThemeSelection =
     candidate.theme === "custom"
       ? "custom"
-      : typeof candidate.theme === "string" && THEME_IDS.has(candidate.theme)
-        ? (candidate.theme as ThemeId)
-        : DEFAULT_PREFERENCES.theme;
+      : candidate.theme === "gemini"
+        ? "gemini"
+        : typeof candidate.theme === "string" && THEME_IDS.has(candidate.theme)
+          ? (candidate.theme as ThemeId)
+          : DEFAULT_PREFERENCES.theme;
   const customAccent =
     typeof candidate.customAccent === "string" && /^#[0-9a-f]{6}$/i.test(candidate.customAccent)
       ? candidate.customAccent
@@ -354,6 +364,7 @@ export function normalizePreferences(value: unknown): ThemePreferences {
 
   return {
     theme,
+    geminiGlow: bool(candidate.geminiGlow, DEFAULT_PREFERENCES.geminiGlow),
     customAccent,
     surfaceMood: isOneOf(candidate.surfaceMood, [
       "obsidienne",
@@ -487,6 +498,7 @@ function applyPreferences(preferences: ThemePreferences) {
   setPreferredTitleFormat(preferences.titleFormat);
   const root = document.documentElement;
   root.setAttribute("data-theme", preferences.theme);
+  root.setAttribute("data-gemini-glow", String(preferences.geminiGlow));
   root.setAttribute("data-surface", preferences.surfaceMood);
   root.setAttribute("data-font", preferences.fontStyle);
   root.setAttribute("data-text-scale", preferences.textScale);
@@ -529,6 +541,7 @@ function applyPreferences(preferences: ThemePreferences) {
 interface ThemePreferencesContextValue {
   preferences: ThemePreferences;
   setTheme: (theme: ThemeSelection) => void;
+  setGeminiGlow: (enabled: boolean) => void;
   setCustomAccent: (accent: string) => void;
   setSurfaceMood: (mood: SurfaceMood) => void;
   setFontStyle: (style: FontStyle) => void;
@@ -590,6 +603,7 @@ interface ThemePreferencesContextValue {
 export const ThemePreferencesContext = createContext<ThemePreferencesContextValue>({
   preferences: DEFAULT_PREFERENCES,
   setTheme: () => {},
+  setGeminiGlow: () => {},
   setCustomAccent: () => {},
   setSurfaceMood: () => {},
   setFontStyle: () => {},
@@ -748,6 +762,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setTheme = useCallback((theme: ThemeSelection) => {
     setPreferences((current) => ({ ...current, theme }));
+  }, []);
+
+  const setGeminiGlow = useCallback((geminiGlow: boolean) => {
+    setPreferences((current) => ({ ...current, geminiGlow }));
   }, []);
 
   const setCustomAccent = useCallback((accent: string) => {
@@ -1041,6 +1059,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       preferences,
       setTheme,
+      setGeminiGlow,
       setCustomAccent,
       setSurfaceMood,
       setFontStyle,
@@ -1101,6 +1120,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     [
       preferences,
       setTheme,
+      setGeminiGlow,
       setCustomAccent,
       setSurfaceMood,
       setFontStyle,

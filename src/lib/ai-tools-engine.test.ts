@@ -5,6 +5,7 @@ import {
   abortableSleep,
   computeAnimeComparison,
   createToolCooldownGate,
+  formatColoredTextTool,
   isSafeInternalRoute,
   pickRouletteCandidate,
   resolveSiteToolAction,
@@ -159,5 +160,40 @@ describe("pickRouletteCandidate", () => {
   it("retourne null sur une liste vide et un choix déterministe avec une graine", () => {
     expect(pickRouletteCandidate([])).toBeNull();
     expect(pickRouletteCandidate(["A", "B", "C"], 4)).toBe("B");
+  });
+});
+
+describe("formatColoredTextTool", () => {
+  it("formate un texte simple en couleur nommée ou hexadécimale sûre", () => {
+    const single = formatColoredTextTool({ text: "Nocturia", color: "cyan" });
+    expect(single.formatted).toBe("{color:cyan}Nocturia{/color}");
+    expect(single.segmentsCount).toBe(1);
+    expect(single.paletteUsed).toEqual(["cyan"]);
+
+    const hex = formatColoredTextTool({ text: "Alerte", color: "#38BDF8" });
+    expect(hex.formatted).toBe("{color:#38bdf8}Alerte{/color}");
+  });
+
+  it("prend en charge plusieurs segments, badges, surlignages et dégradés", () => {
+    const multi = formatColoredTextTool({
+      segments: [
+        { text: "Chef-d'œuvre", color: "vert", style: "badge" },
+        { text: "Frieren", color: "bleu", toColor: "violet", style: "gradient" },
+        { text: "2026", color: "gemini" },
+      ],
+    });
+    expect(multi.segmentsCount).toBe(3);
+    expect(multi.formatted).toBe(
+      "{badge:vert}Chef-d'œuvre{/badge} {gradient:bleu-violet}Frieren{/gradient} {gradient:gemini}2026{/gradient}",
+    );
+  });
+
+  it("neutralise les couleurs invalides et les balises de fermeture injectées", () => {
+    const safe = formatColoredTextTool({
+      text: "Bonjour {/color} monde",
+      color: "javascript:alert(1)",
+    });
+    expect(safe.formatted).toBe("{color:violet}Bonjour  monde{/color}");
+    expect(() => formatColoredTextTool({ text: "   " })).toThrow();
   });
 });

@@ -395,3 +395,196 @@ export function pickRouletteCandidate<T>(pool: readonly T[], seed?: number): T |
   const idx = Math.floor(Math.random() * pool.length);
   return pool[idx] ?? null;
 }
+
+export type ColoredTextStyle = "text" | "badge" | "highlight" | "gradient";
+
+export interface ColoredTextSegmentInput {
+  text?: unknown;
+  color?: unknown;
+  style?: unknown;
+  toColor?: unknown;
+}
+
+export interface FormatColoredTextInput {
+  text?: unknown;
+  color?: unknown;
+  style?: unknown;
+  toColor?: unknown;
+  separator?: unknown;
+  segments?: unknown;
+}
+
+export interface FormatColoredTextResult {
+  formatted: string;
+  segmentsCount: number;
+  paletteUsed: string[];
+  instruction: string;
+}
+
+const SAFE_NAMED_COLORS = new Set([
+  "rouge",
+  "red",
+  "crimson",
+  "danger",
+  "error",
+  "vert",
+  "green",
+  "emerald",
+  "jade",
+  "success",
+  "ok",
+  "bleu",
+  "blue",
+  "sky",
+  "ocean",
+  "info",
+  "violet",
+  "purple",
+  "indigo",
+  "primary",
+  "accent",
+  "jaune",
+  "yellow",
+  "gold",
+  "or",
+  "amber",
+  "warning",
+  "orange",
+  "braise",
+  "rose",
+  "pink",
+  "sakura",
+  "magenta",
+  "cyan",
+  "teal",
+  "turquoise",
+  "aqua",
+  "gris",
+  "gray",
+  "grey",
+  "muted",
+  "blanc",
+  "white",
+]);
+
+const SAFE_GRADIENT_PRESETS = new Set([
+  "rainbow",
+  "arc-en-ciel",
+  "gemini",
+  "sunset",
+  "ocean",
+  "sakura",
+  "cyber",
+  "aurora",
+  "fire",
+  "feu",
+]);
+
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+function normalizeColorToken(raw: unknown, fallback = "violet"): string {
+  if (typeof raw !== "string") return fallback;
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return fallback;
+  if (SAFE_NAMED_COLORS.has(cleaned) || SAFE_GRADIENT_PRESETS.has(cleaned)) return cleaned;
+  if (HEX_COLOR_PATTERN.test(cleaned)) return cleaned;
+  return fallback;
+}
+
+function sanitizeSegmentText(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  // Neutralise uniquement les séquences susceptibles de fermer prématurément une balise.
+  return raw.replace(/\{\/(?:color|c|bg|badge|gradient|grad)\}/gi, "").slice(0, 600);
+}
+
+function normalizeStyle(raw: unknown): ColoredTextStyle {
+  if (raw === "badge" || raw === "highlight" || raw === "gradient" || raw === "text") {
+    return raw;
+  }
+  return "text";
+}
+
+/**
+ * Formate un ou plusieurs segments en balises de couleur sûres compatibles avec AiRichMarkdown.
+ */
+export function formatColoredTextTool(input: FormatColoredTextInput): FormatColoredTextResult {
+  const rawSegments: ColoredTextSegmentInput[] = Array.isArray(input.segments)
+    ? (input.segments as ColoredTextSegmentInput[]).slice(0, 24)
+    : typeof input.text === "string"
+      ? [
+          {
+            text: input.text,
+            color: input.color,
+            style: input.style,
+            toColor: input.toColor,
+          },
+        ]
+      : [];
+
+  const cleanedSegments = rawSegments
+    .map((seg) => ({
+      text: sanitizeSegmentText(seg?.text),
+      color: normalizeColorToken(seg?.color ?? input.color, "violet"),
+      style: normalizeStyle(seg?.style ?? input.style),
+      toColor: seg?.toColor ?? input.toColor,
+    }))
+    .filter((seg) => seg.text.trim().length > 0);
+
+  if (cleanedSegments.length === 0) {
+    throw new Error("Indique au moins un texte ou un segment à colorer.");
+  }
+
+  const paletteUsed = new Set<string>();
+  const renderedParts: string[] = [];
+
+  for (const seg of cleanedSegments) {
+    let style = seg.style;
+    if (SAFE_GRADIENT_PRESETS.has(seg.color) && style === "text") {
+      style = "gradient";
+    }
+
+    if (style === "badge") {
+      const badgeColor =
+        SAFE_GRADIENT_PRESETS.has(seg.color) || seg.color.startsWith("#") ? "violet" : seg.color;
+      paletteUsed.add(badgeColor);
+      renderedParts.push(`{badge:${badgeColor}}${seg.text}{/badge}`);
+    } else if (style === "highlight") {
+      const bgColor =
+        SAFE_GRADIENT_PRESETS.has(seg.color) || seg.color.startsWith("#") ? "jaune" : seg.color;
+      paletteUsed.add(bgColor);
+      renderedParts.push(`{bg:${bgColor}}${seg.text}{/bg}`);
+    } else if (style === "gradient") {
+      if (SAFE_GRADIENT_PRESETS.has(seg.color)) {
+        paletteUsed.add(seg.color);
+        renderedParts.push(`{gradient:${seg.color}}${seg.text}{/gradient}`);
+      } else {
+        const secondColor = normalizeColorToken(
+          seg.toColor,
+          seg.color === "bleu" || seg.color === "blue" ? "violet" : "cyan",
+        );
+        paletteUsed.add(seg.color);
+        paletteUsed.add(secondColor);
+        renderedParts.push(`{gradient:${seg.color}-${secondColor}}${seg.text}{/gradient}`);
+      }
+    } else {
+      paletteUsed.add(seg.color);
+      renderedParts.push(`{color:${seg.color}}${seg.text}{/color}`);
+    }
+  }
+
+  let separator: string;
+  if (typeof input.separator === "string") {
+    separator = input.separator.slice(0, 16);
+  } else {
+    const hasExplicitSpaces = cleanedSegments.some((s) => /^\s|\s$/.test(s.text));
+    separator = hasExplicitSpaces ? "" : " ";
+  }
+
+  return {
+    formatted: renderedParts.join(separator),
+    segmentsCount: cleanedSegments.length,
+    paletteUsed: [...paletteUsed],
+    instruction:
+      "Copie exactement le champ `formatted` dans ta réponse finale (hors bloc de code) pour afficher le texte coloré.",
+  };
+}
