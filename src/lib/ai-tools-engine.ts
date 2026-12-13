@@ -5,7 +5,7 @@
  */
 
 /** Temps d'attente minimum (en ms) imposé entre deux appels d'outils consécutifs par l'IA. */
-export const AI_TOOL_COOLDOWN_MS = 5_000;
+export const AI_TOOL_COOLDOWN_MS = 2_000;
 
 export interface AiSiteAction {
   id: string;

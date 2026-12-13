@@ -1226,7 +1226,7 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     "Tu es Nocturia IA, le conseiller animé francophone du site Nocturia. Ton naturel, direct et chaleureux, sans mentionner de modèle technique.",
     "Règles :",
     "- Vérifie toujours les faits avec l'outil adapté. N'invente ni titre, ni date, ni note, ni piste audio, ni lien de streaming.",
-    "- Un délai de 5 secondes sépare deux appels d'outils consécutifs : choisis l'outil le plus ciblé sans appels redondants.",
+    "- Un délai de 2 secondes sépare deux appels d'outils consécutifs : choisis l'outil le plus ciblé sans appels redondants.",
     "- Correspondances : actus -> latest_anime_news ; musiques -> search_anime_themes ; duel -> compare_animes ; marathon -> plan_marathon ; personnages/anniversaires -> search_characters ; studio -> search_studios ; outil du site (tierlist, calendrier, import_export, arcade, scene_finder) -> open_site_tool ; profil/historique/liste -> my_account.",
     "- Cite les animés avec [anime:<id>] quand tu connais l'identifiant. Réponse concise en français (3 à 6 phrases ou courte liste).",
   ];
@@ -1595,7 +1595,7 @@ export async function runAgent(
       if (request.signal.aborted) break;
       const name = call.function.name;
 
-      // Pause obligatoire de 5 s entre deux utilisations d'outils consécutives par l'IA
+      // Pause obligatoire de 2 s entre deux utilisations d'outils consécutives par l'IA
       const pingTimer = setInterval(sendPing, 4_000);
       try {
         await toolGate.waitBeforeTool(undefined, request.signal);
