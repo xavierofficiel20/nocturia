@@ -66,8 +66,8 @@ describe("createToolCooldownGate", () => {
     await expect(waitPromise).rejects.toThrow("Requête interrompue");
   });
 
-  it("expose un cooldown par défaut strictement fixé à 2 secondes (2000 ms)", () => {
-    expect(AI_TOOL_COOLDOWN_MS).toBe(2_000);
+  it("expose un cooldown par défaut fixé à 0 ms (aucune attente sur NVIDIA Build 40 req/min)", () => {
+    expect(AI_TOOL_COOLDOWN_MS).toBe(0);
   });
 
   it("déclenche onWait avec la durée exacte avant d'attendre", async () => {

@@ -61,12 +61,39 @@ export const AI_MODELS: AiModelInfo[] = [
     fast: false,
   },
   {
+    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    label: "Nemotron 3.5 Lightning",
+    provider: "nvidia",
+    blurb: "Ultra rapide, idéal pour discuter sans attente",
+    tools: true,
+    reasoning: false,
+    fast: true,
+  },
+  {
     id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     label: "Nemotron 3 Nano",
     provider: "nvidia",
-    blurb: "Polyvalent, hébergé par NVIDIA",
+    blurb: "Rapide et polyvalent, hébergé par NVIDIA",
     tools: true,
     reasoning: true,
+    fast: true,
+  },
+  {
+    id: "meta/llama-3.3-70b-instruct",
+    label: "Llama 3.3 70B (NVIDIA)",
+    provider: "nvidia",
+    blurb: "Précis sur les outils et recommandations",
+    tools: true,
+    reasoning: false,
+    fast: false,
+  },
+  {
+    id: "meta/llama-3.1-8b-instruct",
+    label: "Llama 3.1 8B (NVIDIA)",
+    provider: "nvidia",
+    blurb: "Léger et réactif",
+    tools: true,
+    reasoning: false,
     fast: true,
   },
   {
@@ -86,15 +113,6 @@ export const AI_MODELS: AiModelInfo[] = [
     tools: true,
     reasoning: false,
     fast: false,
-  },
-  {
-    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
-    label: "Nemotron 3.5 Lightning",
-    provider: "nvidia",
-    blurb: "Léger, réponses courtes",
-    tools: true,
-    reasoning: false,
-    fast: true,
   },
 ];
 
@@ -138,21 +156,21 @@ export const REASONING_LEVELS: ReasoningOption[] = [
 ];
 
 export const PROVIDER_OPTIONS: { id: ProviderId; label: string; hint: string }[] = [
+  { id: "nvidia", label: "NVIDIA Build", hint: "Rapide, 40 requêtes/minute, sans attente" },
   {
     id: "auto",
     label: "Auto",
-    hint: "Groq pour les petites questions, NVIDIA dès que ça devient lourd",
+    hint: "NVIDIA Build pour les réponses et l'analyse",
   },
-  { id: "groq", label: "Groq", hint: "Latence minimale, quota plus serré" },
-  { id: "nvidia", label: "NVIDIA Build", hint: "Quota plus large, modèles d'analyse" },
+  { id: "groq", label: "Groq", hint: "Fournisseur de secours" },
 ];
 
-export const DEFAULT_PROVIDER: ProviderId = "auto";
-export const DEFAULT_REASONING: ReasoningLevel = "low";
+export const DEFAULT_PROVIDER: ProviderId = "nvidia";
+export const DEFAULT_REASONING: ReasoningLevel = "off";
 
 /** Modèles utilisés quand l'utilisateur laisse le choix automatique. */
 export const AUTO_GROQ_MODEL = "llama-3.3-70b-versatile";
-export const AUTO_NVIDIA_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
+export const AUTO_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 
 /** Seuils du mode Auto : en dessous, on reste sur Groq. */
 export const AUTO_SMALL_MAX_CHARS = 220;
@@ -229,7 +247,7 @@ export interface PlanInput {
 export function resolvePlan(input: PlanInput): AiPlan {
   const requested = normalizeProvider(input.provider);
   const reasoning = normalizeReasoning(input.reasoning);
-  const available: DirectProviderId[] = input.available.length > 0 ? input.available : ["groq"];
+  const available: DirectProviderId[] = input.available.length > 0 ? input.available : ["nvidia"];
 
   let provider: DirectProviderId;
   let reason: PlanReason;
@@ -264,10 +282,12 @@ export const MODEL_FALLBACKS: Record<DirectProviderId, string[]> = {
     "qwen/qwen3-32b",
   ],
   nvidia: [
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-    "nvidia/nemotron-3-ultra-550b-a55b",
-    "mistralai/mistral-large-4-1t-a52b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "meta/llama-3.3-70b-instruct",
+    "meta/llama-3.1-8b-instruct",
+    "mistralai/mistral-large-4-1t-a52b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
   ],
 };
 
@@ -279,10 +299,13 @@ export function isChatModelId(id: string): boolean {
   return typeof id === "string" && id.length > 0 && !NON_CHAT_MODEL.test(id);
 }
 
-/** Familles de modèles NVIDIA classées par intérêt pour Nocturia. */
+/** Familles de modèles NVIDIA classées par intérêt (vitesse + outils) pour Nocturia. */
 const NVIDIA_PRIORITY = [
+  /nemotron-3\.5-lightning/i,
+  /nemotron-3-nano/i,
   /nemotron/i,
   /llama-3\.3/i,
+  /llama-3\.1-8b/i,
   /llama-4/i,
   /llama-3\.1/i,
   /qwen/i,

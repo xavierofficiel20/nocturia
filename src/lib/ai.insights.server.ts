@@ -38,14 +38,19 @@ const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const INSIGHT_TTL_MS = 24 * 60 * 60 * 1000;
 const RECO_TTL_MS = 30 * 60 * 1000;
 /** Appels IA sortants autorisés par heure (toutes fonctions annexes confondues). */
-const HOURLY_AI_BUDGET = 40;
+const HOURLY_AI_BUDGET = 240;
 
 /* ------------------------------------------------------------- Fournisseurs */
 
-const PROVIDER_ORDER: DirectProviderId[] = ["groq"];
+const PROVIDER_ORDER: DirectProviderId[] = ["nvidia", "groq"];
 
 const PREFERRED_MODELS: Record<DirectProviderId, string[]> = {
-  nvidia: [],
+  nvidia: [
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "meta/llama-3.1-8b-instruct",
+    "meta/llama-3.3-70b-instruct",
+  ],
   groq: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
 };
 
@@ -92,7 +97,11 @@ async function callAi(system: string, user: string, maxTokens: number): Promise<
     minCompletionTokens: 160,
   });
 
-  if (!globalAiTokenLedger.canFitNow(compacted.estimatedTotalTokens)) {
+  const primaryProvider = PROVIDER_ORDER.find((p) => available.includes(p)) ?? available[0];
+  if (
+    primaryProvider === "groq" &&
+    !globalAiTokenLedger.canFitNow(compacted.estimatedTotalTokens)
+  ) {
     return null;
   }
   if (!takeBudget()) return null;

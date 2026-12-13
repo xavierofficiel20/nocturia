@@ -12,6 +12,7 @@ interface Props {
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
+  nvidia: "NVIDIA Build",
   groq: "Groq",
 };
 

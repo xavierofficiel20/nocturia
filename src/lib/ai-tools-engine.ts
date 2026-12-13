@@ -4,8 +4,8 @@
  * Aucune dépendance réseau ni DOM : 100 % testable en isolation.
  */
 
-/** Temps d'attente minimum (en ms) imposé entre deux appels d'outils consécutifs par l'IA. */
-export const AI_TOOL_COOLDOWN_MS = 2_000;
+/** Temps d'attente minimum (en ms) entre deux appels d'outils consécutifs par l'IA (0 ms sur NVIDIA Build : 40 req/min). */
+export const AI_TOOL_COOLDOWN_MS = 0;
 
 export interface AiSiteAction {
   id: string;

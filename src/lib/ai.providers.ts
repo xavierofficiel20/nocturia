@@ -43,9 +43,12 @@ export function getProviderKey(provider: DirectProviderId): string | undefined {
   );
 }
 
-/** Fournisseur IA actif (Groq uniquement). */
+/** Fournisseurs IA actifs (NVIDIA Build en priorité, Groq en secours). */
 export function getAvailableProviders(): DirectProviderId[] {
-  return getProviderKey("groq") ? ["groq"] : [];
+  const list: DirectProviderId[] = [];
+  if (getProviderKey("nvidia")) list.push("nvidia");
+  if (getProviderKey("groq")) list.push("groq");
+  return list;
 }
 
 export function isProviderConfigured(provider: DirectProviderId): boolean {
@@ -204,7 +207,11 @@ export async function callProviderModel(input: ProviderCallInput): Promise<Provi
 
   let result = await send(body);
   // Certains modèles NVIDIA refusent `reasoning_effort` : on réessaie sans.
-  if (!result.response.ok && withReasoning && result.response.status === 400) {
+  if (
+    !result.response.ok &&
+    withReasoning &&
+    (result.response.status === 400 || result.response.status === 422)
+  ) {
     const fallbackBody = { ...base };
     result = await send(fallbackBody);
   }

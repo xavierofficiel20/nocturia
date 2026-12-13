@@ -142,7 +142,7 @@ interface AiStatus {
 
 const STORAGE_KEY = "nocturia.ai.conversation";
 const COOLDOWN_KEY = "nocturia.ai.cooldown_until";
-const DEFAULT_COOLDOWN_MS = 8_000;
+const DEFAULT_COOLDOWN_MS = 0;
 
 const CURATED_PROMPTS = [
   {
@@ -660,7 +660,7 @@ function AssistantIa() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<ComposerModeId>("conseil");
-  const [presetId, setPresetId] = useState<string>("equilibre");
+  const [presetId, setPresetId] = useState<string>("rapide");
   const [attachment, setAttachment] = useState<ComposerAttachment | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<AiStatus>({
@@ -752,7 +752,7 @@ function AssistantIa() {
           setStatus({
             configured: Boolean(payload.configured),
             cooldownMs:
-              typeof payload.cooldownMs === "number" && payload.cooldownMs > 0
+              typeof payload.cooldownMs === "number" && payload.cooldownMs >= 0
                 ? payload.cooldownMs
                 : DEFAULT_COOLDOWN_MS,
             toolCooldownMs:
@@ -1180,11 +1180,13 @@ function AssistantIa() {
             <p className="flex items-center gap-2 text-[11.5px] leading-snug text-muted-foreground/75">
               <Clock className="h-3.5 w-3.5 shrink-0 text-primary/80" />
               <span>
-                Pause de{" "}
-                {Number.isInteger(status.toolCooldownMs / 1000)
-                  ? String(status.toolCooldownMs / 1000)
-                  : (status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")}
-                &nbsp;s entre deux recherches.
+                {status.toolCooldownMs > 0
+                  ? `Pause de ${
+                      Number.isInteger(status.toolCooldownMs / 1000)
+                        ? String(status.toolCooldownMs / 1000)
+                        : (status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")
+                    } s entre deux recherches.`
+                  : "NVIDIA Build · Réponses directes sans attente."}
               </span>
             </p>
             <AnimatePresence>

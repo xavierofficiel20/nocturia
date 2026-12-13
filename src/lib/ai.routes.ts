@@ -36,14 +36,14 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-/** Temps de rechargement minimum entre deux requêtes pour préserver le quota Groq. */
-export const AI_COOLDOWN_MS = 8_000;
+/** Aucun temps d'attente entre requêtes sur NVIDIA Build (40 appels/minute autorisés). */
+export const AI_COOLDOWN_MS = 0;
 
-/** Limite simple en mémoire pour protéger la clé Groq. */
+/** Limite par minute alignée sur le quota NVIDIA Build (40 appels/minute). */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 const lastRequestAt = new Map<string, number>();
 const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 8;
+const MAX_PER_WINDOW = 40;
 
 function clientKey(request: Request): string {
   const session = getSessionFromRequest(request);
@@ -259,13 +259,13 @@ async function handleChat(request: Request): Promise<Response> {
   }
 
   const key = clientKey(request);
-  const remainingMs = cooldownRemainingMs(key);
+  const remainingMs = AI_COOLDOWN_MS > 0 ? cooldownRemainingMs(key) : 0;
   if (remainingMs > 0) {
     const seconds = Math.ceil(remainingMs / 1000);
     return new Response(
       JSON.stringify({
         ok: false,
-        error: `Temps de rechargement en cours (${seconds} s) pour préserver Groq.`,
+        error: `Temps de rechargement en cours (${seconds} s).`,
         retryAfterMs: remainingMs,
         cooldownMs: AI_COOLDOWN_MS,
       }),
@@ -325,9 +325,9 @@ async function handleChat(request: Request): Promise<Response> {
       try {
         const clientContext = sanitizeClientContext(body.clientContext);
         await runAgent(request, history, send, {
-          provider: "groq",
+          provider: body.provider ?? "nvidia",
           ...(typeof body.model === "string" ? { model: body.model.slice(0, 120) } : {}),
-          reasoning: body.reasoning ?? "low",
+          reasoning: body.reasoning ?? "off",
           ...(typeof body.mode === "string" ? { mode: body.mode.slice(0, 40) } : {}),
           ...(typeof body.imageUrl === "string" ? { imageUrl: body.imageUrl.slice(0, 2048) } : {}),
           ...(clientContext ? { clientContext } : {}),
@@ -567,13 +567,19 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   if (path === "/api/ai/status") {
     const session = getSessionFromRequest(request);
     const account = session ? await loadAccountSnapshot(request) : null;
+    const available = getAvailableProviders();
+    const nvidiaConfigured = isProviderConfigured("nvidia");
     const groqConfigured = isProviderConfigured("groq");
-    const groqLive = groqConfigured ? await listProviderModels("groq") : ([] as string[]);
-    const liveCatalog = mergeModels("groq", groqLive);
+    const activeProvider = available[0] ?? "nvidia";
+    const configured = available.length > 0;
+    const liveIds = configured
+      ? await listProviderModels(activeProvider).catch(() => [] as string[])
+      : ([] as string[]);
+    const liveCatalog = mergeModels(activeProvider, liveIds);
     return json({
       ok: true,
-      configured: groqConfigured,
-      provider: "groq",
+      configured,
+      provider: activeProvider,
       cooldownMs: AI_COOLDOWN_MS,
       toolCooldownMs: AI_TOOL_COOLDOWN_MS,
       maxTokensLimit: AI_MAX_TOKENS_LIMIT,
@@ -581,10 +587,13 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
       model: getActiveModel(),
       providers: {
         groq: groqConfigured,
-        nvidia: false,
-        available: groqConfigured ? ["groq"] : [],
+        nvidia: nvidiaConfigured,
+        available,
       },
-      models: liveCatalog.length > 0 ? liveCatalog : AI_MODELS.filter((m) => m.provider === "groq"),
+      models:
+        liveCatalog.length > 0
+          ? liveCatalog
+          : AI_MODELS.filter((m) => m.provider === activeProvider),
       authenticated: Boolean(session),
       account: account
         ? {

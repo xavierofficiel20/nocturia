@@ -61,7 +61,7 @@ import {
 
 export { AI_TOOL_COOLDOWN_MS };
 
-export const AI_MODEL = "llama-3.3-70b-versatile";
+export const AI_MODEL = AUTO_NVIDIA_MODEL;
 
 /**
  * Un fournisseur retire régulièrement des modèles. Si le modèle choisi n'existe
@@ -1359,8 +1359,8 @@ interface CallOutcome {
 }
 
 /**
- * Compacte les messages sous le plafond de 6 000 tokens, attend l'ouverture
- * du quota glissant de la minute si besoin, puis appelle Groq.
+ * Compacte les messages sous le plafond de tokens, gère le quota éventuel,
+ * puis appelle le fournisseur configuré (NVIDIA Build en priorité).
  */
 async function callModel(
   messages: GroqMessage[],
@@ -1368,9 +1368,14 @@ async function callModel(
   options: { signal?: AbortSignal; onKeepAlive?: () => void } = {},
 ): Promise<CallOutcome> {
   const available = getAvailableProviders();
-  if (!available.includes("groq")) {
-    throw new Error("Groq n'est pas configuré : clé GROQ_API_KEY absente.");
+  if (available.length === 0) {
+    throw new Error("NVIDIA Build n'est pas configuré : clé NVIDIA_API_KEY absente.");
   }
+
+  const targetProvider: DirectProviderId = available.includes(plan.provider)
+    ? plan.provider
+    : available[0]!;
+  const fallbackForProvider = targetProvider === "nvidia" ? AUTO_NVIDIA_MODEL : AUTO_GROQ_MODEL;
 
   const desiredMax = Math.min(reasoningProfile(plan.reasoning).maxTokens, 950);
   const compacted = compactMessagesToBudget({
@@ -1381,18 +1386,22 @@ async function callModel(
     minCompletionTokens: 220,
   });
 
-  const keepAliveTimer = options.onKeepAlive
-    ? setInterval(() => options.onKeepAlive?.(), 4_000)
-    : null;
-
+  // Sur Groq (6 000 TPM), on attend l'ouverture du quota glissant ; sur NVIDIA Build (40 RPM), pas d'attente bloquante.
   let reservation = null;
-  try {
-    reservation = await globalAiTokenLedger.waitAndReserve(compacted.estimatedTotalTokens, {
-      maxWaitMs: 65_000,
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
-  } finally {
-    if (keepAliveTimer) clearInterval(keepAliveTimer);
+  if (targetProvider === "nvidia") {
+    reservation = globalAiTokenLedger.reserve(compacted.estimatedTotalTokens);
+  } else {
+    const keepAliveTimer = options.onKeepAlive
+      ? setInterval(() => options.onKeepAlive?.(), 4_000)
+      : null;
+    try {
+      reservation = await globalAiTokenLedger.waitAndReserve(compacted.estimatedTotalTokens, {
+        maxWaitMs: 65_000,
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+    } finally {
+      if (keepAliveTimer) clearInterval(keepAliveTimer);
+    }
   }
 
   if (!reservation) {
@@ -1402,37 +1411,50 @@ async function callModel(
   }
 
   let lastError: unknown = null;
-  const liveIds = await listProviderModels("groq").catch(() => []);
-  const candidates = candidateModels("groq", plan.model || AUTO_GROQ_MODEL, liveIds);
+  const providerOrder: DirectProviderId[] = [
+    targetProvider,
+    ...available.filter((p) => p !== targetProvider),
+  ];
 
   try {
-    for (const model of candidates) {
-      try {
-        const result = await callProviderModel({
-          provider: "groq",
-          model,
-          reasoning: plan.reasoning,
-          messages: compacted.messages,
-          tools: TOOLS,
-          maxTokens: compacted.maxTokens,
-        });
-        reservation.finalize(result.payload.usage?.total_tokens);
-        activeModel = result.model;
-        activeProvider = "groq";
-        return {
-          payload: result.payload,
-          plan: { ...plan, provider: "groq", model: result.model },
-        };
-      } catch (error) {
-        lastError = error;
-        const message = error instanceof Error ? error.message : String(error);
-        if (isQuotaError(message)) {
-          reservation.finalize(compacted.estimatedTotalTokens);
-          break;
+    for (const provider of providerOrder) {
+      const liveIds = await listProviderModels(provider).catch(() => []);
+      const preferredModel =
+        provider === plan.provider
+          ? plan.model || fallbackForProvider
+          : provider === "nvidia"
+            ? AUTO_NVIDIA_MODEL
+            : AUTO_GROQ_MODEL;
+      const candidates = candidateModels(provider, preferredModel, liveIds);
+
+      for (const model of candidates) {
+        try {
+          const result = await callProviderModel({
+            provider,
+            model,
+            reasoning: plan.reasoning,
+            messages: compacted.messages,
+            tools: TOOLS,
+            maxTokens: compacted.maxTokens,
+          });
+          reservation.finalize(result.payload.usage?.total_tokens);
+          activeModel = result.model;
+          activeProvider = provider;
+          return {
+            payload: result.payload,
+            plan: { ...plan, provider, model: result.model },
+          };
+        } catch (error) {
+          lastError = error;
+          const message = error instanceof Error ? error.message : String(error);
+          if (isQuotaError(message)) {
+            reservation.finalize(compacted.estimatedTotalTokens);
+            break;
+          }
+          if (isModelUnavailableError(message)) continue;
+          reservation.release();
+          throw error;
         }
-        if (isModelUnavailableError(message)) continue;
-        reservation.release();
-        throw error;
       }
     }
     reservation.release();
@@ -1441,7 +1463,7 @@ async function callModel(
     throw error;
   }
 
-  throw lastError ?? new Error("Le service Groq est momentanément indisponible.");
+  throw lastError ?? new Error(`Le service ${providerLabel(targetProvider)} est indisponible.`);
 }
 
 export function summarizeToolResult(name: string, result: unknown): string {
@@ -1501,11 +1523,11 @@ export async function runAgent(
   _options: AgentOptions = {},
 ): Promise<void> {
   const available = getAvailableProviders();
-  if (!available.includes("groq")) {
+  if (available.length === 0) {
     emit({
       type: "error",
       message:
-        "Clé GROQ_API_KEY manquante dans les variables d'environnement pour activer l'assistant.",
+        "Clé NVIDIA_API_KEY manquante dans les variables d'environnement pour activer l'assistant.",
     });
     emit({ type: "done" });
     return;
@@ -1513,22 +1535,25 @@ export async function runAgent(
 
   const lastUserMessage =
     [...history].reverse().find((message) => message.role === "user")?.content ?? "";
+  const defaultProvider: DirectProviderId = available.includes("nvidia") ? "nvidia" : available[0]!;
   const requestedModel =
     typeof _options.model === "string" && _options.model.trim()
       ? _options.model.trim()
-      : AUTO_GROQ_MODEL;
+      : defaultProvider === "nvidia"
+        ? AUTO_NVIDIA_MODEL
+        : AUTO_GROQ_MODEL;
   let plan = resolvePlan({
-    provider: "groq",
+    provider: _options.provider ?? defaultProvider,
     model: requestedModel,
-    reasoning: _options.reasoning ?? "low",
+    reasoning: _options.reasoning ?? "off",
     lastUserMessage,
     turns: history.length,
-    available: ["groq"],
+    available,
   });
-  const liveIds = await listProviderModels("groq").catch(() => [] as string[]);
+  const liveIds = await listProviderModels(plan.provider).catch(() => [] as string[]);
   if (liveIds.length > 0) {
     const preferred = liveIds.includes(requestedModel) ? requestedModel : plan.model;
-    const resolved = candidateModels("groq", preferred, liveIds)[0];
+    const resolved = candidateModels(plan.provider, preferred, liveIds)[0];
     if (resolved && resolved !== plan.model) plan = { ...plan, model: resolved };
   }
   const announced = { provider: plan.provider, model: plan.model };
