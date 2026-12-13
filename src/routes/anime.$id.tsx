@@ -372,7 +372,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
   };
 
   return (
-    <div>
+    <div className="overflow-x-clip">
       {/* ——— EN-TÊTE MOBILE DÉDIÉ : affiche verticale immersive + boutons sous le pouce ——— */}
       <section className="relative isolate overflow-hidden pb-8 pt-16 lg:hidden">
         <CinemaAmbientBlur src={posterImage || fallbackImage} intensity="rich" />
@@ -775,30 +775,36 @@ function AnimeView({ media }: { media: MediaDetail }) {
             );
           })}
         </div>
+      </div>
 
-        {tab === "Épisodes" ? (
-          <div id="lecteur" ref={playerSectionRef} className="scroll-mt-24 pt-7">
-            <AnimePlayer
-              animeId={media.id}
-              title={media.title}
-              format={media.format}
-              seasonYear={media.seasonYear}
-              startYear={media.startDate?.year ?? null}
-              synonyms={media.synonyms}
-              rootAniListId={media.seriesRoot.id}
-              rootSeasons={media.seriesRoot.seasons}
-              rootTitle={media.seriesRoot.title}
-              rootSynonyms={media.seriesRoot.synonyms}
-              rootYear={media.seriesRoot.year}
-              targetSeason={media.seriesRoot.targetSeason}
-              coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
-              totalEpisodes={total}
-              historyProgress={historyProgress}
-              isWatchHistoryReady={isWatchHistoryReady}
-            />
-          </div>
-        ) : null}
+      {tab === "Épisodes" ? (
+        <div
+          id="lecteur"
+          ref={playerSectionRef}
+          className="mx-auto w-full max-w-[1840px] scroll-mt-24 pt-4 sm:px-2 lg:px-4"
+        >
+          <AnimePlayer
+            animeId={media.id}
+            title={media.title}
+            format={media.format}
+            seasonYear={media.seasonYear}
+            startYear={media.startDate?.year ?? null}
+            synonyms={media.synonyms}
+            rootAniListId={media.seriesRoot.id}
+            rootSeasons={media.seriesRoot.seasons}
+            rootTitle={media.seriesRoot.title}
+            rootSynonyms={media.seriesRoot.synonyms}
+            rootYear={media.seriesRoot.year}
+            targetSeason={media.seriesRoot.targetSeason}
+            coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
+            totalEpisodes={total}
+            historyProgress={historyProgress}
+            isWatchHistoryReady={isWatchHistoryReady}
+          />
+        </div>
+      ) : null}
 
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
         {tab === "Personnages" ? (
           <div className="grid gap-3 pt-7 sm:grid-cols-2 lg:grid-cols-3">
             {media.characters.edges.length === 0 ? (

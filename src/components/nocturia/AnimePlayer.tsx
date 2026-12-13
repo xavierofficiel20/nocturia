@@ -510,12 +510,16 @@ function AnimePlayer({
     );
   }
 
+  const playerMaxWidth = wide
+    ? "min(100%, 112rem, max(320px, calc((100dvh - 7.5rem) * 16 / 9)))"
+    : "min(100%, 82rem, max(320px, calc((100dvh - 11.5rem) * 16 / 9)))";
+
   return (
     <div
-      className={cn(
-        "mx-auto w-full px-4 py-8 transition-all duration-300 sm:px-8",
-        wide ? "max-w-[1440px]" : "max-w-6xl",
-      )}
+      data-testid="anime-player-shell"
+      data-player-width={wide ? "cinema" : "normal"}
+      style={{ maxWidth: playerMaxWidth }}
+      className="mx-auto w-full px-3 py-4 transition-[max-width] duration-300 sm:px-6 sm:py-6"
     >
       {/* Voile Lumières Éteintes façon salle obscure */}
       {lightsOff ? (
@@ -839,11 +843,12 @@ function AnimePlayer({
           ) : null}
 
           <div
+            data-testid="anime-player-stage"
             className={cn(
-              "relative aspect-video w-full overflow-hidden rounded-2xl border bg-black transition-all duration-500",
+              "relative aspect-video w-full overflow-hidden rounded-2xl bg-black transition-all duration-500",
               ambientGlow
-                ? "border-white/[0.16] shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
-                : "border-white/[0.1] shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
+                ? "shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
+                : "shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
             )}
             style={videoFilterCss !== "none" ? { filter: videoFilterCss } : undefined}
           >
@@ -854,9 +859,16 @@ function AnimePlayer({
               title={displayTitle}
               allow="autoplay; fullscreen; picture-in-picture"
               allowFullScreen
+              scrolling="no"
               onLoad={resumeSavedProgress}
-              style={{ width: "calc(100% + 2px)", height: "100%", border: 0 }}
-              className="absolute inset-0 -left-[1px] block h-full border-0"
+              className="absolute inset-0 block h-full w-full border-0 bg-black"
+            />
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-0 z-10 rounded-2xl ring-1 ring-inset transition-colors",
+                ambientGlow ? "ring-white/[0.16]" : "ring-white/[0.1]",
+              )}
             />
           </div>
         </div>

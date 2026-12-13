@@ -82,9 +82,10 @@ describe("AnimePlayer ZPLAYER", () => {
     });
     expect(iframe).toHaveAttribute("allow", "autoplay; fullscreen; picture-in-picture");
     expect(iframe).toHaveAttribute("allowfullscreen");
-    // L'iframe est volontairement légèrement plus large que son conteneur
-    // (calc(100% + 2px) avec -left-[1px]) pour masquer les bordures de l'embed.
-    expect(iframe).toHaveClass("absolute", "inset-0", "-left-[1px]", "block", "h-full", "border-0");
+    // L'iframe remplit exactement la scène 16:9 (sans bordure qui rogne le ratio ni décalage horizontal)
+    // avec scrolling="no" pour éviter toute barre de défilement/bande noire à droite sur grand écran.
+    expect(iframe).toHaveAttribute("scrolling", "no");
+    expect(iframe).toHaveClass("absolute", "inset-0", "block", "h-full", "w-full", "border-0");
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(
       0,
@@ -276,5 +277,34 @@ describe("AnimePlayer ZPLAYER", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("adapts player max-width to viewport dimensions across Standard and Cinéma modes", async () => {
+    findHeiwaAnimeFromAniList.mockResolvedValue({
+      matched: true,
+      anime: {
+        tmdb: 220542,
+        type: "tv",
+        title: "The Apothecary Diaries",
+        embedUrl: "https://heiwastream.fr/embed/tv/220542/01/01?site=pk_ugCpAa3QbiMFjy7x",
+      },
+      initialSeason: 1,
+    });
+
+    const { fireEvent } = await import("@testing-library/react");
+    renderPlayer();
+    await screen.findByTitle("The Apothecary Diaries");
+
+    const shell = screen.getByTestId("anime-player-shell");
+    const stage = screen.getByTestId("anime-player-stage");
+    expect(shell.getAttribute("data-player-width")).toBe("normal");
+    expect(shell.style.maxWidth).toContain("100dvh");
+    expect(stage.className).toContain("aspect-video");
+    expect(stage.className).not.toContain(" border ");
+
+    const cinemaBtn = screen.getByRole("button", { name: /Cinéma/i });
+    fireEvent.click(cinemaBtn);
+    expect(shell.getAttribute("data-player-width")).toBe("cinema");
+    expect(shell.style.maxWidth).toContain("112rem");
   });
 });
