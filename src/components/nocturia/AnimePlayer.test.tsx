@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { findHeiwaAnimeFromAniList, addToHistory } = vi.hoisted(() => ({
@@ -153,13 +153,15 @@ describe("AnimePlayer ZPLAYER", () => {
     const originalSrc = "https://heiwastream.fr/embed/tv/220542/01/31?site=pk_ugCpAa3QbiMFjy7x";
     await waitFor(() => expect(iframe).toHaveAttribute("src", originalSrc));
 
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: "https://heiwastream.fr",
-        source: (iframe as HTMLIFrameElement).contentWindow,
-        data: { event: "episode", season: 1, episode: 32 },
-      }),
-    );
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://heiwastream.fr",
+          source: (iframe as HTMLIFrameElement).contentWindow,
+          data: { event: "episode", season: 1, episode: 32 },
+        }),
+      );
+    });
 
     await waitFor(() => {
       expect(window.localStorage.getItem("nocturia_progress_161645")).toContain('"episode":32');
@@ -175,13 +177,15 @@ describe("AnimePlayer ZPLAYER", () => {
       }),
     );
 
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: "https://heiwastream.fr",
-        source: (iframe as HTMLIFrameElement).contentWindow,
-        data: { type: "timeupdate", currentTime: 88, duration: 1440 },
-      }),
-    );
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://heiwastream.fr",
+          source: (iframe as HTMLIFrameElement).contentWindow,
+          data: { type: "timeupdate", currentTime: 88, duration: 1440 },
+        }),
+      );
+    });
     await waitFor(() => {
       expect(window.localStorage.getItem("nocturia_progress_161645")).toContain(
         '"progressSeconds":88',

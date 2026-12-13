@@ -280,11 +280,11 @@ export function AnimeIntelPanel({ media }: { media: MediaDetail }) {
             </Link>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {tracks.map((track) => {
+            {tracks.map((track, idx) => {
               const active = playingId === track.id;
               return (
                 <button
-                  key={track.id}
+                  key={`${track.id}-${idx}`}
                   type="button"
                   onClick={() => toggleTrack(track)}
                   className={cn(
@@ -326,9 +326,9 @@ export function AnimeIntelPanel({ media }: { media: MediaDetail }) {
             Liste des épisodes ({intel.mappings.episodeGuide.length})
           </h3>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {intel.mappings.episodeGuide.slice(0, 12).map((ep) => (
+            {intel.mappings.episodeGuide.slice(0, 12).map((ep, idx) => (
               <div
-                key={ep.number}
+                key={`${ep.number}-${ep.airDate ?? ""}-${idx}`}
                 className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5"
               >
                 {ep.image ? (

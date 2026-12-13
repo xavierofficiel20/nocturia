@@ -641,11 +641,24 @@ async function handleCrossIntel(url: URL): Promise<Response> {
       >;
     };
     const m = z.mappings ?? {};
-    const epEntries = Object.values(z.episodes ?? {})
-      .filter((ep) => typeof ep.episodeNumber === "number" && ep.episodeNumber > 0)
-      .sort((a, b) => (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0))
+    const seenEpisodeNumbers = new Set<number>();
+    const epEntries = Object.entries(z.episodes ?? {})
+      .filter(([, ep]) => typeof ep.episodeNumber === "number" && ep.episodeNumber > 0)
+      .sort(([keyA, a], [keyB, b]) => {
+        const numDiff = (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0);
+        if (numDiff !== 0) return numDiff;
+        const aExact = keyA === String(a.episodeNumber) ? 0 : 1;
+        const bExact = keyB === String(b.episodeNumber) ? 0 : 1;
+        return aExact - bExact;
+      })
+      .filter(([, ep]) => {
+        const num = ep.episodeNumber ?? 0;
+        if (seenEpisodeNumbers.has(num)) return false;
+        seenEpisodeNumbers.add(num);
+        return true;
+      })
       .slice(0, 24)
-      .map((ep) => ({
+      .map(([, ep]) => ({
         number: ep.episodeNumber ?? 0,
         title:
           ep.title?.["fr"] ??

@@ -237,7 +237,7 @@ function CatalogueDetailedList({
         const inCompare = compareIds.has(media.id);
         const synopsis = preferences.spoilerFree
           ? "Mode anti-spoiler actif — ouvre la fiche pour lire le synopsis."
-          : stripHtmlToPlainText(media.description).slice(0, 220);
+          : stripHtmlToPlainText(media.description ?? "").slice(0, 220);
         const studio = media.studios?.nodes[0]?.name ?? null;
 
         return (

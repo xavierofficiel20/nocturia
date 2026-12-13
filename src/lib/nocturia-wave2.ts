@@ -209,7 +209,7 @@ export interface CommandAction {
   category: CommandCategory;
   keywords: readonly string[];
   routeTo?: string | undefined;
-  routeTab?: string | undefined;
+  routeTab?: "scene" | "jukebox" | "encyclopedie" | "tierlist" | "roue" | undefined;
   actionId?:
     | "surprise"
     | "compare"

@@ -667,34 +667,33 @@ function BlurGuessGame({
       const correct = optionId === current.target.id;
       if (correct) {
         const pts = blurStep === 0 ? 150 : blurStep === 1 ? 100 : 60;
+        const nextStreak = streak + 1;
         setScore((s) => s + pts);
-        setStreak((st) => {
-          const next = st + 1;
-          setBestStreak((b) => Math.max(b, next));
-          return next;
-        });
+        setStreak(nextStreak);
+        setBestStreak((b) => Math.max(b, nextStreak));
       } else {
         setStreak(0);
       }
     },
-    [blurStep, current, selectedId],
+    [blurStep, current, selectedId, streak],
   );
 
   useEffect(() => {
+    if (chronoMode) setTimeLeft(15);
+  }, [chronoMode, roundIdx, seed]);
+
+  useEffect(() => {
     if (!chronoMode || finished || selectedId !== null) return;
-    setTimeLeft(15);
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          window.clearInterval(id);
-          handleAnswer(null);
-          return 0;
-        }
-        return t - 1;
-      });
+      setTimeLeft((t) => Math.max(0, t - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [chronoMode, finished, handleAnswer, roundIdx, selectedId]);
+  }, [chronoMode, finished, selectedId]);
+
+  useEffect(() => {
+    if (!chronoMode || finished || selectedId !== null || timeLeft > 0) return;
+    handleAnswer(null);
+  }, [chronoMode, finished, handleAnswer, selectedId, timeLeft]);
 
   const nextRound = () => {
     if (roundIdx + 1 >= rounds.length) {
@@ -707,6 +706,7 @@ function BlurGuessGame({
     setBlurStep(0);
     setSelectedId(null);
     setHiddenIds([]);
+    setTimeLeft(15);
   };
 
   const replay = () => {
@@ -719,6 +719,7 @@ function BlurGuessGame({
     setSelectedId(null);
     setFiftyUsed(false);
     setHiddenIds([]);
+    setTimeLeft(15);
     setFinished(false);
   };
 
@@ -1062,20 +1063,21 @@ function YearQuizGame({
   );
 
   useEffect(() => {
+    if (chronoMode) setTimeLeft(15);
+  }, [chronoMode, idx, seed]);
+
+  useEffect(() => {
     if (!chronoMode || finished || chosen !== null) return;
-    setTimeLeft(15);
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          window.clearInterval(id);
-          handlePick(null);
-          return 0;
-        }
-        return t - 1;
-      });
+      setTimeLeft((t) => Math.max(0, t - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [chronoMode, finished, handlePick, idx, chosen]);
+  }, [chronoMode, finished, chosen]);
+
+  useEffect(() => {
+    if (!chronoMode || finished || chosen !== null || timeLeft > 0) return;
+    handlePick(null);
+  }, [chronoMode, finished, handlePick, chosen, timeLeft]);
 
   const next = () => {
     if (idx + 1 >= rounds.length) {
@@ -1086,6 +1088,7 @@ function YearQuizGame({
     }
     setIdx((i) => i + 1);
     setChosen(null);
+    setTimeLeft(15);
   };
 
   const replay = () => {
@@ -1095,6 +1098,7 @@ function YearQuizGame({
     setCombo(0);
     setBestStreak(0);
     setChosen(null);
+    setTimeLeft(15);
     setFinished(false);
   };
 
@@ -1233,34 +1237,33 @@ function SynopsisQuizGame({
       if (!current || chosen !== null) return;
       setChosen(id ?? -1);
       if (id === current.target.id) {
+        const nextStreak = streak + 1;
         setScore((s) => s + 120);
-        setStreak((st) => {
-          const next = st + 1;
-          setBestStreak((b) => Math.max(b, next));
-          return next;
-        });
+        setStreak(nextStreak);
+        setBestStreak((b) => Math.max(b, nextStreak));
       } else {
         setStreak(0);
       }
     },
-    [chosen, current],
+    [chosen, current, streak],
   );
 
   useEffect(() => {
+    if (chronoMode) setTimeLeft(15);
+  }, [chronoMode, idx, seed]);
+
+  useEffect(() => {
     if (!chronoMode || finished || chosen !== null) return;
-    setTimeLeft(15);
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          window.clearInterval(id);
-          handlePick(null);
-          return 0;
-        }
-        return t - 1;
-      });
+      setTimeLeft((t) => Math.max(0, t - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [chronoMode, finished, handlePick, idx, chosen]);
+  }, [chronoMode, finished, chosen]);
+
+  useEffect(() => {
+    if (!chronoMode || finished || chosen !== null || timeLeft > 0) return;
+    handlePick(null);
+  }, [chronoMode, finished, handlePick, chosen, timeLeft]);
 
   const next = () => {
     if (idx + 1 >= rounds.length) {
@@ -1271,6 +1274,7 @@ function SynopsisQuizGame({
     }
     setIdx((i) => i + 1);
     setChosen(null);
+    setTimeLeft(15);
   };
 
   const replay = () => {
@@ -1280,6 +1284,7 @@ function SynopsisQuizGame({
     setStreak(0);
     setBestStreak(0);
     setChosen(null);
+    setTimeLeft(15);
     setFinished(false);
   };
 
@@ -1438,34 +1443,33 @@ function StudioGenreQuizGame({
       if (!current || chosen !== null) return;
       setChosen(val ?? "__timeout__");
       if (val === current.correct) {
+        const nextStreak = streak + 1;
         setScore((s) => s + 110);
-        setStreak((st) => {
-          const next = st + 1;
-          setBestStreak((b) => Math.max(b, next));
-          return next;
-        });
+        setStreak(nextStreak);
+        setBestStreak((b) => Math.max(b, nextStreak));
       } else {
         setStreak(0);
       }
     },
-    [chosen, current],
+    [chosen, current, streak],
   );
 
   useEffect(() => {
+    if (chronoMode) setTimeLeft(15);
+  }, [chronoMode, idx, seed]);
+
+  useEffect(() => {
     if (!chronoMode || finished || chosen !== null) return;
-    setTimeLeft(15);
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          window.clearInterval(id);
-          handlePick(null);
-          return 0;
-        }
-        return t - 1;
-      });
+      setTimeLeft((t) => Math.max(0, t - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [chronoMode, finished, handlePick, idx, chosen]);
+  }, [chronoMode, finished, chosen]);
+
+  useEffect(() => {
+    if (!chronoMode || finished || chosen !== null || timeLeft > 0) return;
+    handlePick(null);
+  }, [chronoMode, finished, handlePick, chosen, timeLeft]);
 
   const next = () => {
     if (idx + 1 >= rounds.length) {
@@ -1476,6 +1480,7 @@ function StudioGenreQuizGame({
     }
     setIdx((i) => i + 1);
     setChosen(null);
+    setTimeLeft(15);
   };
 
   const replay = () => {
@@ -1485,6 +1490,7 @@ function StudioGenreQuizGame({
     setStreak(0);
     setBestStreak(0);
     setChosen(null);
+    setTimeLeft(15);
     setFinished(false);
   };
 
