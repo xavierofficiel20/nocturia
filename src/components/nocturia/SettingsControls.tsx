@@ -9,6 +9,7 @@ import {
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
 import {
+  ECLIPSE_THEME_META,
   GEMINI_THEME_META,
   SURFACE_MOODS,
   THEMES,
@@ -114,7 +115,9 @@ export function LivePreviewCard({
       ? preferences.customAccent.toUpperCase()
       : preferences.theme === "gemini"
         ? GEMINI_THEME_META.label
-        : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
+        : preferences.theme === "eclipse"
+          ? ECLIPSE_THEME_META.label
+          : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
 

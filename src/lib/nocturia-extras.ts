@@ -673,9 +673,43 @@ export function setGlobalSleepTimer(minutes: number): void {
 
 export const FOOTER_GEMINI_SECRET_ID = "footer_gemini";
 export const GEMINI_THEME_SECRET_ID = "gemini_theme";
+export const ECLIPSE_SECRET_ID = "blood_moon_eclipse";
+export const VHS_SECRET_ID = "konami_vhs";
+export const SAKURA_SECRET_ID = "cmd_sakura";
+export const DOMAIN_SECRET_ID = "cmd_domain";
+export const OVER9000_SECRET_ID = "cmd_over9000";
+export const MANGA_SECRET_ID = "word_manga";
+export const NIGHT_OWL_SECRET_ID = "club_3am";
+
+export const SECRET_BADGE_TITLES: Record<string, string> = {
+  [FOOTER_GEMINI_SECRET_ID]: "Double Étoile Gemini",
+  [ECLIPSE_SECRET_ID]: "Enfant de l'Éclipse",
+  [VHS_SECRET_ID]: "Nostalgie 90s",
+  [SAKURA_SECRET_ID]: "Pluie de Cerisiers",
+  [DOMAIN_SECRET_ID]: "Maître du Territoire",
+  [OVER9000_SECRET_ID]: "Au-delà de 9000",
+  [MANGA_SECRET_ID]: "Lecteur de Mangas",
+  [NIGHT_OWL_SECRET_ID]: "Veilleur de Minuit",
+};
 
 export function hasUnlockedGeminiTheme(extras: NocturiaExtrasState): boolean {
   return (extras.discoveredSecrets ?? []).includes(GEMINI_THEME_SECRET_ID);
+}
+
+export function hasUnlockedEclipseTheme(extras: NocturiaExtrasState): boolean {
+  return (extras.discoveredSecrets ?? []).includes(ECLIPSE_SECRET_ID);
+}
+
+export function hasUnlockedVhsMode(extras: NocturiaExtrasState): boolean {
+  return (extras.discoveredSecrets ?? []).includes(VHS_SECRET_ID);
+}
+
+export function hasUnlockedSakuraPetals(extras: NocturiaExtrasState): boolean {
+  return (extras.discoveredSecrets ?? []).includes(SAKURA_SECRET_ID);
+}
+
+export function hasUnlockedMangaMode(extras: NocturiaExtrasState): boolean {
+  return (extras.discoveredSecrets ?? []).includes(MANGA_SECRET_ID);
 }
 
 export function unlockSecretBadge(secretId: string): boolean {
@@ -691,7 +725,7 @@ export function unlockSecretBadge(secretId: string): boolean {
   });
 
   if (typeof window !== "undefined") {
-    const title = cleanId === FOOTER_GEMINI_SECRET_ID ? "Double Étoile Gemini" : "Badge Secret";
+    const title = SECRET_BADGE_TITLES[cleanId] ?? "Badge Secret";
     window.dispatchEvent(
       new CustomEvent(SECRET_BADGE_UNLOCKED_EVENT, {
         detail: { secretId: cleanId, title },
@@ -985,18 +1019,106 @@ export function computeNocturiaBadges(input: {
     progress: { current: Math.min(18, unlockedBaseCount), target: 18 },
   });
 
-  const footerGeminiFound = (extras.discoveredSecrets ?? []).includes(FOOTER_GEMINI_SECRET_ID);
-  baseBadges.push({
-    id: "secret-footer-gemini",
-    title: footerGeminiFound ? "Double Étoile Gemini" : "???",
-    desc: footerGeminiFound
-      ? "Tu as découvert l'easter egg Gemini caché sur Nocturia."
-      : "??? — Un secret bien gardé attend les plus curieux quelque part sur le site.",
-    rarity: "mythic",
-    category: "secret",
-    secret: true,
-    unlocked: footerGeminiFound,
-  });
+  const secrets = new Set(extras.discoveredSecrets ?? []);
+  const footerGeminiFound = secrets.has(FOOTER_GEMINI_SECRET_ID);
+  const eclipseFound = secrets.has(ECLIPSE_SECRET_ID);
+  const vhsFound = secrets.has(VHS_SECRET_ID);
+  const sakuraFound = secrets.has(SAKURA_SECRET_ID);
+  const domainFound = secrets.has(DOMAIN_SECRET_ID);
+  const over9000Found = secrets.has(OVER9000_SECRET_ID);
+  const mangaFound = secrets.has(MANGA_SECRET_ID);
+  const nightOwlFound = secrets.has(NIGHT_OWL_SECRET_ID);
+
+  baseBadges.push(
+    {
+      id: "secret-footer-gemini",
+      title: footerGeminiFound ? "Double Étoile Gemini" : "???",
+      desc: footerGeminiFound
+        ? "Tu as découvert l'easter egg Gemini caché sur Nocturia."
+        : "??? — Un secret bien gardé attend les plus curieux quelque part sur le site.",
+      rarity: "mythic",
+      category: "secret",
+      secret: true,
+      unlocked: footerGeminiFound,
+    },
+    {
+      id: "secret-eclipse",
+      title: eclipseFound ? "Enfant de l'Éclipse" : "???",
+      desc: eclipseFound
+        ? "Tu as invoqué la Lune de Sang en réveillant l'astre Nocturia."
+        : "??? — L'astre de Nocturia cache un phénomène céleste pour qui insiste.",
+      rarity: "mythic",
+      category: "secret",
+      secret: true,
+      unlocked: eclipseFound,
+    },
+    {
+      id: "secret-vhs",
+      title: vhsFound ? "Nostalgie 90s" : "???",
+      desc: vhsFound
+        ? "Tu as inséré la cassette VHS 1998 grâce au code légendaire des joueurs."
+        : "??? — Une vieille séquence de touches des années 90 ravive une autre époque.",
+      rarity: "legendary",
+      category: "secret",
+      secret: true,
+      unlocked: vhsFound,
+    },
+    {
+      id: "secret-sakura",
+      title: sakuraFound ? "Pluie de Cerisiers" : "???",
+      desc: sakuraFound
+        ? "Tu as fait tomber les pétales de sakura via une commande cachée."
+        : "??? — Un mot japonais glissé dans la barre de commande fait fleurir l'écran.",
+      rarity: "epic",
+      category: "secret",
+      secret: true,
+      unlocked: sakuraFound,
+    },
+    {
+      id: "secret-domain",
+      title: domainFound ? "Maître du Territoire" : "???",
+      desc: domainFound
+        ? "Tu as libéré une technique secrète plein écran depuis la palette de commandes."
+        : "??? — Une incantation shōnen cachée dans les commandes libère toute son aura.",
+      rarity: "legendary",
+      category: "secret",
+      secret: true,
+      unlocked: domainFound,
+    },
+    {
+      id: "secret-over9000",
+      title: over9000Found ? "Au-delà de 9000" : "???",
+      desc: over9000Found
+        ? "Ton niveau de puissance a fait exploser le Scouter."
+        : "??? — Un détecteur de puissance attend d'être poussé au-delà de ses limites.",
+      rarity: "epic",
+      category: "secret",
+      secret: true,
+      unlocked: over9000Found,
+    },
+    {
+      id: "secret-manga",
+      title: mangaFound ? "Lecteur de Mangas" : "???",
+      desc: mangaFound
+        ? "Tu as basculé Nocturia en encre et trame papier en tapant le mot secret."
+        : "??? — Cinq lettres tapées dans le silence transforment l'écran en planche encrée.",
+      rarity: "legendary",
+      category: "secret",
+      secret: true,
+      unlocked: mangaFound,
+    },
+    {
+      id: "secret-night-owl",
+      title: nightOwlFound ? "Veilleur de Minuit" : "???",
+      desc: nightOwlFound
+        ? "Tu as rejoint le club discret des séances nocturnes entre 2h et 4h du matin."
+        : "??? — Seuls ceux qui veillent très tard dans la nuit croisent ce secret.",
+      rarity: "mythic",
+      category: "secret",
+      secret: true,
+      unlocked: nightOwlFound,
+    },
+  );
 
   return baseBadges;
 }

@@ -35,9 +35,17 @@ import {
   SegmentedChoice,
   SettingSwitchRow,
 } from "@/components/nocturia/SettingsControls";
-import { hasUnlockedGeminiTheme, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  hasUnlockedEclipseTheme,
+  hasUnlockedGeminiTheme,
+  hasUnlockedMangaMode,
+  hasUnlockedSakuraPetals,
+  hasUnlockedVhsMode,
+  useNocturiaExtras,
+} from "@/lib/nocturia-extras";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
+  ECLIPSE_THEME_META,
   GEMINI_THEME_META,
   HOME_BLOCK_LABELS,
   STYLE_PRESETS,
@@ -141,6 +149,9 @@ export function DesktopSettings() {
     setFilmGrain,
     setIntroAnimation,
     setWinterSnow,
+    setVhsMode,
+    setSakuraPetals,
+    setMangaMode,
     setShowCardScores,
     setHoverPreview,
     setSpoilerFree,
@@ -186,6 +197,16 @@ export function DesktopSettings() {
 
   const extras = useNocturiaExtras();
   const geminiUnlocked = hasUnlockedGeminiTheme(extras);
+  const eclipseUnlocked = hasUnlockedEclipseTheme(extras);
+  const vhsUnlocked = hasUnlockedVhsMode(extras);
+  const sakuraUnlocked = hasUnlockedSakuraPetals(extras);
+  const mangaUnlocked = hasUnlockedMangaMode(extras);
+  const unlockedSecretModesCount = [
+    eclipseUnlocked,
+    vhsUnlocked,
+    sakuraUnlocked,
+    mangaUnlocked,
+  ].filter(Boolean).length;
   const [category, setCategory] = useState<DesktopCategory>("ambiance");
   const [query, setQuery] = useState("");
   const [draggedBlock, setDraggedBlock] = useState<HomeBlockId | null>(null);
@@ -508,6 +529,87 @@ export function DesktopSettings() {
                     </div>
                   )}
                 </section>
+
+                {unlockedSecretModesCount > 0 ? (
+                  <section
+                    aria-label="Découvertes secrètes"
+                    className="rounded-3xl border border-red-400/25 bg-gradient-to-br from-red-950/25 via-surface to-surface p-7"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg font-semibold text-foreground">
+                            Collection Secrète
+                          </h2>
+                          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                            {unlockedSecretModesCount} / 4 découverts
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Thèmes et effets visuels cachés que tu as débloqués en explorant Nocturia.
+                        </p>
+                      </div>
+                      {eclipseUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setTheme("eclipse")}
+                          aria-pressed={preferences.theme === "eclipse"}
+                          className={cn(
+                            "inline-flex h-10 shrink-0 items-center gap-2.5 rounded-full border px-4 text-xs font-semibold transition-all",
+                            preferences.theme === "eclipse"
+                              ? "border-red-400/70 bg-red-500/20 text-red-50 shadow-[0_10px_24px_-12px_rgba(220,38,38,0.65)]"
+                              : "border-white/15 bg-black/30 text-foreground hover:border-red-400/45 hover:bg-white/10",
+                          )}
+                        >
+                          <span
+                            className="h-4 w-4 rounded-full ring-1 ring-red-300/40"
+                            style={{
+                              background:
+                                "linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #f97316 100%)",
+                            }}
+                          />
+                          <span>
+                            {preferences.theme === "eclipse"
+                              ? `Thème ${ECLIPSE_THEME_META.label} actif`
+                              : `Activer ${ECLIPSE_THEME_META.label}`}
+                          </span>
+                          {preferences.theme === "eclipse" ? (
+                            <Check className="h-3.5 w-3.5 text-red-300" />
+                          ) : null}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {vhsUnlocked || sakuraUnlocked || mangaUnlocked ? (
+                      <div className="mt-5 divide-y divide-white/[0.06] border-t border-white/[0.08] pt-2">
+                        {vhsUnlocked ? (
+                          <SettingSwitchRow
+                            title="Mode VHS / CRT 1998"
+                            description="Scanlines rétro, tracking discret et compteur PLAY ▶ SP façon anime 90s."
+                            checked={preferences.vhsMode}
+                            onCheckedChange={setVhsMode}
+                          />
+                        ) : null}
+                        {sakuraUnlocked ? (
+                          <SettingSwitchRow
+                            title="Pluie de pétales Sakura"
+                            description="Fait dériver doucement des pétales de cerisier roses à travers l'écran."
+                            checked={preferences.sakuraPetals}
+                            onCheckedChange={setSakuraPetals}
+                          />
+                        ) : null}
+                        {mangaUnlocked ? (
+                          <SettingSwitchRow
+                            title="Mode Manga Papier (Encre & Trame)"
+                            description="Passe l'interface en noir et blanc contrasté avec trame papier subtile."
+                            checked={preferences.mangaMode}
+                            onCheckedChange={setMangaMode}
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </section>
+                ) : null}
 
                 <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
                   <h2 className="text-lg font-semibold text-foreground">Fond et atmosphère</h2>

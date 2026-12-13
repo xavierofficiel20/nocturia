@@ -28,6 +28,7 @@ import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
 import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
+import { EasterEggsStage } from "../components/nocturia/EasterEggsStage";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
 import { AmbientMusic } from "../components/nocturia/AmbientMusic";
 import { AiCompanion } from "../components/nocturia/AiCompanion";
@@ -296,6 +297,7 @@ function RootContent({ pathname }: { pathname: string }) {
       )}
       {isAdminRoute || !siteConfig.enableInfoBanner ? null : <InfoBannerOverlay />}
       {immersive ? null : <GlobalUtilities />}
+      {immersive ? null : <EasterEggsStage />}
       {immersive ? null : <ChristmasSnow />}
     </>
   );

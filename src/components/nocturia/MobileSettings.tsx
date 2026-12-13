@@ -35,8 +35,16 @@ import {
   SegmentedChoice,
   SettingSwitchRow,
 } from "@/components/nocturia/SettingsControls";
-import { hasUnlockedGeminiTheme, useNocturiaExtras } from "@/lib/nocturia-extras";
 import {
+  hasUnlockedEclipseTheme,
+  hasUnlockedGeminiTheme,
+  hasUnlockedMangaMode,
+  hasUnlockedSakuraPetals,
+  hasUnlockedVhsMode,
+  useNocturiaExtras,
+} from "@/lib/nocturia-extras";
+import {
+  ECLIPSE_THEME_META,
   GEMINI_THEME_META,
   HOME_BLOCK_LABELS,
   STYLE_PRESETS,
@@ -74,6 +82,9 @@ export function MobileSettings() {
     setFilmGrain,
     setIntroAnimation,
     setWinterSnow,
+    setVhsMode,
+    setSakuraPetals,
+    setMangaMode,
     setShowCardScores,
     setHoverPreview,
     setSpoilerFree,
@@ -115,6 +126,16 @@ export function MobileSettings() {
 
   const extras = useNocturiaExtras();
   const geminiUnlocked = hasUnlockedGeminiTheme(extras);
+  const eclipseUnlocked = hasUnlockedEclipseTheme(extras);
+  const vhsUnlocked = hasUnlockedVhsMode(extras);
+  const sakuraUnlocked = hasUnlockedSakuraPetals(extras);
+  const mangaUnlocked = hasUnlockedMangaMode(extras);
+  const unlockedSecretModesCount = [
+    eclipseUnlocked,
+    vhsUnlocked,
+    sakuraUnlocked,
+    mangaUnlocked,
+  ].filter(Boolean).length;
   const [section, setSection] = useState<MobileSection>(null);
   const [resetDone, setResetDone] = useState(false);
 
@@ -123,7 +144,9 @@ export function MobileSettings() {
       ? "Couleur perso"
       : preferences.theme === "gemini"
         ? GEMINI_THEME_META.label
-        : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
+        : preferences.theme === "eclipse"
+          ? ECLIPSE_THEME_META.label
+          : (THEMES.find((t) => t.id === preferences.theme)?.label ?? "Violet");
   const activeSurfaceLabel =
     SURFACE_MOODS.find((s) => s.id === preferences.surfaceMood)?.label ?? "Obsidienne";
   const visibleBlocksCount = preferences.homeBlocks.filter((b) => b.visible).length;
@@ -600,6 +623,75 @@ export function MobileSettings() {
                     </div>
                   )}
                 </section>
+
+                {unlockedSecretModesCount > 0 ? (
+                  <section
+                    aria-label="Découvertes secrètes"
+                    className="rounded-3xl border border-red-400/25 bg-gradient-to-br from-red-950/25 via-surface to-surface p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          Collection Secrète
+                        </p>
+                        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {unlockedSecretModesCount} / 4 découverts
+                        </p>
+                      </div>
+                      {eclipseUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setTheme("eclipse")}
+                          aria-pressed={preferences.theme === "eclipse"}
+                          className={cn(
+                            "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold active:scale-95",
+                            preferences.theme === "eclipse"
+                              ? "border-red-400/70 bg-red-500/20 text-red-50"
+                              : "border-white/15 bg-black/30 text-foreground",
+                          )}
+                        >
+                          {preferences.theme === "eclipse" ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-red-300" />
+                              {ECLIPSE_THEME_META.label}
+                            </>
+                          ) : (
+                            ECLIPSE_THEME_META.label
+                          )}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {vhsUnlocked || sakuraUnlocked || mangaUnlocked ? (
+                      <div className="mt-3 divide-y divide-white/[0.06] border-t border-white/[0.08] pt-1">
+                        {vhsUnlocked ? (
+                          <SettingSwitchRow
+                            title="Mode VHS 1998"
+                            description="Scanlines CRT & compteur rétro."
+                            checked={preferences.vhsMode}
+                            onCheckedChange={setVhsMode}
+                          />
+                        ) : null}
+                        {sakuraUnlocked ? (
+                          <SettingSwitchRow
+                            title="Pétales Sakura"
+                            description="Pluie de fleurs de cerisier."
+                            checked={preferences.sakuraPetals}
+                            onCheckedChange={setSakuraPetals}
+                          />
+                        ) : null}
+                        {mangaUnlocked ? (
+                          <SettingSwitchRow
+                            title="Mode Manga Papier"
+                            description="Noir & blanc contrasté avec trame."
+                            checked={preferences.mangaMode}
+                            onCheckedChange={setMangaMode}
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </section>
+                ) : null}
 
                 <section className="rounded-3xl border border-white/[0.09] bg-surface p-4">
                   <p className="mb-3 text-sm font-semibold text-foreground">Teinte du fond</p>

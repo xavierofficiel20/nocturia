@@ -35,8 +35,14 @@ export const GEMINI_THEME_META = {
   hex: "#8ab4f8",
 } as const;
 
+export const ECLIPSE_THEME_META = {
+  id: "eclipse",
+  label: "Lune de Sang",
+  hex: "#dc2626",
+} as const;
+
 export type ThemeId = (typeof THEMES)[number]["id"];
-export type ThemeSelection = ThemeId | "gemini" | "custom";
+export type ThemeSelection = ThemeId | "gemini" | "eclipse" | "custom";
 export type SurfaceMood = "obsidienne" | "minuit" | "oled" | "ardoise";
 export type FontStyle = "editorial" | "moderne" | "douce";
 export type TextScale = "compact" | "normal" | "large";
@@ -71,6 +77,9 @@ export interface ThemePreferences {
   filmGrain: boolean;
   introAnimation: boolean;
   winterSnow: boolean;
+  vhsMode: boolean;
+  sakuraPetals: boolean;
+  mangaMode: boolean;
   showCardScores: boolean;
   hoverPreview: boolean;
   spoilerFree: boolean;
@@ -266,6 +275,9 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   filmGrain: true,
   introAnimation: true,
   winterSnow: false,
+  vhsMode: false,
+  sakuraPetals: false,
+  mangaMode: false,
   showCardScores: true,
   hoverPreview: true,
   spoilerFree: false,
@@ -352,9 +364,11 @@ export function normalizePreferences(value: unknown): ThemePreferences {
       ? "custom"
       : candidate.theme === "gemini"
         ? "gemini"
-        : typeof candidate.theme === "string" && THEME_IDS.has(candidate.theme)
-          ? (candidate.theme as ThemeId)
-          : DEFAULT_PREFERENCES.theme;
+        : candidate.theme === "eclipse"
+          ? "eclipse"
+          : typeof candidate.theme === "string" && THEME_IDS.has(candidate.theme)
+            ? (candidate.theme as ThemeId)
+            : DEFAULT_PREFERENCES.theme;
   const customAccent =
     typeof candidate.customAccent === "string" && /^#[0-9a-f]{6}$/i.test(candidate.customAccent)
       ? candidate.customAccent
@@ -393,6 +407,9 @@ export function normalizePreferences(value: unknown): ThemePreferences {
     filmGrain: bool(candidate.filmGrain, DEFAULT_PREFERENCES.filmGrain),
     introAnimation: bool(candidate.introAnimation, DEFAULT_PREFERENCES.introAnimation),
     winterSnow: bool(candidate.winterSnow, DEFAULT_PREFERENCES.winterSnow),
+    vhsMode: bool(candidate.vhsMode, DEFAULT_PREFERENCES.vhsMode),
+    sakuraPetals: bool(candidate.sakuraPetals, DEFAULT_PREFERENCES.sakuraPetals),
+    mangaMode: bool(candidate.mangaMode, DEFAULT_PREFERENCES.mangaMode),
     showCardScores: bool(candidate.showCardScores, DEFAULT_PREFERENCES.showCardScores),
     hoverPreview: bool(candidate.hoverPreview, DEFAULT_PREFERENCES.hoverPreview),
     spoilerFree: bool(candidate.spoilerFree, DEFAULT_PREFERENCES.spoilerFree),
@@ -511,6 +528,8 @@ function applyPreferences(preferences: ThemePreferences) {
   root.setAttribute("data-high-contrast", String(preferences.highContrast));
   root.setAttribute("data-reduced-motion", String(preferences.reducedMotion));
   root.setAttribute("data-privacy-mode", String(preferences.privacyMode));
+  root.setAttribute("data-vhs-mode", String(preferences.vhsMode));
+  root.setAttribute("data-manga-mode", String(preferences.mangaMode));
   root.classList.toggle("cinema-mode", preferences.cinemaMode);
   root.style.setProperty(
     "--glass-blur",
@@ -553,6 +572,9 @@ interface ThemePreferencesContextValue {
   setFilmGrain: (enabled: boolean) => void;
   setIntroAnimation: (enabled: boolean) => void;
   setWinterSnow: (enabled: boolean) => void;
+  setVhsMode: (enabled: boolean) => void;
+  setSakuraPetals: (enabled: boolean) => void;
+  setMangaMode: (enabled: boolean) => void;
   setShowCardScores: (enabled: boolean) => void;
   setHoverPreview: (enabled: boolean) => void;
   setSpoilerFree: (enabled: boolean) => void;
@@ -615,6 +637,9 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   setFilmGrain: () => {},
   setIntroAnimation: () => {},
   setWinterSnow: () => {},
+  setVhsMode: () => {},
+  setSakuraPetals: () => {},
+  setMangaMode: () => {},
   setShowCardScores: () => {},
   setHoverPreview: () => {},
   setSpoilerFree: () => {},
@@ -815,6 +840,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setWinterSnow = useCallback((winterSnow: boolean) => {
     setPreferences((current) => ({ ...current, winterSnow }));
+  }, []);
+
+  const setVhsMode = useCallback((vhsMode: boolean) => {
+    setPreferences((current) => ({ ...current, vhsMode }));
+  }, []);
+
+  const setSakuraPetals = useCallback((sakuraPetals: boolean) => {
+    setPreferences((current) => ({ ...current, sakuraPetals }));
+  }, []);
+
+  const setMangaMode = useCallback((mangaMode: boolean) => {
+    setPreferences((current) => ({ ...current, mangaMode }));
   }, []);
 
   const setShowCardScores = useCallback((showCardScores: boolean) => {
@@ -1071,6 +1108,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setFilmGrain,
       setIntroAnimation,
       setWinterSnow,
+      setVhsMode,
+      setSakuraPetals,
+      setMangaMode,
       setShowCardScores,
       setHoverPreview,
       setSpoilerFree,
@@ -1132,6 +1172,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setFilmGrain,
       setIntroAnimation,
       setWinterSnow,
+      setVhsMode,
+      setSakuraPetals,
+      setMangaMode,
       setShowCardScores,
       setHoverPreview,
       setSpoilerFree,

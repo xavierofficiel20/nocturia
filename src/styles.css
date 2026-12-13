@@ -153,6 +153,21 @@
   --chart-4: #f2a774;
   --chart-5: #8ab4f8;
 }
+[data-theme="eclipse"] {
+  --primary: #dc2626;
+  --primary-foreground: #fff5f5;
+  --background: #090507;
+  --surface: #140b0e;
+  --card: #160c10;
+  --popover: #180d11;
+  --glass: rgba(20, 11, 14, 0.8);
+  --glass-strong: rgba(13, 7, 9, 0.9);
+  --chart-1: #dc2626;
+  --chart-2: #f97316;
+  --chart-3: #fb7185;
+  --chart-4: #991b1b;
+  --chart-5: #fca5a5;
+}
 
 :root,
 [data-theme] {
@@ -568,6 +583,17 @@ html[data-theme="gemini"] .nx-gradient-btn {
 html[data-theme="gemini"] .nx-gradient-bar {
   background-image: linear-gradient(90deg, #4285f4 0%, #9b72cb 50%, #d96570 100%);
 }
+html[data-theme="eclipse"] .nx-gradient-btn {
+  background-image: linear-gradient(135deg, #991b1b 0%, #dc2626 55%, #f97316 100%);
+  color: #fff5f5;
+  border-color: rgba(252, 165, 165, 0.4);
+  box-shadow:
+    0 12px 30px -10px rgba(220, 38, 38, 0.55),
+    0 4px 16px -8px rgba(249, 115, 22, 0.32);
+}
+html[data-theme="eclipse"] .nx-gradient-bar {
+  background-image: linear-gradient(90deg, #7f1d1d 0%, #dc2626 60%, #f97316 100%);
+}
 
 .nx-rule {
   height: 1px;
@@ -739,6 +765,115 @@ html[data-theme="gemini"] .nx-gradient-bar {
   animation: nx-gemini-edge-pulse 5.5s ease-in-out infinite;
 }
 
+/* ==========================================================================
+   Easter Eggs Cinéma : Lune de Sang, Mode VHS 90s, Mode Manga Papier
+   ========================================================================== */
+.nx-eclipse-aura {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  box-shadow:
+    inset 0 32px 96px -34px rgba(220, 38, 38, 0.34),
+    inset 0 -28px 80px -36px rgba(153, 27, 27, 0.32),
+    inset 0 0 0 1px rgba(248, 113, 113, 0.16);
+}
+
+@keyframes nx-vhs-tracking {
+  0% {
+    transform: translateY(-10vh);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.45;
+  }
+  88% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translateY(110vh);
+    opacity: 0;
+  }
+}
+
+.nx-vhs-scanlines {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.032) 0px,
+      rgba(255, 255, 255, 0.032) 1px,
+      rgba(0, 0, 0, 0.16) 1px,
+      rgba(0, 0, 0, 0.16) 3px
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.48) 100%);
+  box-shadow:
+    inset 0 0 70px rgba(0, 0, 0, 0.55),
+    inset 1px 0 0 rgba(255, 68, 102, 0.18),
+    inset -1px 0 0 rgba(56, 189, 248, 0.18);
+  backdrop-filter: saturate(0.86) contrast(1.06) sepia(0.08);
+}
+
+.nx-vhs-tracking-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 36px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(255, 255, 255, 0.055) 45%,
+    rgba(255, 255, 255, 0.02) 55%,
+    transparent
+  );
+  animation: nx-vhs-tracking 7.5s linear infinite;
+}
+
+html[data-manga-mode="true"] {
+  --primary: #f4f4f5;
+  --primary-foreground: #09090b;
+  --primary-glow: rgba(255, 255, 255, 0.14);
+  --background: #0a0a0a;
+  --surface: #141414;
+  --card: #161616;
+  --popover: #181818;
+  --discord: #d4d4d8;
+  --discord-foreground: #09090b;
+  --destructive: #e4e4e7;
+  --chart-1: #f4f4f5;
+  --chart-2: #d4d4d8;
+  --chart-3: #a1a1aa;
+  --chart-4: #71717a;
+  --chart-5: #52525b;
+}
+
+html[data-manga-mode="true"] img,
+html[data-manga-mode="true"] video,
+html[data-manga-mode="true"] iframe,
+html[data-manga-mode="true"] svg {
+  filter: grayscale(1) contrast(1.26) brightness(1.04);
+}
+
+.nx-manga-layer {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.085) 0.85px, transparent 0.85px),
+    radial-gradient(rgba(0, 0, 0, 0.22) 0.85px, transparent 0.85px);
+  background-size: 5px 5px;
+  background-position:
+    0 0,
+    2.5px 2.5px;
+  box-shadow:
+    inset 0 0 0 3px rgba(245, 243, 238, 0.28),
+    inset 0 0 72px rgba(0, 0, 0, 0.48);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cinema-grain {
     display: none;
@@ -748,7 +883,8 @@ html[data-theme="gemini"] .nx-gradient-bar {
   .nx-popover-pop,
   .nx-send-breathe,
   .nx-gemini-text-shimmer,
-  .nx-gemini-site-glow {
+  .nx-gemini-site-glow,
+  .nx-vhs-tracking-bar {
     animation: none;
   }
 }

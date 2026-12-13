@@ -29,10 +29,11 @@ import {
   X,
 } from "lucide-react";
 import { genreLabel, scoreOf, searchQuery, titleOf } from "@/lib/anilist";
-import { GEMINI_THEME_META, THEMES, useThemePreferences } from "@/lib/theme";
+import { ECLIPSE_THEME_META, GEMINI_THEME_META, THEMES, useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
+  hasUnlockedEclipseTheme,
   hasUnlockedGeminiTheme,
   openComparatorModal,
   setGlobalSleepTimer,
@@ -43,6 +44,11 @@ import {
   isSlashCommandQuery,
   type CommandAction,
 } from "@/lib/nocturia-wave2";
+import {
+  dispatchEasterEggTrigger,
+  matchSecretSlashCommands,
+  type SecretSlashCommand,
+} from "@/lib/easter-eggs";
 import { cn } from "@/lib/utils";
 
 const RECENT_KEY = "nocturia.recent_searches";
@@ -89,6 +95,13 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
     if (!slashMode) return [];
     return filterCommandActions(text);
   }, [slashMode, text]);
+
+  const matchedSecretCommands = useMemo(() => {
+    if (!slashMode) return [];
+    return matchSecretSlashCommands(text);
+  }, [slashMode, text]);
+
+  const totalSlashResults = matchedSecretCommands.length + matchedCommands.length;
 
   useEffect(() => {
     if (open) {
@@ -213,6 +226,15 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
     ],
   );
 
+  const runSecretCommand = useCallback(
+    (secretCmd: SecretSlashCommand) => {
+      onClose();
+      setText("");
+      dispatchEasterEggTrigger(secretCmd.effect, "search-command");
+    },
+    [onClose],
+  );
+
   const { data, isFetching, isError } = useQuery({
     ...searchQuery(debounced),
     enabled: open && !slashMode && debounced.length > 1,
@@ -227,7 +249,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
         return;
       }
 
-      const listLen = slashMode ? matchedCommands.length : (data?.length ?? 0);
+      const listLen = slashMode ? totalSlashResults : (data?.length ?? 0);
       if (listLen <= 0) return;
 
       if (e.key === "ArrowDown") {
@@ -238,7 +260,16 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
         setActiveIndex((i) => (i - 1 + listLen) % listLen);
       } else if (e.key === "Enter") {
         if (slashMode) {
-          const picked = matchedCommands[activeIndex] ?? matchedCommands[0];
+          if (activeIndex < matchedSecretCommands.length) {
+            const secretPicked = matchedSecretCommands[activeIndex];
+            if (secretPicked) {
+              e.preventDefault();
+              runSecretCommand(secretPicked);
+              return;
+            }
+          }
+          const normalIdx = activeIndex - matchedSecretCommands.length;
+          const picked = matchedCommands[normalIdx] ?? matchedCommands[0];
           if (picked) {
             e.preventDefault();
             runCommandAction(picked);
@@ -269,12 +300,15 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
     data,
     debounced,
     matchedCommands,
+    matchedSecretCommands,
     navigate,
     onClose,
     open,
     runCommandAction,
+    runSecretCommand,
     saveRecent,
     slashMode,
+    totalSlashResults,
   ]);
 
   if (!open) return null;
@@ -344,41 +378,78 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
           {slashMode ? (
             <div className="space-y-1 p-1">
               <p className="mb-2 px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                Commandes rapides ({matchedCommands.length})
+                Commandes rapides ({totalSlashResults})
               </p>
-              {matchedCommands.length === 0 ? (
+              {totalSlashResults === 0 ? (
                 <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                   Aucune commande ne correspond à « {text} ». Essaie <code>/jukebox</code>,{" "}
                   <code>/scene</code> ou <code>/sommeil-30</code>.
                 </p>
               ) : (
-                matchedCommands.map((cmd, index) => {
-                  const selected = index === activeIndex;
-                  return (
-                    <button
-                      key={cmd.id}
-                      type="button"
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onClick={() => runCommandAction(cmd)}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors",
-                        selected
-                          ? "bg-primary/18 text-foreground ring-1 ring-primary/40"
-                          : "text-foreground/90 hover:bg-white/[0.05]",
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {cmd.label}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">{cmd.description}</p>
-                      </div>
-                      <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] text-primary">
-                        {cmd.slash}
-                      </span>
-                    </button>
-                  );
-                })
+                <>
+                  {matchedSecretCommands.map((secretCmd, idx) => {
+                    const selected = idx === activeIndex;
+                    return (
+                      <button
+                        key={secretCmd.id}
+                        type="button"
+                        onMouseEnter={() => setActiveIndex(idx)}
+                        onClick={() => runSecretCommand(secretCmd)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors",
+                          selected
+                            ? "border-primary/50 bg-primary/20 text-foreground"
+                            : "border-primary/25 bg-primary/10 text-foreground/95 hover:bg-primary/16",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              {secretCmd.label}
+                            </p>
+                          </div>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {secretCmd.description}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-primary/35 bg-primary/15 px-2.5 py-0.5 font-mono text-[11px] text-primary">
+                          {secretCmd.slash}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {matchedCommands.map((cmd, index) => {
+                    const combinedIdx = matchedSecretCommands.length + index;
+                    const selected = combinedIdx === activeIndex;
+                    return (
+                      <button
+                        key={cmd.id}
+                        type="button"
+                        onMouseEnter={() => setActiveIndex(combinedIdx)}
+                        onClick={() => runCommandAction(cmd)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors",
+                          selected
+                            ? "bg-primary/18 text-foreground ring-1 ring-primary/40"
+                            : "text-foreground/90 hover:bg-white/[0.05]",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {cmd.label}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {cmd.description}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] text-primary">
+                          {cmd.slash}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
               )}
             </div>
           ) : debounced.length < 2 ? (
@@ -510,6 +581,32 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                       <span>{GEMINI_THEME_META.label}</span>
                       {preferences.theme === "gemini" ? (
                         <Check className="h-3 w-3 text-sky-300" />
+                      ) : null}
+                    </button>
+                  ) : null}
+                  {hasUnlockedEclipseTheme(extras) ? (
+                    <button
+                      type="button"
+                      onClick={() => setTheme("eclipse")}
+                      aria-label={`Appliquer le thème ${ECLIPSE_THEME_META.label}`}
+                      aria-pressed={preferences.theme === "eclipse"}
+                      className={cn(
+                        "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+                        preferences.theme === "eclipse"
+                          ? "border-red-400/65 bg-red-500/18 text-foreground"
+                          : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-red-400/40 hover:text-foreground",
+                      )}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full ring-1 ring-red-300/40"
+                        style={{
+                          background:
+                            "linear-gradient(135deg, #7f1d1d 0%, #dc2626 60%, #f97316 100%)",
+                        }}
+                      />
+                      <span>{ECLIPSE_THEME_META.label}</span>
+                      {preferences.theme === "eclipse" ? (
+                        <Check className="h-3 w-3 text-red-300" />
                       ) : null}
                     </button>
                   ) : null}

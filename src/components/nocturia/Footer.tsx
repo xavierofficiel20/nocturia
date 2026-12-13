@@ -8,11 +8,13 @@ import { Logo } from "./Logo";
 import {
   ANIME_QUOTES,
   FOOTER_GEMINI_SECRET_ID,
+  hasUnlockedEclipseTheme,
   hasUnlockedGeminiTheme,
   unlockGeminiThemeSecret,
   unlockSecretBadge,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
+import { getNightOwlQuote, isNightOwlWindow } from "@/lib/easter-eggs";
 import { THEMES, useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
@@ -111,14 +113,22 @@ export function Footer() {
   const { siteConfig } = useSiteConfig();
   const extras = useNocturiaExtras();
   const geminiUnlocked = hasUnlockedGeminiTheme(extras);
+  const eclipseUnlocked = hasUnlockedEclipseTheme(extras);
   const [quoteIndex, setQuoteIndex] = useState(0);
+  const [nightOwlMode, setNightOwlMode] = useState(false);
+  const [hasCycledQuote, setHasCycledQuote] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setQuoteIndex(new Date().getDate() % ANIME_QUOTES.length);
+    const now = new Date();
+    setQuoteIndex(now.getDate() % ANIME_QUOTES.length);
+    setNightOwlMode(isNightOwlWindow(now));
   }, []);
 
-  const quote = ANIME_QUOTES[quoteIndex % ANIME_QUOTES.length]!;
+  const quote =
+    nightOwlMode && !hasCycledQuote
+      ? getNightOwlQuote()
+      : ANIME_QUOTES[quoteIndex % ANIME_QUOTES.length]!;
 
   const handleCopyQuote = async () => {
     try {
@@ -147,7 +157,10 @@ export function Footer() {
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setQuoteIndex((i) => (i + 1) % ANIME_QUOTES.length)}
+                onClick={() => {
+                  setHasCycledQuote(true);
+                  setQuoteIndex((i) => (i + 1) % ANIME_QUOTES.length);
+                }}
                 aria-label="Citation suivante"
                 className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
               >
@@ -206,6 +219,22 @@ export function Footer() {
                   )}
                   style={{
                     background: "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
+                  }}
+                />
+              ) : null}
+              {eclipseUnlocked ? (
+                <button
+                  type="button"
+                  title="Thème secret Lune de Sang"
+                  aria-label="Thème Lune de Sang"
+                  onClick={() => setTheme("eclipse")}
+                  className={cn(
+                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
+                    preferences.theme === "eclipse" &&
+                      "ring-2 ring-red-300 ring-offset-2 ring-offset-[#070709]",
+                  )}
+                  style={{
+                    background: "linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #f97316 100%)",
                   }}
                 />
               ) : null}
@@ -325,6 +354,21 @@ export function Footer() {
                 )}
                 style={{
                   background: "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
+                }}
+              />
+            ) : null}
+            {eclipseUnlocked ? (
+              <button
+                type="button"
+                aria-label="Thème Lune de Sang"
+                onClick={() => setTheme("eclipse")}
+                className={cn(
+                  "h-5 w-5 rounded-full transition-transform active:scale-95",
+                  preferences.theme === "eclipse" &&
+                    "ring-2 ring-red-300 ring-offset-2 ring-offset-[#070709]",
+                )}
+                style={{
+                  background: "linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #f97316 100%)",
                 }}
               />
             ) : null}

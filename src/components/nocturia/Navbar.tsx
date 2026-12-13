@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth";
 import { useThemePreferences } from "@/lib/theme";
 import { resolveNavbarLinks } from "@/lib/navbar-preferences";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { advanceLogoClickWindow, dispatchEasterEggTrigger } from "@/lib/easter-eggs";
 import { cn } from "@/lib/utils";
 
 const linkCls =
@@ -36,7 +37,44 @@ export function Navbar() {
   const floatingNav = preferences.navbarStyle === "flottante";
   const navLinks = resolveNavbarLinks(preferences.navbarItems);
   const devRef = useRef<HTMLDivElement>(null);
+  const logoClicksRef = useRef<number[]>([]);
+  const logoChargeTimerRef = useRef<number | null>(null);
+  const [logoCharge, setLogoCharge] = useState(0);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
+
+  const handleLogoClick = useCallback((e: React.MouseEvent<HTMLAnchorElement>) => {
+    const res = advanceLogoClickWindow(logoClicksRef.current, Date.now());
+    logoClicksRef.current = res.nextTimestamps;
+
+    if (logoChargeTimerRef.current) {
+      window.clearTimeout(logoChargeTimerRef.current);
+      logoChargeTimerRef.current = null;
+    }
+
+    if (res.triggered) {
+      e.preventDefault();
+      setLogoCharge(0);
+      dispatchEasterEggTrigger("eclipse", "navbar-logo");
+      return;
+    }
+
+    if (res.count >= 2) {
+      if (window.location.pathname === "/") {
+        e.preventDefault();
+      }
+      setLogoCharge(res.count);
+      logoChargeTimerRef.current = window.setTimeout(() => {
+        setLogoCharge(0);
+        logoClicksRef.current = [];
+      }, 2800);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (logoChargeTimerRef.current) window.clearTimeout(logoChargeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -92,7 +130,16 @@ export function Navbar() {
           )}
         >
           {/* Zone 1 : Marque Nocturia */}
-          <Link to="/" className="shrink-0" aria-label="Nocturia, accueil">
+          <Link
+            to="/"
+            onClick={handleLogoClick}
+            className={cn(
+              "shrink-0 rounded-xl transition-transform duration-150",
+              logoCharge >= 3 && "drop-shadow-[0_0_14px_rgba(220,38,38,0.65)]",
+              logoCharge >= 5 && "scale-[1.03] drop-shadow-[0_0_22px_rgba(239,68,68,0.85)]",
+            )}
+            aria-label="Nocturia, accueil"
+          >
             <Logo className={floatingNav ? "lg:gap-2 lg:text-[17.5px]" : ""} />
           </Link>
 
