@@ -27,7 +27,6 @@ import {
   Zap,
 } from "lucide-react";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
-import { ChristmasHardcoreTripleGames } from "@/components/nocturia/ChristmasHardcoreTripleGames";
 import {
   BlindTestGame,
   CharacterQuizGame,
@@ -220,7 +219,6 @@ function JeuxPage() {
   }, [home.data, popularPool.data, topPool.data]);
 
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
-  const [playingRPGEvent, setPlayingRPGEvent] = useState(false);
   const [chronoMode, setChronoMode] = useState(false);
   const [copiedRank, setCopiedRank] = useState(false);
 
@@ -371,48 +369,6 @@ function JeuxPage() {
                 </div>
               </div>
             </CinemaReveal>
-
-            {/* Événement Noël : 3 Jeux Hardcore */}
-            <div className="mb-8">
-              <div className="relative overflow-hidden rounded-3xl border border-red-500/40 bg-gradient-to-r from-red-950/80 via-slate-900 to-rose-950/80 p-6 sm:p-8 shadow-2xl">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-16 -bottom-16 h-56 w-56 rounded-full opacity-30 blur-3xl bg-red-400"
-                />
-                <div className="relative z-10 grid gap-6 lg:grid-cols-[1fr_auto] lg:items-center">
-                  <div className="space-y-3">
-                    <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-red-500/20 border border-red-500/40 text-red-300 font-bold text-xs">
-                      <Sparkles className="w-4 h-4 text-red-400" /> Événement Noël · 3 Jeux Hardcore
-                      2026
-                    </div>
-                    <h2 className="text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-400 via-amber-200 to-pink-400">
-                      Trilogie Otaku Hardcore de Noël
-                    </h2>
-                    <p className="text-slate-300 text-sm max-w-xl leading-relaxed">
-                      Relevez 3 défis extrêmes pour les fêtes : Quiz Otaku pointu, décryptage
-                      d'indices par emojis et reconnaissance d'œuvres par extraits et indices !
-                      Réservé aux experts.
-                    </p>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setPlayingRPGEvent(true)}
-                      className="px-8 py-4 rounded-2xl bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-400 hover:to-rose-500 text-white font-black shadow-xl shadow-red-500/30 transition-all flex items-center gap-3 text-base group"
-                    >
-                      <Play className="w-5 h-5 fill-current transition-transform group-hover:scale-110" />
-                      Jouer aux 3 Jeux de Noël
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {playingRPGEvent && (
-              <div className="mb-10">
-                <ChristmasHardcoreTripleGames onClose={() => setPlayingRPGEvent(false)} />
-              </div>
-            )}
 
             {/* Grille des 6 Mini-Jeux */}
             {isLoading ? (

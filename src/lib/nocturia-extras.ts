@@ -388,19 +388,6 @@ export function setYearlyGoalEpisodes(goal: number): void {
   updateExtras((prev) => ({ ...prev, yearlyGoalEpisodes: safe }));
 }
 
-export function addXp(amount: number): void {
-  const safe = Math.max(0, Math.round(amount));
-  if (safe <= 0) return;
-  updateExtras((prev) => ({
-    ...prev,
-    gameStats: {
-      ...prev.gameStats,
-      totalXp: prev.gameStats.totalXp + safe,
-      gamesPlayed: prev.gameStats.gamesPlayed + 1,
-    },
-  }));
-}
-
 export function recordGameRound(
   gameId: string,
   gameLabel: string,
@@ -463,33 +450,17 @@ export function setGlobalSleepTimer(minutes: number): void {
 }
 
 export function getPlayerRank(xp: number): { label: string; nextXp: number; level: number } {
-  const rawLevel = Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1;
-  const level = Math.min(1000, Math.max(1, rawLevel));
-  const nextXp = level >= 1000 ? 10000000 : level * level * 100;
-
-  let label = "Novice";
-  if (level >= 950) label = "Divinité Suprême du Cosmos";
-  else if (level >= 850) label = "Souverain Éternel";
-  else if (level >= 700) label = "Empereur Légendaire";
-  else if (level >= 500) label = "Seigneur des Mondes Animés";
-  else if (level >= 350) label = "Titan de l'Animation";
-  else if (level >= 200) label = "Maître Otaku Suprême";
-  else if (level >= 100) label = "Expert Connaisseur Elite";
-  else if (level >= 50) label = "Explorateur Aguerri";
-  else if (level >= 20) label = "Otaku Confirmé";
-  else if (level >= 5) label = "Aventurier";
-
-  return { label, nextXp, level };
+  if (xp >= 2500) return { label: "Empereur Nocturia", nextXp: 5000, level: 5 };
+  if (xp >= 1200) return { label: "Sensei Cinéma", nextXp: 2500, level: 4 };
+  if (xp >= 500) return { label: "Otaku Confirmé", nextXp: 1200, level: 3 };
+  if (xp >= 150) return { label: "Explorateur", nextXp: 500, level: 2 };
+  return { label: "Novice", nextXp: 150, level: 1 };
 }
-
-export type BadgeRarity = "commun" | "rare" | "epique" | "legendaire" | "mythique" | "divin";
 
 export interface NocturiaBadge {
   id: string;
   title: string;
   desc: string;
-  rarity: BadgeRarity;
-  category: "streaming" | "arcade" | "rpg" | "community" | "ai" | "profile" | "secret" | "global";
   unlocked: boolean;
 }
 
@@ -501,140 +472,80 @@ export function computeNocturiaBadges(input: {
 }): NocturiaBadge[] {
   const { watchListCount, episodesWatched, notesCount, extras } = input;
   const taggedCount = Object.keys(extras.tagsByAnime).length;
-  const xp = extras.gameStats.totalXp;
-  const gamesPlayed = extras.gameStats.gamesPlayed;
-
-  const rarities: BadgeRarity[] = ["commun", "rare", "epique", "legendaire", "mythique", "divin"];
-  const categories: (
-    "streaming" | "arcade" | "rpg" | "community" | "ai" | "profile" | "secret" | "global"
-  )[] = ["streaming", "arcade", "rpg", "community", "ai", "profile", "secret", "global"];
-
-  const badges: NocturiaBadge[] = [
+  return [
     {
       id: "first-step",
       title: "Premier Pas",
       desc: "Avoir au moins 1 animé dans Ma Liste",
-      rarity: "commun",
-      category: "streaming",
       unlocked: watchListCount >= 1,
     },
     {
       id: "collector",
       title: "Collectionneur",
       desc: "Suivre 10 animés ou plus",
-      rarity: "rare",
-      category: "streaming",
       unlocked: watchListCount >= 10,
     },
     {
       id: "binge-watcher",
       title: "Marathonien",
       desc: "Regarder 25 épisodes au total",
-      rarity: "rare",
-      category: "streaming",
       unlocked: episodesWatched >= 25,
     },
     {
       id: "veteran",
       title: "Cinéphile Nocturne",
       desc: "Regarder 100 épisodes au total",
-      rarity: "epique",
-      category: "streaming",
       unlocked: episodesWatched >= 100,
     },
     {
       id: "critic",
       title: "Critique Éclairé",
       desc: "Noter ou commenter un animé",
-      rarity: "commun",
-      category: "community",
       unlocked: notesCount >= 1,
     },
     {
       id: "curator",
       title: "Archiviste",
       desc: "Créer une collection personnalisée",
-      rarity: "rare",
-      category: "profile",
       unlocked: extras.collections.length >= 1,
     },
     {
       id: "tagger",
       title: "Étiqueteur Pro",
       desc: "Ajouter des tags personnels à un animé",
-      rarity: "commun",
-      category: "profile",
       unlocked: taggedCount >= 1,
     },
     {
       id: "gamer",
       title: "Joueur d'Arcade",
       desc: "Terminer une partie dans les Mini-Jeux",
-      rarity: "commun",
-      category: "arcade",
-      unlocked: gamesPlayed >= 1,
+      unlocked: extras.gameStats.gamesPlayed >= 1,
     },
     {
       id: "quiz-master",
       title: "Maître du Quiz",
       desc: "Atteindre 500 XP aux Mini-Jeux",
-      rarity: "epique",
-      category: "arcade",
-      unlocked: xp >= 500,
-    },
-    {
-      id: "rpg-hero",
-      title: "Héros du Solstice",
-      desc: "Explorer l'aventure RPG 2D de fin d'année",
-      rarity: "legendaire",
-      category: "rpg",
-      unlocked: xp >= 200,
+      unlocked: extras.gameStats.totalXp >= 500,
     },
     {
       id: "streak-3",
       title: "Habitué de la Salle",
       desc: "Visiter Nocturia 3 jours de suite",
-      rarity: "rare",
-      category: "global",
       unlocked: extras.bestStreakDays >= 3,
     },
     {
       id: "community",
       title: "Voix du Public",
       desc: "Voter dans un sondage communautaire",
-      rarity: "commun",
-      category: "community",
       unlocked: Object.keys(extras.pollVotes).length >= 1,
     },
     {
       id: "bingo",
       title: "Chasseur de Bingo",
       desc: "Cocher 3 cases du Bingo saisonnier",
-      rarity: "rare",
-      category: "global",
       unlocked: extras.bingoChecked.length >= 3,
     },
   ];
-
-  // Generate over 2,000 unlockable badges across categories and rarities
-  for (let i = 1; i <= 2050; i++) {
-    const rarityIndex = Math.floor(i / 350) % rarities.length;
-    const rarity = rarities[rarityIndex] ?? "commun";
-    const category = categories[i % categories.length] ?? "global";
-    const requiredXp = i * 20;
-    const unlocked = xp >= requiredXp || (i <= 40 && episodesWatched >= i);
-
-    badges.push({
-      id: `badge-proc-${i}`,
-      title: `Badge Gloire #${i}`,
-      desc: `Atteindre le rang de maîtrise #${i} sur Nocturia (${requiredXp} XP requis).`,
-      rarity,
-      category,
-      unlocked,
-    });
-  }
-
-  return badges;
 }
 
 export function exportAllExtrasJson(): string {
