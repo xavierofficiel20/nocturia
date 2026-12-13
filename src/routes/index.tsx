@@ -38,9 +38,9 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { data, isLoading, isError, error } = useQuery(homeQuery());
-  const { preferences } = useThemePreferences();
   const { siteConfig } = useSiteConfig();
+  const { data, isLoading, isError, error } = useQuery(homeQuery(siteConfig.catalogPrimarySource));
+  const { preferences } = useThemePreferences();
   const { user } = useAuth();
   const { watchList, watchHistory, isCloudReady, removeFromHistory } = useProfile();
   const extras = useNocturiaExtras();

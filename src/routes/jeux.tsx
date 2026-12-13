@@ -196,7 +196,7 @@ function JeuxPage() {
   const { siteConfig } = useSiteConfig();
   const extras = useNocturiaExtras();
 
-  const home = useQuery(homeQuery());
+  const home = useQuery(homeQuery(siteConfig.catalogPrimarySource));
   const popularPool = useQuery(browseQuery({ page: 1, perPage: 36, sort: "POPULARITY_DESC" }));
   const topPool = useQuery(browseQuery({ page: 1, perPage: 24, sort: "SCORE_DESC" }));
 
@@ -221,6 +221,17 @@ function JeuxPage() {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [chronoMode, setChronoMode] = useState(false);
   const [copiedRank, setCopiedRank] = useState(false);
+
+  if (!siteConfig.catalogEnableGamesPage) {
+    return (
+      <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center">
+        <h1 className="text-2xl font-bold text-white mb-2">Espace Mini-Jeux désactivé</h1>
+        <p className="text-zinc-400 max-w-md mb-6">
+          L'espace mini-jeux et quiz a été temporairement désactivé par l'administration du site.
+        </p>
+      </div>
+    );
+  }
 
   const rank = getPlayerRank(extras.gameStats.totalXp);
   const xpPercent = Math.min(100, Math.round((extras.gameStats.totalXp / rank.nextXp) * 100));

@@ -422,14 +422,78 @@ export interface HomeData {
   top: { media: Media[] };
 }
 
-export const homeQuery = () => {
+export async function fetchJikanTopAnime(): Promise<Media[]> {
+  try {
+    const res = await fetch("https://api.jikan.moe/v4/top/anime?limit=14");
+    if (!res.ok) return [];
+    const json = (await res.json()) as { data?: Record<string, unknown>[] };
+    const items = json?.data ?? [];
+    return items.map((item) => {
+      const images = item["images"] as Record<string, Record<string, string>> | undefined;
+      const jpg = images?.["jpg"];
+      const genresList = (item["genres"] as Record<string, string>[] | undefined) ?? [];
+      const aired = item["aired"] as
+        Record<string, Record<string, Record<string, number>>> | undefined;
+      const trailerObj = item["trailer"] as Record<string, string> | undefined;
+      const studiosList = (item["studios"] as Record<string, string>[] | undefined) ?? [];
+
+      return {
+        id: Number(item["mal_id"]) || 1,
+        title: {
+          romaji: String(item["title_romaji"] ?? item["title"] ?? "Sans titre"),
+          english: item["title_english"] ? String(item["title_english"]) : null,
+          native: item["title_japanese"] ? String(item["title_japanese"]) : null,
+          userPreferred: item["title"] ? String(item["title"]) : null,
+        },
+        coverImage: {
+          extraLarge: jpg?.["large_image_url"] ?? jpg?.["image_url"] ?? null,
+          large: jpg?.["image_url"] ?? null,
+          color: null,
+        },
+        bannerImage: jpg?.["large_image_url"] ?? null,
+        averageScore: typeof item["score"] === "number" ? Math.round(item["score"] * 10) : null,
+        genres: genresList.map((g) => String(g["name"] ?? "")).filter(Boolean),
+        seasonYear:
+          typeof item["year"] === "number"
+            ? item["year"]
+            : (aired?.["prop"]?.["from"]?.["year"] ?? null),
+        season: null,
+        format: item["type"] ? String(item["type"]) : "TV",
+        episodes: typeof item["episodes"] === "number" ? item["episodes"] : null,
+        status: item["status"] ? String(item["status"]) : null,
+        description: item["synopsis"] ? String(item["synopsis"]) : null,
+        popularity: typeof item["popularity"] === "number" ? item["popularity"] : null,
+        trailer: trailerObj?.["youtube_id"]
+          ? { id: String(trailerObj["youtube_id"]), site: "youtube" }
+          : null,
+        studios: { nodes: studiosList.map((s) => ({ name: String(s["name"] ?? "") })) },
+        nextAiringEpisode: null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export const homeQuery = (primarySource: string = "anilist") => {
   const { season, year } = currentSeason();
   return queryOptions({
-    queryKey: ["anilist", "home", season, year],
+    queryKey: ["anilist", "home", season, year, primarySource],
     staleTime: STALE,
     retry: 1,
-    queryFn: () =>
-      anilist<HomeData>(
+    queryFn: async () => {
+      if (primarySource === "jikan") {
+        const jikanMedia = await fetchJikanTopAnime();
+        if (jikanMedia.length > 0) {
+          return {
+            trending: { media: jikanMedia },
+            season: { media: jikanMedia },
+            popular: { media: jikanMedia },
+            top: { media: jikanMedia },
+          };
+        }
+      }
+      return anilist<HomeData>(
         `query ($season: MediaSeason, $year: Int) {
           trending: Page(perPage: 14) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
           season: Page(perPage: 14) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
@@ -437,7 +501,8 @@ export const homeQuery = () => {
           top: Page(perPage: 14) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
         }`,
         { season, year },
-      ),
+      );
+    },
   });
 };
 

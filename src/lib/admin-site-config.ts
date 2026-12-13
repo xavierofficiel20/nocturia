@@ -51,6 +51,8 @@ export interface PublicSiteConfig {
   catalogShowStudioMeta: boolean;
   catalogEnableIntelPanel: boolean;
   catalogEnableTrailers: boolean;
+  catalogPrimarySource: "anilist" | "jikan" | "hybrid";
+  catalogStreamProvider: "heiwastream" | "auto_fallback";
   playerDefaultLanguage: "VOSTFR" | "VF";
   playerDefaultWidth: "classic" | "theater";
   playerAutoplayDefault: boolean;
@@ -133,6 +135,13 @@ export function buildPublicSiteConfig(values: Record<string, AdminFeatureValue>)
   const aiDefaultModelTier =
     modelTierRaw === "balanced" || modelTierRaw === "reasoning" ? modelTierRaw : "fast";
 
+  const primarySrcRaw = asStr(values["catalog_primary_source"], "anilist");
+  const catalogPrimarySource =
+    primarySrcRaw === "jikan" || primarySrcRaw === "hybrid" ? primarySrcRaw : "anilist";
+
+  const streamProvRaw = asStr(values["catalog_stream_provider"], "heiwastream");
+  const catalogStreamProvider = streamProvRaw === "auto_fallback" ? "auto_fallback" : "heiwastream";
+
   const defaultLangRaw = asStr(values["player_default_language"], "VOSTFR");
   const playerDefaultLanguage = defaultLangRaw === "VF" ? "VF" : "VOSTFR";
 
@@ -201,6 +210,8 @@ export function buildPublicSiteConfig(values: Record<string, AdminFeatureValue>)
     catalogShowStudioMeta: asBool(values["catalog_show_studio_meta"], true),
     catalogEnableIntelPanel: asBool(values["catalog_enable_intel_panel"], true),
     catalogEnableTrailers: asBool(values["catalog_enable_trailers"], true),
+    catalogPrimarySource,
+    catalogStreamProvider,
     playerDefaultLanguage,
     playerDefaultWidth,
     playerAutoplayDefault: asBool(values["player_autoplay_default"], true),
