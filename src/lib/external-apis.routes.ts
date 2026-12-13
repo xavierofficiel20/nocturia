@@ -338,7 +338,7 @@ async function queryAniList(query: string, variables: Record<string, unknown>): 
 async function handleCharacters(url: URL): Promise<Response> {
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 80);
   const mode = url.searchParams.get("mode") ?? "top";
-  const page = Math.max(1, Math.min(20, Number(url.searchParams.get("page") ?? 1) || 1));
+  const page = Math.max(1, Math.min(45, Number(url.searchParams.get("page") ?? 1) || 1));
 
   const cacheKey = `chars:${mode}:${q.toLowerCase()}:${page}`;
   const cached = getCached<unknown>(cacheKey);

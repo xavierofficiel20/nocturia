@@ -30,7 +30,14 @@ import { useThemePreferences } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 import { useAllAnimeNotes } from "@/lib/anime-notes";
-import { computeNocturiaBadges, getPlayerRank, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  BADGE_RARITY_META,
+  BADGE_RARITY_ORDER,
+  computeNocturiaBadges,
+  getPlayerRank,
+  useNocturiaExtras,
+  type BadgeRarity,
+} from "@/lib/nocturia-extras";
 import {
   buildActivityHeatmap,
   computeStatusBreakdown,
@@ -93,6 +100,8 @@ function ProfilPage() {
     "apercu" | "passeport" | "ma-liste" | "trophees" | "personnalisation"
   >("apercu");
   const [selectedTitleId, setSelectedTitleId] = useState<string>("spectateur");
+  const [featuredBadgeId, setFeaturedBadgeId] = useState<string | null>(null);
+  const [badgeFilter, setBadgeFilter] = useState<"all" | "unlocked" | BadgeRarity>("all");
   const [backupDownloaded, setBackupDownloaded] = useState(false);
   const [hydratedNow, setHydratedNow] = useState<number>(0);
   const extras = useNocturiaExtras();
@@ -111,6 +120,8 @@ function ProfilPage() {
     try {
       const savedTitle = window.localStorage.getItem(`nocturia:profile-title:${activeProfile.id}`);
       if (savedTitle) setSelectedTitleId(savedTitle);
+      const savedBadge = window.localStorage.getItem(`nocturia:featured-badge:${activeProfile.id}`);
+      setFeaturedBadgeId(savedBadge || null);
     } catch {
       // ignore storage errors
     }
@@ -207,6 +218,7 @@ function ProfilPage() {
     extras,
   });
   const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
+  const featuredBadge = badges.find((b) => b.id === featuredBadgeId && b.unlocked) ?? null;
   const arcadeRank = getPlayerRank(extras.gameStats.totalXp);
   const honorTitles = getUnlockedProfileTitles({
     episodesWatched,
@@ -222,6 +234,20 @@ function ProfilPage() {
     setSelectedTitleId(id);
     try {
       window.localStorage.setItem(`nocturia:profile-title:${activeProfile.id}`, id);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleFeaturedBadge = (id: string) => {
+    const next = featuredBadge?.id === id ? null : id;
+    setFeaturedBadgeId(next);
+    try {
+      if (next) {
+        window.localStorage.setItem(`nocturia:featured-badge:${activeProfile.id}`, next);
+      } else {
+        window.localStorage.removeItem(`nocturia:featured-badge:${activeProfile.id}`);
+      }
     } catch {
       // ignore storage errors
     }
@@ -264,7 +290,7 @@ function ProfilPage() {
     { id: "apercu", label: "Aperçu" },
     { id: "passeport", label: "Passeport" },
     { id: "ma-liste", label: `Ma Liste (${watchList.length})` },
-    { id: "trophees", label: `Badges (${unlockedBadgesCount}/12)` },
+    { id: "trophees", label: `Badges (${unlockedBadgesCount}/${badges.length})` },
     { id: "personnalisation", label: "Personnaliser" },
   ];
 
@@ -386,14 +412,28 @@ function ProfilPage() {
                       {activeProfile.name}
                     </h1>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/18 px-3 py-0.5 text-[11px] font-semibold text-primary">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/18 px-3 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
                         <Award className="h-3 w-3" />
-                        {arcadeRank.label} · {extras.gameStats.totalXp} XP
+                        Rang {arcadeRank.level}/{arcadeRank.maxLevel} · {arcadeRank.label} ·{" "}
+                        {extras.gameStats.totalXp.toLocaleString("fr-FR")} XP
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-foreground/90">
                         <Crown className="h-3 w-3 text-amber-400" />
                         {equippedTitle.label}
                       </span>
+                      {featuredBadge ? (
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+                            BADGE_RARITY_META[featuredBadge.rarity].borderClass,
+                            BADGE_RARITY_META[featuredBadge.rarity].bgClass,
+                            BADGE_RARITY_META[featuredBadge.rarity].textClass,
+                          )}
+                        >
+                          <Star className="h-3 w-3 fill-current" />
+                          {featuredBadge.title}
+                        </span>
+                      ) : null}
                       <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                         <Languages className="h-3 w-3 text-primary" />
                         {preferredLanguage}
@@ -870,60 +910,232 @@ function ProfilPage() {
           {/* Onglet Badges & Trophées */}
           {activeTab === "trophees" ? (
             <section className="mt-8 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
-                <div className="flex items-center gap-3.5">
-                  <span className="grid h-12 w-12 place-items-center rounded-full bg-primary/20 text-primary">
-                    <Trophy className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h2 className="font-serif text-2xl font-medium text-foreground">
-                      Trophées Nocturia
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {unlockedBadgesCount} sur {badges.length} débloqués · Rang Arcade :{" "}
-                      <strong className="text-foreground">{arcadeRank.label}</strong>
-                    </p>
+              <div className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <span className="grid h-12 w-12 place-items-center rounded-full bg-primary/20 text-primary">
+                      <Trophy className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="font-serif text-2xl font-medium text-foreground">
+                        Trophées & Raretés Nocturia
+                      </h2>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {unlockedBadgesCount} sur {badges.length} débloqués · Rang{" "}
+                        <strong className="text-foreground">
+                          {arcadeRank.level}/{arcadeRank.maxLevel} ({arcadeRank.label})
+                        </strong>
+                      </p>
+                    </div>
                   </div>
+                  <Link
+                    to="/jeux"
+                    className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+                  >
+                    Jouer aux Mini-Jeux
+                  </Link>
                 </div>
-                <Link
-                  to="/jeux"
-                  className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
-                >
-                  Jouer aux Mini-Jeux
-                </Link>
+
+                {/* Répartition par rareté */}
+                <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                  {BADGE_RARITY_ORDER.map((rarity) => {
+                    const meta = BADGE_RARITY_META[rarity];
+                    const ofRarity = badges.filter((b) => b.rarity === rarity);
+                    const unlockedOfRarity = ofRarity.filter((b) => b.unlocked).length;
+                    const active = badgeFilter === rarity;
+                    return (
+                      <button
+                        key={rarity}
+                        type="button"
+                        onClick={() => setBadgeFilter(active ? "all" : rarity)}
+                        className={cn(
+                          "flex flex-col items-start rounded-2xl border p-3 text-left transition-all",
+                          meta.borderClass,
+                          meta.bgClass,
+                          active && "ring-2 ring-primary/60",
+                        )}
+                      >
+                        <span className={cn("text-[11px] font-semibold", meta.textClass)}>
+                          {meta.label}
+                        </span>
+                        <span className="mt-1 font-mono text-base font-bold text-foreground tabular-nums">
+                          {unlockedOfRarity} / {ofRarity.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Filtres */}
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBadgeFilter("all")}
+                    className={cn(
+                      "whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                      badgeFilter === "all"
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Tous ({badges.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBadgeFilter("unlocked")}
+                    className={cn(
+                      "whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                      badgeFilter === "unlocked"
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Débloqués ({unlockedBadgesCount})
+                  </button>
+                  {BADGE_RARITY_ORDER.map((rarity) => {
+                    const meta = BADGE_RARITY_META[rarity];
+                    const active = badgeFilter === rarity;
+                    return (
+                      <button
+                        key={rarity}
+                        type="button"
+                        onClick={() => setBadgeFilter(rarity)}
+                        className={cn(
+                          "whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                          active
+                            ? cn(meta.borderClass, meta.bgClass, meta.textClass)
+                            : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {badges.map((badge) => (
-                  <div
-                    key={badge.id}
-                    className={cn(
-                      "flex items-start gap-3.5 rounded-2xl border p-4 transition-colors",
-                      badge.unlocked
-                        ? "border-primary/40 bg-primary/12"
-                        : "border-white/[0.08] bg-surface/65 opacity-65",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "grid h-10 w-10 shrink-0 place-items-center rounded-full",
-                        badge.unlocked
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-white/[0.06] text-muted-foreground",
-                      )}
-                    >
-                      {badge.unlocked ? (
-                        <Star className="h-4 w-4 fill-current" />
-                      ) : (
-                        <Lock className="h-4 w-4" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground">{badge.title}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{badge.desc}</p>
-                    </div>
-                  </div>
-                ))}
+                {badges
+                  .filter((b) => {
+                    if (badgeFilter === "unlocked") return b.unlocked;
+                    if (badgeFilter !== "all") return b.rarity === badgeFilter;
+                    return true;
+                  })
+                  .sort((a, b) => {
+                    if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+                    return BADGE_RARITY_META[b.rarity].order - BADGE_RARITY_META[a.rarity].order;
+                  })
+                  .map((badge) => {
+                    const meta = BADGE_RARITY_META[badge.rarity];
+                    const isPinned = featuredBadge?.id === badge.id;
+                    const pct = badge.progress
+                      ? Math.min(
+                          100,
+                          Math.round(
+                            (badge.progress.current / Math.max(1, badge.progress.target)) * 100,
+                          ),
+                        )
+                      : badge.unlocked
+                        ? 100
+                        : 0;
+
+                    return (
+                      <div
+                        key={badge.id}
+                        className={cn(
+                          "flex flex-col justify-between gap-3 rounded-2xl border p-4 transition-all",
+                          badge.unlocked
+                            ? cn(meta.borderClass, meta.bgClass, meta.glowClass)
+                            : "border-white/[0.08] bg-surface/65 opacity-75",
+                        )}
+                      >
+                        <div className="flex items-start gap-3.5">
+                          <span
+                            className={cn(
+                              "grid h-10 w-10 shrink-0 place-items-center rounded-full",
+                              badge.unlocked
+                                ? meta.iconBgClass
+                                : "bg-white/[0.06] text-muted-foreground",
+                            )}
+                          >
+                            {badge.unlocked ? (
+                              <Star className="h-4 w-4 fill-current" />
+                            ) : (
+                              <Lock className="h-4 w-4" />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span
+                                className={cn(
+                                  "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+                                  meta.borderClass,
+                                  meta.textClass,
+                                )}
+                              >
+                                {meta.label}
+                              </span>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {badge.category === "arcade"
+                                  ? "Arcade"
+                                  : badge.category === "community"
+                                    ? "Communauté"
+                                    : badge.category === "mastery"
+                                      ? "Maîtrise"
+                                      : "Bibliothèque"}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-sm font-semibold text-foreground">
+                              {badge.title}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">{badge.desc}</p>
+                          </div>
+                        </div>
+
+                        {badge.unlocked ? (
+                          <div className="flex items-center justify-between border-t border-white/[0.08] pt-2.5">
+                            <span className={cn("text-[11px] font-semibold", meta.textClass)}>
+                              Débloqué
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleFeaturedBadge(badge.id)}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                                isPinned
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-white/[0.12] bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {isPinned ? (
+                                <>
+                                  <Check className="h-3 w-3" />
+                                  Épinglé
+                                </>
+                              ) : (
+                                "Épingler"
+                              )}
+                            </button>
+                          </div>
+                        ) : badge.progress ? (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                              <span>Progression</span>
+                              <span>
+                                {badge.progress.current} / {badge.progress.target}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                              <div
+                                className="h-full rounded-full bg-primary/70 transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
               </div>
             </section>
           ) : null}

@@ -43,6 +43,34 @@ const BLIND_TEST_POOL: BlindTestPrompt[] = [
   { anime: "Mashle", query: "Creepy Nuts Bling-Bang-Bang-Born", hint: "Opening 2 · Creepy Nuts" },
   { anime: "Tokyo Ghoul", query: "TK from Ling tosite sigure unravel", hint: "Opening 1 · TK" },
   { anime: "Naruto Shippuden", query: "KANA-BOON Silhouette", hint: "Opening 16 · KANA-BOON" },
+  { anime: "Fullmetal Alchemist: Brotherhood", query: "YUI Again", hint: "Opening 1 · YUI" },
+  { anime: "Death Note", query: "Nightmare the WORLD", hint: "Opening 1 · Nightmare" },
+  {
+    anime: "Evangelion",
+    query: "Yoko Takahashi Cruel Angel's Thesis",
+    hint: "Opening · Yoko Takahashi",
+  },
+  { anime: "Cowboy Bebop", query: "Seatbelts Tank!", hint: "Opening · The Seatbelts" },
+  {
+    anime: "Solo Leveling",
+    query: "SawanoHiroyuki[nZk] LEveL",
+    hint: "Opening 1 · Sawano & TOMORROW X TOGETHER",
+  },
+  {
+    anime: "Spy x Family",
+    query: "Official HIGE DANdism Mixed Nuts",
+    hint: "Opening 1 · Official HIGE DANdism",
+  },
+  {
+    anime: "Vinland Saga",
+    query: "Survive Said The Prophet MUKANJYO",
+    hint: "Opening 1 · Survive Said The Prophet",
+  },
+  { anime: "Mob Psycho 100", query: "MOB CHOIR 99", hint: "Opening 1 · MOB CHOIR" },
+  { anime: "Bleach", query: "ORANGE RANGE Asterisk", hint: "Opening 1 · ORANGE RANGE" },
+  { anime: "Hunter x Hunter", query: "Masatoshi Ono departure!", hint: "Opening · Masatoshi Ono" },
+  { anime: "One Piece", query: "Hiroshi Kitadani We Are!", hint: "Opening 1 · Hiroshi Kitadani" },
+  { anime: "Steins;Gate", query: "Kanako Ito Hacking to the Gate", hint: "Opening · Kanako Ito" },
 ];
 
 interface BlindTestRound {
@@ -54,7 +82,13 @@ interface BlindTestRound {
   options: string[];
 }
 
-export function BlindTestGame({ onFinish }: { onFinish: (score: number, won: boolean) => void }) {
+export function BlindTestGame({
+  pool = [],
+  onFinish,
+}: {
+  pool?: Media[];
+  onFinish: (score: number, won: boolean) => void;
+}) {
   const [rounds, setRounds] = useState<BlindTestRound[]>([]);
   const [loading, setLoading] = useState(true);
   const [index, setIndex] = useState(0);
@@ -73,11 +107,34 @@ export function BlindTestGame({ onFinish }: { onFinish: (score: number, won: boo
     audioRef.current?.pause();
     setAmbientMusicDucked(false);
 
-    const shuffled = [...BLIND_TEST_POOL].sort(() => Math.random() - 0.5).slice(0, 5);
-    const loaded: BlindTestRound[] = [];
+    // Mix random AniList titles from the live pool with curated fallback prompts
+    const dynamicPrompts: BlindTestPrompt[] = [...pool]
+      .filter((m) => (m.popularity ?? 0) >= 15000)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 4)
+      .map((m) => {
+        const displayTitle = titleOf(m);
+        const searchTitle = m.title.romaji ?? m.title.english ?? displayTitle;
+        return {
+          anime: displayTitle,
+          query: `${searchTitle} anime opening`,
+          hint: `Tirage AniList${m.seasonYear ? ` · ${m.seasonYear}` : ""}`,
+        };
+      });
 
+    const curated = [...BLIND_TEST_POOL]
+      .filter((p) => !dynamicPrompts.some((d) => d.anime.toLowerCase() === p.anime.toLowerCase()))
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 6);
+
+    const candidates = [...dynamicPrompts, ...curated].sort(() => Math.random() - 0.5);
+    const distractorUniverse = Array.from(
+      new Set([...pool.map((m) => titleOf(m)), ...BLIND_TEST_POOL.map((p) => p.anime)]),
+    );
+
+    const loaded: BlindTestRound[] = [];
     const results = await Promise.allSettled(
-      shuffled.map(async (item) => {
+      candidates.map(async (item) => {
         const res = await fetch(`/api/hub/themes?q=${encodeURIComponent(item.query)}&limit=1`);
         const data = (await res.json()) as {
           ok?: boolean;
@@ -85,10 +142,10 @@ export function BlindTestGame({ onFinish }: { onFinish: (score: number, won: boo
         };
         const track = data.tracks?.[0];
         if (!track?.previewUrl) return null;
-        const distractors = BLIND_TEST_POOL.filter((p) => p.anime !== item.anime)
+        const distractors = distractorUniverse
+          .filter((name) => name !== item.anime)
           .sort(() => Math.random() - 0.5)
-          .slice(0, 3)
-          .map((p) => p.anime);
+          .slice(0, 3);
         const options = [item.anime, ...distractors].sort(() => Math.random() - 0.5);
         return {
           answer: item.anime,
@@ -103,6 +160,7 @@ export function BlindTestGame({ onFinish }: { onFinish: (score: number, won: boo
 
     for (const r of results) {
       if (r.status === "fulfilled" && r.value) loaded.push(r.value);
+      if (loaded.length >= 5) break;
     }
     setRounds(loaded);
     setLoading(false);
@@ -114,6 +172,7 @@ export function BlindTestGame({ onFinish }: { onFinish: (score: number, won: boo
       audioRef.current?.pause();
       setAmbientMusicDucked(false);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const current = rounds[index];
@@ -303,11 +362,26 @@ export function CharacterQuizGame({
     setScore(0);
     setFinished(false);
     try {
-      const page = Math.floor(Math.random() * 3) + 1;
-      const res = await fetch(`/api/hub/characters?mode=top&page=${page}`);
-      const data = (await res.json()) as { ok?: boolean; characters?: CharEntry[] };
-      const valid = (data.characters ?? []).filter((c) => Boolean(c.image && c.name));
-      setPool(valid.sort(() => Math.random() - 0.5));
+      const pageA = Math.floor(Math.random() * 18) + 1;
+      const pageB = Math.floor(Math.random() * 22) + 19;
+      const responses = await Promise.allSettled([
+        fetch(`/api/hub/characters?mode=top&page=${pageA}`).then(
+          (r) => r.json() as Promise<{ ok?: boolean; characters?: CharEntry[] }>,
+        ),
+        fetch(`/api/hub/characters?mode=top&page=${pageB}`).then(
+          (r) => r.json() as Promise<{ ok?: boolean; characters?: CharEntry[] }>,
+        ),
+      ]);
+      const byId = new Map<number, CharEntry>();
+      for (const res of responses) {
+        if (res.status !== "fulfilled") continue;
+        for (const c of res.value.characters ?? []) {
+          if (c && c.id && c.image && c.name) {
+            byId.set(c.id, c);
+          }
+        }
+      }
+      setPool(Array.from(byId.values()).sort(() => Math.random() - 0.5));
     } finally {
       setLoading(false);
     }

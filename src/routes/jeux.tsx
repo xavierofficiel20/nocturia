@@ -16,9 +16,11 @@ import {
   Gamepad2,
   HelpCircle,
   Layers,
+  Lock,
   Music2,
   Play,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Star,
   Swords,
@@ -39,11 +41,21 @@ import {
   genreLabel,
   GENRES,
   homeQuery,
+  randomGamePoolQuery,
   scoreOf,
   titleOf,
   type Media,
 } from "@/lib/anilist";
-import { getPlayerRank, recordGameRound, useNocturiaExtras } from "@/lib/nocturia-extras";
+import {
+  BADGE_RARITY_META,
+  computeNocturiaBadges,
+  getPlayerRank,
+  recordGameRound,
+  useNocturiaExtras,
+  type GameRoundOutcome,
+} from "@/lib/nocturia-extras";
+import { useAllAnimeNotes } from "@/lib/anime-notes";
+import { useProfile } from "@/lib/profiles";
 import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -195,12 +207,16 @@ function JeuxPage() {
   const { preferences } = useThemePreferences();
   const { siteConfig } = useSiteConfig();
   const extras = useNocturiaExtras();
+  const { watchList } = useProfile();
+  const allNotes = useAllAnimeNotes();
 
+  const [drawKey, setDrawKey] = useState(1);
   const home = useQuery(homeQuery(siteConfig.catalogPrimarySource));
   const popularPool = useQuery(browseQuery({ page: 1, perPage: 36, sort: "POPULARITY_DESC" }));
   const topPool = useQuery(browseQuery({ page: 1, perPage: 24, sort: "SCORE_DESC" }));
+  const randomPool = useQuery(randomGamePoolQuery(drawKey));
 
-  const pool = useMemo(() => {
+  const dailyPool = useMemo(() => {
     const map = new Map<number, Media>();
     const sources = [
       ...(home.data?.trending.media ?? []),
@@ -218,9 +234,23 @@ function JeuxPage() {
     return Array.from(map.values());
   }, [home.data, popularPool.data, topPool.data]);
 
+  const pool = useMemo(() => {
+    const randomItems = randomPool.data ?? [];
+    if (randomItems.length >= 24) return randomItems;
+    const map = new Map<number, Media>();
+    for (const m of randomItems) {
+      map.set(m.id, m);
+    }
+    for (const m of dailyPool) {
+      if (!map.has(m.id)) map.set(m.id, m);
+    }
+    return Array.from(map.values());
+  }, [dailyPool, randomPool.data]);
+
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [chronoMode, setChronoMode] = useState(false);
   const [copiedRank, setCopiedRank] = useState(false);
+  const [externalOutcome, setExternalOutcome] = useState<GameRoundOutcome | null>(null);
 
   if (!siteConfig.catalogEnableGamesPage) {
     return (
@@ -234,12 +264,19 @@ function JeuxPage() {
   }
 
   const rank = getPlayerRank(extras.gameStats.totalXp);
-  const xpPercent = Math.min(100, Math.round((extras.gameStats.totalXp / rank.nextXp) * 100));
+  const xpMultiplier = chronoMode ? 1.25 : 1;
+  const episodesWatched = watchList.reduce((sum, e) => sum + e.episode, 0);
+  const arcadeBadges = computeNocturiaBadges({
+    watchListCount: watchList.length,
+    episodesWatched,
+    notesCount: Object.keys(allNotes).length,
+    extras,
+  }).filter((b) => b.category === "arcade" || b.category === "mastery");
 
   const handleShareProfile = async () => {
     const text = [
-      `Nocturia Arcade — ${rank.label} (Niv. ${rank.level})`,
-      `XP total : ${extras.gameStats.totalXp} XP · Parties : ${extras.gameStats.gamesPlayed} · Meilleure série : ${extras.gameStats.bestStreak}`,
+      `Nocturia Arcade — Rang ${rank.level}/${rank.maxLevel} · ${rank.label}`,
+      `XP total : ${extras.gameStats.totalXp.toLocaleString("fr-FR")} XP · Parties : ${extras.gameStats.gamesPlayed} · Meilleure série : ${extras.gameStats.bestStreak}`,
     ].join("\n");
     try {
       await navigator.clipboard.writeText(text);
@@ -250,7 +287,8 @@ function JeuxPage() {
     }
   };
 
-  const isLoading = pool.length < 12 && (home.isLoading || popularPool.isLoading);
+  const isLoading =
+    pool.length < 12 && (home.isLoading || popularPool.isLoading || randomPool.isLoading);
 
   if (!siteConfig.catalogEnableGamesPage) {
     return (
@@ -300,7 +338,21 @@ function JeuxPage() {
                 )}
               >
                 <Clock className="h-3.5 w-3.5 text-primary" />
-                {chronoMode ? "Mode Chrono (15s)" : "Mode Détente"}
+                {chronoMode ? "Mode Chrono (15s · +25% XP)" : "Mode Détente"}
+              </button>
+              <button
+                type="button"
+                disabled={randomPool.isFetching}
+                onClick={() => setDrawKey((k) => k + 1)}
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-surface px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-white/[0.08] disabled:opacity-60"
+              >
+                <Shuffle
+                  className={cn(
+                    "h-3.5 w-3.5 text-primary",
+                    randomPool.isFetching && "animate-spin",
+                  )}
+                />
+                {randomPool.isFetching ? "Tirage AniList…" : "Nouveau tirage AniList"}
               </button>
               <button
                 type="button"
@@ -316,7 +368,7 @@ function JeuxPage() {
               </button>
             </div>
 
-            {/* HUD Joueur : Rang, XP, Série, Parties */}
+            {/* HUD Joueur : Rang 1..100, XP adaptative, Série, Parties */}
             <CinemaReveal immediate className="mb-8">
               <div className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-6">
                 <div
@@ -326,21 +378,38 @@ function JeuxPage() {
                 />
                 <div className="relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                   <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-primary">
                         <Award className="h-3.5 w-3.5" />
-                        Rang {rank.level} · {rank.label}
+                        Rang {rank.level} / {rank.maxLevel} ·{" "}
+                        <span className={rank.tierColor}>{rank.label}</span>
                       </span>
                       <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                        {extras.gameStats.totalXp} / {rank.nextXp} XP
+                        {rank.isMaxRank
+                          ? `Rang maximum atteint · ${extras.gameStats.totalXp.toLocaleString("fr-FR")} XP`
+                          : `${rank.xpInLevel.toLocaleString("fr-FR")} / ${rank.xpForNextLevel.toLocaleString("fr-FR")} XP (${rank.progressPct}%)`}
                       </span>
+                      {!rank.isMaxRank ? (
+                        <span className="font-mono text-[11px] text-muted-foreground/75 tabular-nums">
+                          Total : {extras.gameStats.totalXp.toLocaleString("fr-FR")} XP
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-white/[0.07]">
+                    <div className="h-2.5 w-full max-w-lg overflow-hidden rounded-full bg-white/[0.07]">
                       <div
                         className="h-full rounded-full bg-primary transition-all duration-500"
-                        style={{ width: `${xpPercent}%` }}
+                        style={{ width: `${rank.progressPct}%` }}
                       />
                     </div>
+                    {!rank.isMaxRank ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        Encore{" "}
+                        <span className="font-mono font-semibold text-foreground tabular-nums">
+                          {rank.xpRemaining.toLocaleString("fr-FR")} XP
+                        </span>{" "}
+                        pour le Rang {rank.level + 1} · Sélection aléatoire AniList active
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="grid grid-cols-3 gap-3 sm:gap-4">
@@ -360,7 +429,9 @@ function JeuxPage() {
                       </span>
                     </div>
                     <div className="rounded-2xl border border-white/[0.08] bg-background/55 px-4 py-2.5">
-                      <span className="block text-[11px] text-muted-foreground">Catalogue</span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Tirage AniList
+                      </span>
                       <span className="mt-0.5 block font-mono text-lg font-semibold text-foreground tabular-nums">
                         {pool.length || "…"}
                       </span>
@@ -370,7 +441,7 @@ function JeuxPage() {
               </div>
             </CinemaReveal>
 
-            {/* Grille des 6 Mini-Jeux */}
+            {/* Grille des Mini-Jeux */}
             {isLoading ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -421,7 +492,10 @@ function JeuxPage() {
                           <button
                             type="button"
                             disabled={pool.length < 8}
-                            onClick={() => setActiveGame(game.id)}
+                            onClick={() => {
+                              setExternalOutcome(null);
+                              setActiveGame(game.id);
+                            }}
                             className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold disabled:opacity-40"
                           >
                             <Play className="h-3.5 w-3.5 fill-current" />
@@ -459,6 +533,94 @@ function JeuxPage() {
                 </div>
               </section>
             ) : null}
+
+            {/* Aperçu des Badges Arcade & Raretés */}
+            <section className="mt-8 rounded-3xl border border-white/[0.08] bg-surface p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <Trophy className="h-4 w-4 text-primary" />
+                    Badges d'Arcade & Maîtrise
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {arcadeBadges.filter((b) => b.unlocked).length} sur {arcadeBadges.length}{" "}
+                    débloqués · Classement par rareté
+                  </p>
+                </div>
+                <Link to="/profil" className="text-xs font-semibold text-primary hover:underline">
+                  Voir les 24 badges →
+                </Link>
+              </div>
+              <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {arcadeBadges.map((badge) => {
+                  const meta = BADGE_RARITY_META[badge.rarity];
+                  const pct = badge.progress
+                    ? Math.min(
+                        100,
+                        Math.round((badge.progress.current / badge.progress.target) * 100),
+                      )
+                    : 0;
+                  return (
+                    <div
+                      key={badge.id}
+                      className={cn(
+                        "flex flex-col justify-between rounded-2xl border p-3.5 transition-colors",
+                        badge.unlocked
+                          ? cn(meta.borderClass, meta.bgClass, meta.glowClass)
+                          : "border-white/[0.07] bg-background/45 opacity-75",
+                      )}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <span
+                          className={cn(
+                            "grid h-8 w-8 shrink-0 place-items-center rounded-full",
+                            badge.unlocked
+                              ? meta.iconBgClass
+                              : "bg-white/[0.06] text-muted-foreground",
+                          )}
+                        >
+                          {badge.unlocked ? (
+                            <Star className="h-3.5 w-3.5 fill-current" />
+                          ) : (
+                            <Lock className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <span
+                            className={cn("font-mono text-[10px] font-semibold", meta.textClass)}
+                          >
+                            {meta.label}
+                          </span>
+                          <p className="truncate text-xs font-semibold text-foreground">
+                            {badge.title}
+                          </p>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
+                            {badge.desc}
+                          </p>
+                        </div>
+                      </div>
+                      {!badge.unlocked && badge.progress ? (
+                        <div className="mt-2.5 space-y-1">
+                          <div className="flex justify-between font-mono text-[10px] text-muted-foreground tabular-nums">
+                            <span>Progression</span>
+                            <span>
+                              {badge.progress.current.toLocaleString("fr-FR")} /{" "}
+                              {badge.progress.target.toLocaleString("fr-FR")}
+                            </span>
+                          </div>
+                          <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                            <div
+                              className="h-full rounded-full bg-primary/70"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           </div>
         </>
       ) : (
@@ -466,16 +628,32 @@ function JeuxPage() {
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => setActiveGame(null)}
+              onClick={() => {
+                setExternalOutcome(null);
+                setActiveGame(null);
+              }}
               className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-surface px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.08]"
             >
               <ArrowLeft className="h-4 w-4" />
               Retour à l'arcade
             </button>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full border border-white/[0.1] bg-surface px-3.5 py-1.5 text-xs font-medium text-muted-foreground">
                 {GAMES.find((g) => g.id === activeGame)?.title}
               </span>
+              {activeGame !== "daily" ? (
+                <button
+                  type="button"
+                  disabled={randomPool.isFetching}
+                  onClick={() => setDrawKey((k) => k + 1)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-3 text-[11px] font-semibold text-foreground hover:border-primary/45 disabled:opacity-50"
+                >
+                  <Shuffle
+                    className={cn("h-3 w-3 text-primary", randomPool.isFetching && "animate-spin")}
+                  />
+                  Nouveau tirage AniList
+                </button>
+              ) : null}
               {activeGame !== "tournament" && activeGame !== "higher" ? (
                 <button
                   type="button"
@@ -498,7 +676,9 @@ function JeuxPage() {
             <BlurGuessGame
               pool={pool}
               chronoMode={chronoMode}
+              xpMultiplier={xpMultiplier}
               confettiEnabled={preferences.confettiEnabled}
+              onRefreshPool={() => setDrawKey((k) => k + 1)}
               onBack={() => setActiveGame(null)}
             />
           ) : null}
@@ -507,6 +687,7 @@ function JeuxPage() {
             <HigherLowerGame
               pool={pool}
               confettiEnabled={preferences.confettiEnabled}
+              onRefreshPool={() => setDrawKey((k) => k + 1)}
               onBack={() => setActiveGame(null)}
             />
           ) : null}
@@ -515,7 +696,9 @@ function JeuxPage() {
             <YearQuizGame
               pool={pool}
               chronoMode={chronoMode}
+              xpMultiplier={xpMultiplier}
               confettiEnabled={preferences.confettiEnabled}
+              onRefreshPool={() => setDrawKey((k) => k + 1)}
               onBack={() => setActiveGame(null)}
             />
           ) : null}
@@ -524,7 +707,9 @@ function JeuxPage() {
             <SynopsisQuizGame
               pool={pool}
               chronoMode={chronoMode}
+              xpMultiplier={xpMultiplier}
               confettiEnabled={preferences.confettiEnabled}
+              onRefreshPool={() => setDrawKey((k) => k + 1)}
               onBack={() => setActiveGame(null)}
             />
           ) : null}
@@ -533,7 +718,9 @@ function JeuxPage() {
             <StudioGenreQuizGame
               pool={pool}
               chronoMode={chronoMode}
+              xpMultiplier={xpMultiplier}
               confettiEnabled={preferences.confettiEnabled}
+              onRefreshPool={() => setDrawKey((k) => k + 1)}
               onBack={() => setActiveGame(null)}
             />
           ) : null}
@@ -542,15 +729,24 @@ function JeuxPage() {
             <TournamentGame
               pool={pool}
               confettiEnabled={preferences.confettiEnabled}
+              onRefreshPool={() => setDrawKey((k) => k + 1)}
               onBack={() => setActiveGame(null)}
             />
           ) : null}
 
           {activeGame === "blindtest" ? (
             <BlindTestGame
+              pool={pool}
               onFinish={(score, won) => {
-                recordGameRound("blindtest", "Blind Test OP/ED", score, Math.round(score / 10));
-                if (won) fireCelebration(preferences.confettiEnabled);
+                const outcome = recordGameRound(
+                  "blindtest",
+                  "Blind Test OP/ED",
+                  score,
+                  Math.round(score / 250),
+                  xpMultiplier,
+                );
+                setExternalOutcome(outcome);
+                if (won || outcome.rankedUp) fireCelebration(preferences.confettiEnabled);
               }}
             />
           ) : null}
@@ -558,25 +754,54 @@ function JeuxPage() {
           {activeGame === "characters" ? (
             <CharacterQuizGame
               onFinish={(score, won) => {
-                recordGameRound(
+                const outcome = recordGameRound(
                   "characters",
                   "Devine le Personnage",
                   score,
-                  Math.round(score / 10),
+                  Math.round(score / 200),
+                  xpMultiplier,
                 );
-                if (won) fireCelebration(preferences.confettiEnabled);
+                setExternalOutcome(outcome);
+                if (won || outcome.rankedUp) fireCelebration(preferences.confettiEnabled);
               }}
             />
           ) : null}
 
           {activeGame === "daily" ? (
             <DailyChallengeGame
-              pool={pool}
+              pool={dailyPool}
               onFinish={(score, won) => {
-                recordGameRound("daily", "Défi du Jour", score, Math.round(score / 8));
-                if (won) fireCelebration(preferences.confettiEnabled);
+                const outcome = recordGameRound(
+                  "daily",
+                  "Défi du Jour",
+                  score,
+                  Math.round(score / 250),
+                  xpMultiplier,
+                );
+                setExternalOutcome(outcome);
+                if (won || outcome.rankedUp) fireCelebration(preferences.confettiEnabled);
               }}
             />
+          ) : null}
+
+          {externalOutcome &&
+          (activeGame === "blindtest" || activeGame === "characters" || activeGame === "daily") ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 px-5 py-3.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-foreground">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <span>+{externalOutcome.xpGain} XP ajoutés</span>
+                {externalOutcome.rankedUp ? (
+                  <span className="rounded-full bg-primary px-2.5 py-0.5 text-[11px] text-primary-foreground">
+                    Rang supérieur : Rang {externalOutcome.nextRank.level} ·{" "}
+                    {externalOutcome.nextRank.label} !
+                  </span>
+                ) : null}
+              </div>
+              <span className="font-mono text-muted-foreground tabular-nums">
+                Rang {externalOutcome.nextRank.level}/{externalOutcome.nextRank.maxLevel} ·{" "}
+                {externalOutcome.nextRank.progressPct}%
+              </span>
+            </div>
           ) : null}
         </div>
       )}
@@ -591,6 +816,7 @@ function GameFinishCard({
   title,
   score,
   subtitle,
+  outcome,
   encountered,
   onReplay,
   onBack,
@@ -598,6 +824,7 @@ function GameFinishCard({
   title: string;
   score: number;
   subtitle: string;
+  outcome?: GameRoundOutcome | null;
   encountered: Media[];
   onReplay: () => void;
   onBack: () => void;
@@ -612,6 +839,21 @@ function GameFinishCard({
         {score} points
       </p>
       <p className="mt-1.5 text-xs text-muted-foreground">{subtitle}</p>
+      {outcome ? (
+        <div className="mx-auto mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs">
+          <span className="font-mono font-semibold text-primary tabular-nums">
+            +{outcome.xpGain} XP
+          </span>
+          <span aria-hidden="true" className="text-muted-foreground">
+            ·
+          </span>
+          <span className="font-medium text-foreground">
+            {outcome.rankedUp
+              ? `Rang supérieur ! Rang ${outcome.nextRank.level}/${outcome.nextRank.maxLevel} · ${outcome.nextRank.label}`
+              : `Rang ${outcome.nextRank.level}/${outcome.nextRank.maxLevel} (${outcome.nextRank.progressPct}%)`}
+          </span>
+        </div>
+      ) : null}
 
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <button
@@ -620,7 +862,7 @@ function GameFinishCard({
           className="nx-gradient-btn inline-flex h-11 items-center gap-2 rounded-full px-6 text-xs font-semibold"
         >
           <RotateCcw className="h-4 w-4" />
-          Rejouer
+          Rejouer (nouveau tirage)
         </button>
         <button
           type="button"
@@ -668,12 +910,16 @@ function GameFinishCard({
 function BlurGuessGame({
   pool,
   chronoMode,
+  xpMultiplier = 1,
   confettiEnabled,
+  onRefreshPool,
   onBack,
 }: {
   pool: Media[];
   chronoMode: boolean;
+  xpMultiplier?: number;
   confettiEnabled: boolean;
+  onRefreshPool?: () => void;
   onBack: () => void;
 }) {
   const TOTAL = 5;
@@ -688,6 +934,7 @@ function BlurGuessGame({
   const [hiddenIds, setHiddenIds] = useState<number[]>([]);
   const [timeLeft, setTimeLeft] = useState(15);
   const [finished, setFinished] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<GameRoundOutcome | null>(null);
 
   const rounds = useMemo(() => {
     void seed;
@@ -737,8 +984,9 @@ function BlurGuessGame({
 
   const nextRound = () => {
     if (roundIdx + 1 >= rounds.length) {
-      recordGameRound("blur", "Image Floutée", score, bestStreak);
-      if (score >= 300) fireCelebration(confettiEnabled);
+      const outcome = recordGameRound("blur", "Image Floutée", score, bestStreak, xpMultiplier);
+      setLastOutcome(outcome);
+      if (score >= 300 || outcome.rankedUp) fireCelebration(confettiEnabled);
       setFinished(true);
       return;
     }
@@ -750,6 +998,7 @@ function BlurGuessGame({
   };
 
   const replay = () => {
+    onRefreshPool?.();
     setSeed((s) => s + 1);
     setRoundIdx(0);
     setBlurStep(0);
@@ -761,6 +1010,7 @@ function BlurGuessGame({
     setHiddenIds([]);
     setTimeLeft(15);
     setFinished(false);
+    setLastOutcome(null);
   };
 
   if (finished) {
@@ -768,7 +1018,8 @@ function BlurGuessGame({
       <GameFinishCard
         title="Partie terminée !"
         score={score}
-        subtitle={`Meilleure série : ${bestStreak} · +${Math.max(10, score)} XP gagnés`}
+        subtitle={`Meilleure série : ${bestStreak}`}
+        outcome={lastOutcome}
         encountered={rounds.map((r) => r.target)}
         onReplay={replay}
         onBack={onBack}
@@ -776,7 +1027,23 @@ function BlurGuessGame({
     );
   }
 
-  if (!current) return null;
+  if (!current) {
+    return (
+      <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          Pas assez d'animés dans ce tirage pour lancer la partie.
+        </p>
+        <button
+          type="button"
+          onClick={() => onRefreshPool?.()}
+          className="nx-gradient-btn mt-4 inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Nouveau tirage AniList
+        </button>
+      </div>
+    );
+  }
 
   const blurPx = selectedId !== null ? 0 : blurStep === 0 ? 24 : blurStep === 1 ? 13 : 5;
   const potentialPts = blurStep === 0 ? 150 : blurStep === 1 ? 100 : 60;
@@ -903,10 +1170,12 @@ function BlurGuessGame({
 function HigherLowerGame({
   pool,
   confettiEnabled,
+  onRefreshPool,
   onBack,
 }: {
   pool: Media[];
   confettiEnabled: boolean;
+  onRefreshPool?: () => void;
   onBack: () => void;
 }) {
   const scoredPool = useMemo(
@@ -918,6 +1187,13 @@ function HigherLowerGame({
   const [streak, setStreak] = useState(0);
   const [reveal, setReveal] = useState<"idle" | "win" | "lose">("idle");
   const [finished, setFinished] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<GameRoundOutcome | null>(null);
+
+  useEffect(() => {
+    if (index === 0 && streak === 0 && reveal === "idle" && !finished) {
+      setDeck(shuffle(scoredPool));
+    }
+  }, [scoredPool, index, streak, reveal, finished]);
 
   const left = deck[index];
   const right = deck[index + 1];
@@ -934,7 +1210,8 @@ function HigherLowerGame({
       setReveal("win");
       window.setTimeout(() => {
         if (index + 2 >= deck.length) {
-          recordGameRound("higher", "Plus ou Moins", nextStreak * 80, nextStreak);
+          const outcome = recordGameRound("higher", "Plus ou Moins", nextStreak * 80, nextStreak);
+          setLastOutcome(outcome);
           fireCelebration(confettiEnabled);
           setFinished(true);
         } else {
@@ -945,17 +1222,20 @@ function HigherLowerGame({
     } else {
       setReveal("lose");
       const pts = streak * 80;
-      recordGameRound("higher", "Plus ou Moins", pts, streak);
-      if (streak >= 5) fireCelebration(confettiEnabled);
+      const outcome = recordGameRound("higher", "Plus ou Moins", pts, streak);
+      setLastOutcome(outcome);
+      if (streak >= 5 || outcome.rankedUp) fireCelebration(confettiEnabled);
     }
   };
 
   const replay = () => {
+    onRefreshPool?.();
     setDeck(shuffle(scoredPool));
     setIndex(0);
     setStreak(0);
     setReveal("idle");
     setFinished(false);
+    setLastOutcome(null);
   };
 
   if (finished || reveal === "lose") {
@@ -964,6 +1244,7 @@ function HigherLowerGame({
         title={reveal === "lose" ? "Série stoppée !" : "Incroyable parcours !"}
         score={streak * 80}
         subtitle={`Tu as enchaîné ${streak} bonne${streak > 1 ? "s" : ""} réponse${streak > 1 ? "s" : ""} de suite.`}
+        outcome={lastOutcome}
         encountered={deck.slice(0, Math.min(index + 2, 6))}
         onReplay={replay}
         onBack={onBack}
@@ -971,7 +1252,23 @@ function HigherLowerGame({
     );
   }
 
-  if (!left || !right) return null;
+  if (!left || !right) {
+    return (
+      <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          Pas assez d'animés notés dans ce tirage pour comparer.
+        </p>
+        <button
+          type="button"
+          onClick={() => onRefreshPool?.()}
+          className="nx-gradient-btn mt-4 inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Nouveau tirage AniList
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-7">
@@ -1045,12 +1342,16 @@ function HigherLowerGame({
 function YearQuizGame({
   pool,
   chronoMode,
+  xpMultiplier = 1,
   confettiEnabled,
+  onRefreshPool,
   onBack,
 }: {
   pool: Media[];
   chronoMode: boolean;
+  xpMultiplier?: number;
   confettiEnabled: boolean;
+  onRefreshPool?: () => void;
   onBack: () => void;
 }) {
   const TOTAL = 6;
@@ -1062,6 +1363,7 @@ function YearQuizGame({
   const [chosen, setChosen] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState(15);
   const [finished, setFinished] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<GameRoundOutcome | null>(null);
 
   const rounds = useMemo(() => {
     void seed;
@@ -1121,8 +1423,9 @@ function YearQuizGame({
 
   const next = () => {
     if (idx + 1 >= rounds.length) {
-      recordGameRound("year", "Année de Sortie", score, bestStreak);
-      if (score >= 400) fireCelebration(confettiEnabled);
+      const outcome = recordGameRound("year", "Année de Sortie", score, bestStreak, xpMultiplier);
+      setLastOutcome(outcome);
+      if (score >= 400 || outcome.rankedUp) fireCelebration(confettiEnabled);
       setFinished(true);
       return;
     }
@@ -1132,6 +1435,7 @@ function YearQuizGame({
   };
 
   const replay = () => {
+    onRefreshPool?.();
     setSeed((s) => s + 1);
     setIdx(0);
     setScore(0);
@@ -1140,6 +1444,7 @@ function YearQuizGame({
     setChosen(null);
     setTimeLeft(15);
     setFinished(false);
+    setLastOutcome(null);
   };
 
   if (finished) {
@@ -1148,13 +1453,30 @@ function YearQuizGame({
         title="Quiz Années terminé !"
         score={score}
         subtitle={`Meilleur combo : ×${Math.min(3, Math.max(1, bestStreak))} · Série de ${bestStreak}`}
+        outcome={lastOutcome}
         encountered={rounds.map((r) => r.target)}
         onReplay={replay}
         onBack={onBack}
       />
     );
   }
-  if (!current) return null;
+  if (!current) {
+    return (
+      <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          Pas assez d'animés datés dans ce tirage pour lancer le quiz.
+        </p>
+        <button
+          type="button"
+          onClick={() => onRefreshPool?.()}
+          className="nx-gradient-btn mt-4 inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Nouveau tirage AniList
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-7">
@@ -1237,12 +1559,16 @@ function YearQuizGame({
 function SynopsisQuizGame({
   pool,
   chronoMode,
+  xpMultiplier = 1,
   confettiEnabled,
+  onRefreshPool,
   onBack,
 }: {
   pool: Media[];
   chronoMode: boolean;
+  xpMultiplier?: number;
   confettiEnabled: boolean;
+  onRefreshPool?: () => void;
   onBack: () => void;
 }) {
   const TOTAL = 5;
@@ -1254,6 +1580,7 @@ function SynopsisQuizGame({
   const [chosen, setChosen] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState(15);
   const [finished, setFinished] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<GameRoundOutcome | null>(null);
 
   const rounds = useMemo(() => {
     void seed;
@@ -1307,8 +1634,15 @@ function SynopsisQuizGame({
 
   const next = () => {
     if (idx + 1 >= rounds.length) {
-      recordGameRound("synopsis", "Devine le Synopsis", score, bestStreak);
-      if (score >= 360) fireCelebration(confettiEnabled);
+      const outcome = recordGameRound(
+        "synopsis",
+        "Devine le Synopsis",
+        score,
+        bestStreak,
+        xpMultiplier,
+      );
+      setLastOutcome(outcome);
+      if (score >= 360 || outcome.rankedUp) fireCelebration(confettiEnabled);
       setFinished(true);
       return;
     }
@@ -1318,6 +1652,7 @@ function SynopsisQuizGame({
   };
 
   const replay = () => {
+    onRefreshPool?.();
     setSeed((s) => s + 1);
     setIdx(0);
     setScore(0);
@@ -1326,6 +1661,7 @@ function SynopsisQuizGame({
     setChosen(null);
     setTimeLeft(15);
     setFinished(false);
+    setLastOutcome(null);
   };
 
   if (finished) {
@@ -1334,13 +1670,30 @@ function SynopsisQuizGame({
         title="Quiz Synopsis terminé !"
         score={score}
         subtitle={`Meilleure série : ${bestStreak} · Tu connais tes classiques !`}
+        outcome={lastOutcome}
         encountered={rounds.map((r) => r.target)}
         onReplay={replay}
         onBack={onBack}
       />
     );
   }
-  if (!current) return null;
+  if (!current) {
+    return (
+      <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          Pas assez de synopsis exploitables dans ce tirage.
+        </p>
+        <button
+          type="button"
+          onClick={() => onRefreshPool?.()}
+          className="nx-gradient-btn mt-4 inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Nouveau tirage AniList
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-7">
@@ -1420,12 +1773,16 @@ function SynopsisQuizGame({
 function StudioGenreQuizGame({
   pool,
   chronoMode,
+  xpMultiplier = 1,
   confettiEnabled,
+  onRefreshPool,
   onBack,
 }: {
   pool: Media[];
   chronoMode: boolean;
+  xpMultiplier?: number;
   confettiEnabled: boolean;
+  onRefreshPool?: () => void;
   onBack: () => void;
 }) {
   const TOTAL = 6;
@@ -1437,6 +1794,7 @@ function StudioGenreQuizGame({
   const [chosen, setChosen] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState(15);
   const [finished, setFinished] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<GameRoundOutcome | null>(null);
 
   const rounds = useMemo(() => {
     void seed;
@@ -1513,8 +1871,15 @@ function StudioGenreQuizGame({
 
   const next = () => {
     if (idx + 1 >= rounds.length) {
-      recordGameRound("studio", "Studios & Intrus", score, bestStreak);
-      if (score >= 330) fireCelebration(confettiEnabled);
+      const outcome = recordGameRound(
+        "studio",
+        "Studios & Intrus",
+        score,
+        bestStreak,
+        xpMultiplier,
+      );
+      setLastOutcome(outcome);
+      if (score >= 330 || outcome.rankedUp) fireCelebration(confettiEnabled);
       setFinished(true);
       return;
     }
@@ -1524,6 +1889,7 @@ function StudioGenreQuizGame({
   };
 
   const replay = () => {
+    onRefreshPool?.();
     setSeed((s) => s + 1);
     setIdx(0);
     setScore(0);
@@ -1532,6 +1898,7 @@ function StudioGenreQuizGame({
     setChosen(null);
     setTimeLeft(15);
     setFinished(false);
+    setLastOutcome(null);
   };
 
   if (finished) {
@@ -1540,13 +1907,30 @@ function StudioGenreQuizGame({
         title="Quiz Expert terminé !"
         score={score}
         subtitle={`Meilleure série : ${bestStreak} · Belle culture animation !`}
+        outcome={lastOutcome}
         encountered={rounds.map((r) => r.target)}
         onReplay={replay}
         onBack={onBack}
       />
     );
   }
-  if (!current) return null;
+  if (!current) {
+    return (
+      <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          Pas assez d'animés complets dans ce tirage pour le quiz studio.
+        </p>
+        <button
+          type="button"
+          onClick={() => onRefreshPool?.()}
+          className="nx-gradient-btn mt-4 inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Nouveau tirage AniList
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-7">
@@ -1623,10 +2007,12 @@ function StudioGenreQuizGame({
 function TournamentGame({
   pool,
   confettiEnabled,
+  onRefreshPool,
   onBack,
 }: {
   pool: Media[];
   confettiEnabled: boolean;
+  onRefreshPool?: () => void;
   onBack: () => void;
 }) {
   const [seed, setSeed] = useState(0);
@@ -1634,6 +2020,13 @@ function TournamentGame({
   const [winners, setWinners] = useState<Media[]>([]);
   const [pairIdx, setPairIdx] = useState(0);
   const [champion, setChampion] = useState<Media | null>(null);
+  const [lastOutcome, setLastOutcome] = useState<GameRoundOutcome | null>(null);
+
+  useEffect(() => {
+    if (pairIdx === 0 && winners.length === 0 && !champion) {
+      setRoundList(shuffle(pool).slice(0, 8));
+    }
+  }, [pool, pairIdx, winners.length, champion]);
 
   const stageLabel =
     roundList.length === 8
@@ -1657,7 +2050,8 @@ function TournamentGame({
 
     if (nextWinners.length === 1) {
       setChampion(nextWinners[0]!);
-      recordGameRound("tournament", "Tournoi 1v1", 250, 7);
+      const outcome = recordGameRound("tournament", "Tournoi 1v1", 250, 7);
+      setLastOutcome(outcome);
       fireCelebration(confettiEnabled);
       return;
     }
@@ -1668,11 +2062,13 @@ function TournamentGame({
   };
 
   const replay = () => {
+    onRefreshPool?.();
     setSeed((s) => s + 1);
     setRoundList(shuffle(pool).slice(0, 8));
     setWinners([]);
     setPairIdx(0);
     setChampion(null);
+    setLastOutcome(null);
   };
 
   void seed;
@@ -1682,8 +2078,15 @@ function TournamentGame({
       <div className="rounded-3xl border border-primary/35 bg-surface p-6 text-center sm:p-8">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-3.5 py-1 text-xs font-semibold text-primary">
           <Sparkles className="h-3.5 w-3.5" />
-          Champion du Tournoi (+250 XP)
+          Champion du Tournoi (+{lastOutcome?.xpGain ?? 250} XP)
         </span>
+        {lastOutcome ? (
+          <p className="mt-2 font-mono text-xs text-muted-foreground tabular-nums">
+            {lastOutcome.rankedUp
+              ? `Rang supérieur ! Rang ${lastOutcome.nextRank.level}/${lastOutcome.nextRank.maxLevel} · ${lastOutcome.nextRank.label}`
+              : `Rang ${lastOutcome.nextRank.level}/${lastOutcome.nextRank.maxLevel} · ${lastOutcome.nextRank.label} (${lastOutcome.nextRank.progressPct}%)`}
+          </p>
+        ) : null}
         <img
           src={champion.coverImage.extraLarge ?? champion.coverImage.large ?? ""}
           alt={titleOf(champion)}
@@ -1726,7 +2129,23 @@ function TournamentGame({
     );
   }
 
-  if (!left || !right) return null;
+  if (!left || !right) {
+    return (
+      <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          Pas assez d'animés dans ce tirage pour former un tableau de 8.
+        </p>
+        <button
+          type="button"
+          onClick={() => onRefreshPool?.()}
+          className="nx-gradient-btn mt-4 inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          Nouveau tirage AniList
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-7">

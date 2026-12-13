@@ -546,6 +546,88 @@ export const browseQuery = (p: BrowseParams) =>
     },
   });
 
+function randomIntInclusive(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function shuffleArray<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j]!;
+    arr[j] = tmp!;
+  }
+  return arr;
+}
+
+export async function fetchRandomAnimePool(): Promise<Media[]> {
+  const randomGenre = GENRES[Math.floor(Math.random() * GENRES.length)]?.value;
+  const secondarySort = (["SCORE_DESC", "FAVOURITES_DESC", "TRENDING_DESC"] as const)[
+    Math.floor(Math.random() * 3)
+  ]!;
+
+  const popularPage = randomIntInclusive(1, 24);
+  const secondaryPage =
+    secondarySort === "TRENDING_DESC" ? randomIntInclusive(1, 4) : randomIntInclusive(1, 18);
+  const genrePage = randomIntInclusive(1, 4);
+
+  const gql = `query ($page: Int, $perPage: Int, $sort: [MediaSort], $genre: String, $popMin: Int, $scoreMin: Int) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: $sort, genre: $genre, popularity_greater: $popMin, averageScore_greater: $scoreMin) {
+        ${MEDIA_FIELDS}
+      }
+    }
+  }`;
+
+  const results = await Promise.allSettled([
+    anilist<{ Page: { media: Media[] } }>(gql, {
+      page: popularPage,
+      perPage: 40,
+      sort: ["POPULARITY_DESC"],
+      popMin: 3500,
+      scoreMin: 58,
+    }),
+    anilist<{ Page: { media: Media[] } }>(gql, {
+      page: secondaryPage,
+      perPage: 40,
+      sort: [secondarySort],
+      popMin: secondarySort === "TRENDING_DESC" ? undefined : 2500,
+      scoreMin: secondarySort === "TRENDING_DESC" ? undefined : 60,
+    }),
+    randomGenre
+      ? anilist<{ Page: { media: Media[] } }>(gql, {
+          page: genrePage,
+          perPage: 30,
+          sort: ["POPULARITY_DESC"],
+          genre: randomGenre,
+          popMin: 2500,
+          scoreMin: 55,
+        })
+      : Promise.resolve({ Page: { media: [] } }),
+  ]);
+
+  const map = new Map<number, Media>();
+  for (const res of results) {
+    if (res.status !== "fulfilled") continue;
+    for (const m of res.value.Page.media) {
+      if (m && m.id && (m.coverImage.extraLarge || m.coverImage.large)) {
+        map.set(m.id, m);
+      }
+    }
+  }
+
+  return shuffleArray(Array.from(map.values()));
+}
+
+export const randomGamePoolQuery = (drawKey: number) =>
+  queryOptions({
+    queryKey: ["anilist", "random-game-pool", drawKey],
+    staleTime: 1000 * 60 * 5,
+    retry: 1,
+    queryFn: fetchRandomAnimePool,
+  });
+
 export const searchQuery = (search: string) =>
   queryOptions({
     queryKey: ["anilist", "search", search],

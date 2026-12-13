@@ -25,6 +25,7 @@ import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { Logo } from "@/components/nocturia/Logo";
 import {
   ANIME_QUOTES,
+  BADGE_RARITY_META,
   BINGO_SQUARES,
   computeNocturiaBadges,
   getPlayerRank,
@@ -35,6 +36,7 @@ import {
 } from "@/lib/nocturia-extras";
 import { useAllAnimeNotes } from "@/lib/anime-notes";
 import { useAuth } from "@/lib/auth";
+import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -128,6 +130,7 @@ function Communaute() {
   });
 
   const { user } = useAuth();
+  const { watchList } = useProfile();
   const allNotes = useAllAnimeNotes();
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [copiedQuote, setCopiedQuote] = useState(false);
@@ -264,12 +267,19 @@ function Communaute() {
   };
 
   const rank = getPlayerRank(extras.gameStats.totalXp);
-  const badgesUnlocked = computeNocturiaBadges({
-    watchListCount: 0,
-    episodesWatched: 0,
+  const episodesWatched = watchList.reduce((sum, e) => sum + e.episode, 0);
+  const allBadges = computeNocturiaBadges({
+    watchListCount: watchList.length,
+    episodesWatched,
     notesCount: Object.keys(allNotes).length,
     extras,
-  }).filter((b) => b.unlocked).length;
+  });
+  const badgesUnlocked = allBadges.filter((b) => b.unlocked).length;
+  const highestBadgeRarity = allBadges
+    .filter((b) => b.unlocked)
+    .sort(
+      (a, b) => BADGE_RARITY_META[b.rarity].order - BADGE_RARITY_META[a.rarity].order,
+    )[0]?.rarity;
 
   const quote = ANIME_QUOTES[quoteIdx % ANIME_QUOTES.length]!;
 
@@ -286,10 +296,10 @@ function Communaute() {
   const handleCopyMemberCard = async () => {
     const text = [
       `Carte Membre Nocturia`,
-      `Rang Arcade : ${rank.label} (Niv. ${rank.level} · ${extras.gameStats.totalXp} XP)`,
+      `Rang Arcade : Rang ${rank.level}/${rank.maxLevel} · ${rank.label} (${extras.gameStats.totalXp.toLocaleString("fr-FR")} XP)`,
       `Série de visites : ${extras.streakDays} jour${extras.streakDays > 1 ? "s" : ""} (record ${extras.bestStreakDays}j)`,
       `Bingo saisonnier : ${extras.bingoChecked.length}/9 cases (${bingoLinesCompleted} ligne${bingoLinesCompleted > 1 ? "s" : ""})`,
-      `Badges débloqués : ${badgesUnlocked}/12`,
+      `Badges débloqués : ${badgesUnlocked}/${allBadges.length}${highestBadgeRarity ? ` (Max : ${BADGE_RARITY_META[highestBadgeRarity].label})` : ""}`,
     ].join("\n");
     try {
       await navigator.clipboard.writeText(text);
@@ -651,11 +661,11 @@ function Communaute() {
             <div className="mt-5 grid grid-cols-3 gap-3">
               <div className="rounded-2xl border border-white/[0.08] bg-background/55 p-3">
                 <span className="block text-[11px] text-muted-foreground">Rang Arcade</span>
-                <span className="mt-1 block truncate text-xs font-semibold text-foreground">
-                  {rank.label}
+                <span className="mt-1 block truncate text-xs font-semibold text-foreground tabular-nums">
+                  {rank.level}/{rank.maxLevel} · {rank.label}
                 </span>
                 <span className="font-mono text-[11px] text-primary tabular-nums">
-                  {extras.gameStats.totalXp} XP
+                  {extras.gameStats.totalXp.toLocaleString("fr-FR")} XP
                 </span>
               </div>
               <div className="rounded-2xl border border-white/[0.08] bg-background/55 p-3">
@@ -671,9 +681,20 @@ function Communaute() {
               <div className="rounded-2xl border border-white/[0.08] bg-background/55 p-3">
                 <span className="block text-[11px] text-muted-foreground">Trophées</span>
                 <span className="mt-1 block font-mono text-sm font-semibold text-foreground tabular-nums">
-                  {badgesUnlocked} / 12
+                  {badgesUnlocked} / {allBadges.length}
                 </span>
-                <span className="block text-[10px] text-muted-foreground">débloqués</span>
+                <span
+                  className={cn(
+                    "block text-[10px]",
+                    highestBadgeRarity
+                      ? BADGE_RARITY_META[highestBadgeRarity].textClass
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {highestBadgeRarity
+                    ? `Max : ${BADGE_RARITY_META[highestBadgeRarity].label}`
+                    : "débloqués"}
+                </span>
               </div>
             </div>
           </section>

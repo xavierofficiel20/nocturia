@@ -388,13 +388,191 @@ export function setYearlyGoalEpisodes(goal: number): void {
   updateExtras((prev) => ({ ...prev, yearlyGoalEpisodes: safe }));
 }
 
+export const MAX_PLAYER_RANK = 100;
+
+export type BadgeRarity = "common" | "rare" | "epic" | "legendary" | "mythic";
+
+export type BadgeCategory = "library" | "arcade" | "community" | "mastery";
+
+export interface BadgeRarityMeta {
+  id: BadgeRarity;
+  label: string;
+  order: number;
+  textClass: string;
+  borderClass: string;
+  bgClass: string;
+  iconBgClass: string;
+  glowClass: string;
+}
+
+export const BADGE_RARITY_ORDER: readonly BadgeRarity[] = [
+  "common",
+  "rare",
+  "epic",
+  "legendary",
+  "mythic",
+] as const;
+
+export const BADGE_RARITY_META: Record<BadgeRarity, BadgeRarityMeta> = {
+  common: {
+    id: "common",
+    label: "Commun",
+    order: 1,
+    textClass: "text-zinc-300",
+    borderClass: "border-zinc-400/25",
+    bgClass: "bg-zinc-400/8",
+    iconBgClass: "bg-zinc-300/20 text-zinc-100",
+    glowClass: "",
+  },
+  rare: {
+    id: "rare",
+    label: "Rare",
+    order: 2,
+    textClass: "text-sky-300",
+    borderClass: "border-sky-400/35",
+    bgClass: "bg-sky-500/10",
+    iconBgClass: "bg-sky-400/25 text-sky-100",
+    glowClass: "shadow-[0_12px_28px_-18px_rgba(56,189,248,0.55)]",
+  },
+  epic: {
+    id: "epic",
+    label: "Épique",
+    order: 3,
+    textClass: "text-violet-300",
+    borderClass: "border-violet-400/45",
+    bgClass: "bg-violet-500/12",
+    iconBgClass: "bg-violet-500 text-white",
+    glowClass: "shadow-[0_14px_32px_-16px_rgba(139,92,246,0.6)]",
+  },
+  legendary: {
+    id: "legendary",
+    label: "Légendaire",
+    order: 4,
+    textClass: "text-amber-300",
+    borderClass: "border-amber-400/50",
+    bgClass: "bg-amber-500/12",
+    iconBgClass: "bg-amber-400 text-amber-950",
+    glowClass: "shadow-[0_16px_36px_-14px_rgba(251,191,36,0.5)]",
+  },
+  mythic: {
+    id: "mythic",
+    label: "Mythique",
+    order: 5,
+    textClass: "text-rose-300",
+    borderClass: "border-rose-400/55",
+    bgClass: "bg-gradient-to-br from-rose-500/16 via-fuchsia-500/12 to-amber-500/10",
+    iconBgClass: "bg-gradient-to-br from-rose-400 via-fuchsia-500 to-amber-400 text-white",
+    glowClass: "shadow-[0_18px_42px_-14px_rgba(244,63,94,0.6)]",
+  },
+};
+
+export function getRankStepXp(level: number): number {
+  const safe = Math.max(1, Math.min(MAX_PLAYER_RANK - 1, Math.floor(level)));
+  const n = safe - 1;
+  return Math.round((80 + 18 * n + 0.14 * n * n) / 10) * 10;
+}
+
+const RANK_THRESHOLDS: readonly number[] = (() => {
+  const arr: number[] = [0]; // index 0 -> level 1 starts at 0 XP
+  let acc = 0;
+  for (let lvl = 1; lvl < MAX_PLAYER_RANK; lvl += 1) {
+    acc += getRankStepXp(lvl);
+    arr.push(acc);
+  }
+  return arr;
+})();
+
+export function getRankMinXp(level: number): number {
+  const idx = Math.max(1, Math.min(MAX_PLAYER_RANK, Math.floor(level))) - 1;
+  return RANK_THRESHOLDS[idx] ?? 0;
+}
+
+const RANK_TIERS: readonly { minLevel: number; label: string; tierColor: string }[] = [
+  { minLevel: 100, label: "Divinité Nocturia", tierColor: "text-rose-300" },
+  { minLevel: 90, label: "Empereur Nocturia", tierColor: "text-amber-300" },
+  { minLevel: 80, label: "Souverain d'Obsidienne", tierColor: "text-fuchsia-300" },
+  { minLevel: 70, label: "Archiviste Céleste", tierColor: "text-amber-200" },
+  { minLevel: 60, label: "Maître Sakuga", tierColor: "text-rose-300" },
+  { minLevel: 50, label: "Sensei Cinéma", tierColor: "text-violet-300" },
+  { minLevel: 40, label: "Érudit d'Animation", tierColor: "text-indigo-300" },
+  { minLevel: 30, label: "Cinéphile Nocturne", tierColor: "text-emerald-300" },
+  { minLevel: 20, label: "Otaku Confirmé", tierColor: "text-sky-300" },
+  { minLevel: 10, label: "Explorateur", tierColor: "text-amber-300/90" },
+  { minLevel: 1, label: "Novice", tierColor: "text-zinc-300" },
+];
+
+export interface PlayerRankInfo {
+  level: number;
+  maxLevel: number;
+  isMaxRank: boolean;
+  label: string;
+  tierColor: string;
+  currentLevelXp: number;
+  nextXp: number;
+  xpInLevel: number;
+  xpForNextLevel: number;
+  xpRemaining: number;
+  progressPct: number;
+}
+
+export function getPlayerRank(rawXp: number): PlayerRankInfo {
+  const xp = Math.max(0, Number.isFinite(rawXp) ? Math.floor(rawXp) : 0);
+  let level = 1;
+  for (let i = RANK_THRESHOLDS.length - 1; i >= 0; i -= 1) {
+    if (xp >= (RANK_THRESHOLDS[i] ?? 0)) {
+      level = i + 1;
+      break;
+    }
+  }
+  const isMaxRank = level >= MAX_PLAYER_RANK;
+  const currentLevelXp = getRankMinXp(level);
+  const nextXp = isMaxRank ? currentLevelXp : getRankMinXp(level + 1);
+  const xpForNextLevel = isMaxRank ? 0 : Math.max(1, nextXp - currentLevelXp);
+  const xpInLevel = isMaxRank ? 0 : Math.max(0, xp - currentLevelXp);
+  const xpRemaining = isMaxRank ? 0 : Math.max(0, nextXp - xp);
+  const progressPct = isMaxRank
+    ? 100
+    : Math.min(100, Math.max(0, Math.round((xpInLevel / xpForNextLevel) * 100)));
+
+  const tier = RANK_TIERS.find((t) => level >= t.minLevel) ?? RANK_TIERS[RANK_TIERS.length - 1]!;
+
+  return {
+    level,
+    maxLevel: MAX_PLAYER_RANK,
+    isMaxRank,
+    label: tier.label,
+    tierColor: tier.tierColor,
+    currentLevelXp,
+    nextXp,
+    xpInLevel,
+    xpForNextLevel,
+    xpRemaining,
+    progressPct,
+  };
+}
+
+export interface GameRoundOutcome {
+  xpGain: number;
+  prevRank: PlayerRankInfo;
+  nextRank: PlayerRankInfo;
+  rankedUp: boolean;
+  totalXp: number;
+}
+
 export function recordGameRound(
   gameId: string,
   gameLabel: string,
   score: number,
   streak: number,
-): void {
-  const xpGain = Math.max(10, score);
+  xpMultiplier = 1,
+): GameRoundOutcome {
+  const safeMult = Number.isFinite(xpMultiplier) && xpMultiplier > 0 ? xpMultiplier : 1;
+  const xpGain = Math.max(10, Math.round(Math.max(10, score) * safeMult));
+  const current = readExtras();
+  const prevRank = getPlayerRank(current.gameStats.totalXp);
+  const nextTotalXp = current.gameStats.totalXp + xpGain;
+  const nextRank = getPlayerRank(nextTotalXp);
+
   updateExtras((prev) => {
     const prevBest = prev.gameStats.bestScores[gameId] ?? 0;
     const round: GameRoundRecord = {
@@ -418,6 +596,14 @@ export function recordGameRound(
       },
     };
   });
+
+  return {
+    xpGain,
+    prevRank,
+    nextRank,
+    rankedUp: nextRank.level > prevRank.level,
+    totalXp: nextTotalXp,
+  };
 }
 
 export function voteInPoll(pollId: string, optionId: string): void {
@@ -449,19 +635,14 @@ export function setGlobalSleepTimer(minutes: number): void {
   window.dispatchEvent(new CustomEvent(SLEEP_TIMER_EVENT, { detail: { endsAt, minutes } }));
 }
 
-export function getPlayerRank(xp: number): { label: string; nextXp: number; level: number } {
-  if (xp >= 2500) return { label: "Empereur Nocturia", nextXp: 5000, level: 5 };
-  if (xp >= 1200) return { label: "Sensei Cinéma", nextXp: 2500, level: 4 };
-  if (xp >= 500) return { label: "Otaku Confirmé", nextXp: 1200, level: 3 };
-  if (xp >= 150) return { label: "Explorateur", nextXp: 500, level: 2 };
-  return { label: "Novice", nextXp: 150, level: 1 };
-}
-
 export interface NocturiaBadge {
   id: string;
   title: string;
   desc: string;
+  rarity: BadgeRarity;
+  category: BadgeCategory;
   unlocked: boolean;
+  progress?: { current: number; target: number };
 }
 
 export function computeNocturiaBadges(input: {
@@ -472,80 +653,249 @@ export function computeNocturiaBadges(input: {
 }): NocturiaBadge[] {
   const { watchListCount, episodesWatched, notesCount, extras } = input;
   const taggedCount = Object.keys(extras.tagsByAnime).length;
-  return [
+  const momentsCount = Object.values(extras.momentsByAnime).reduce(
+    (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+    0,
+  );
+  const pollCount = Object.keys(extras.pollVotes).length;
+  const rank = getPlayerRank(extras.gameStats.totalXp);
+  const blindtestBest = extras.gameStats.bestScores["blindtest"] ?? 0;
+  const distinctGamesCount = Object.keys(extras.gameStats.bestScores).length;
+
+  const baseBadges: NocturiaBadge[] = [
+    // ─── Commun (6) ───
     {
       id: "first-step",
       title: "Premier Pas",
       desc: "Avoir au moins 1 animé dans Ma Liste",
+      rarity: "common",
+      category: "library",
       unlocked: watchListCount >= 1,
+      progress: { current: Math.min(1, watchListCount), target: 1 },
     },
     {
-      id: "collector",
-      title: "Collectionneur",
-      desc: "Suivre 10 animés ou plus",
-      unlocked: watchListCount >= 10,
-    },
-    {
-      id: "binge-watcher",
-      title: "Marathonien",
-      desc: "Regarder 25 épisodes au total",
-      unlocked: episodesWatched >= 25,
-    },
-    {
-      id: "veteran",
-      title: "Cinéphile Nocturne",
-      desc: "Regarder 100 épisodes au total",
-      unlocked: episodesWatched >= 100,
+      id: "gamer",
+      title: "Joueur d'Arcade",
+      desc: "Terminer une première partie dans les Mini-Jeux",
+      rarity: "common",
+      category: "arcade",
+      unlocked: extras.gameStats.gamesPlayed >= 1,
+      progress: { current: Math.min(1, extras.gameStats.gamesPlayed), target: 1 },
     },
     {
       id: "critic",
       title: "Critique Éclairé",
       desc: "Noter ou commenter un animé",
+      rarity: "common",
+      category: "library",
       unlocked: notesCount >= 1,
-    },
-    {
-      id: "curator",
-      title: "Archiviste",
-      desc: "Créer une collection personnalisée",
-      unlocked: extras.collections.length >= 1,
+      progress: { current: Math.min(1, notesCount), target: 1 },
     },
     {
       id: "tagger",
       title: "Étiqueteur Pro",
       desc: "Ajouter des tags personnels à un animé",
+      rarity: "common",
+      category: "library",
       unlocked: taggedCount >= 1,
-    },
-    {
-      id: "gamer",
-      title: "Joueur d'Arcade",
-      desc: "Terminer une partie dans les Mini-Jeux",
-      unlocked: extras.gameStats.gamesPlayed >= 1,
-    },
-    {
-      id: "quiz-master",
-      title: "Maître du Quiz",
-      desc: "Atteindre 500 XP aux Mini-Jeux",
-      unlocked: extras.gameStats.totalXp >= 500,
-    },
-    {
-      id: "streak-3",
-      title: "Habitué de la Salle",
-      desc: "Visiter Nocturia 3 jours de suite",
-      unlocked: extras.bestStreakDays >= 3,
+      progress: { current: Math.min(1, taggedCount), target: 1 },
     },
     {
       id: "community",
       title: "Voix du Public",
       desc: "Voter dans un sondage communautaire",
-      unlocked: Object.keys(extras.pollVotes).length >= 1,
+      rarity: "common",
+      category: "community",
+      unlocked: pollCount >= 1,
+      progress: { current: Math.min(1, pollCount), target: 1 },
+    },
+    {
+      id: "night-owl",
+      title: "Instant Culte",
+      desc: "Enregistrer un moment marquant sur un épisode",
+      rarity: "common",
+      category: "library",
+      unlocked: momentsCount >= 1,
+      progress: { current: Math.min(1, momentsCount), target: 1 },
+    },
+
+    // ─── Rare (6) ───
+    {
+      id: "collector",
+      title: "Collectionneur",
+      desc: "Suivre 10 animés ou plus",
+      rarity: "rare",
+      category: "library",
+      unlocked: watchListCount >= 10,
+      progress: { current: Math.min(10, watchListCount), target: 10 },
+    },
+    {
+      id: "binge-watcher",
+      title: "Marathonien",
+      desc: "Regarder 25 épisodes au total",
+      rarity: "rare",
+      category: "library",
+      unlocked: episodesWatched >= 25,
+      progress: { current: Math.min(25, episodesWatched), target: 25 },
+    },
+    {
+      id: "curator",
+      title: "Archiviste",
+      desc: "Créer une collection personnalisée",
+      rarity: "rare",
+      category: "library",
+      unlocked: extras.collections.length >= 1,
+      progress: { current: Math.min(1, extras.collections.length), target: 1 },
     },
     {
       id: "bingo",
       title: "Chasseur de Bingo",
       desc: "Cocher 3 cases du Bingo saisonnier",
+      rarity: "rare",
+      category: "community",
       unlocked: extras.bingoChecked.length >= 3,
+      progress: { current: Math.min(3, extras.bingoChecked.length), target: 3 },
+    },
+    {
+      id: "streak-3",
+      title: "Habitué de la Salle",
+      desc: "Visiter Nocturia 3 jours de suite",
+      rarity: "rare",
+      category: "community",
+      unlocked: extras.bestStreakDays >= 3,
+      progress: { current: Math.min(3, extras.bestStreakDays), target: 3 },
+    },
+    {
+      id: "rank-10",
+      title: "Initié de l'Arcade",
+      desc: "Atteindre le Rang 10 aux Mini-Jeux",
+      rarity: "rare",
+      category: "arcade",
+      unlocked: rank.level >= 10,
+      progress: { current: Math.min(10, rank.level), target: 10 },
+    },
+
+    // ─── Épique (6) ───
+    {
+      id: "veteran",
+      title: "Cinéphile Nocturne",
+      desc: "Regarder 100 épisodes au total",
+      rarity: "epic",
+      category: "library",
+      unlocked: episodesWatched >= 100,
+      progress: { current: Math.min(100, episodesWatched), target: 100 },
+    },
+    {
+      id: "quiz-master",
+      title: "Maître du Quiz",
+      desc: "Atteindre 2 500 XP aux Mini-Jeux",
+      rarity: "epic",
+      category: "arcade",
+      unlocked: extras.gameStats.totalXp >= 2500,
+      progress: { current: Math.min(2500, extras.gameStats.totalXp), target: 2500 },
+    },
+    {
+      id: "rank-25",
+      title: "Stratège d'Obsidienne",
+      desc: "Atteindre le Rang 25 aux Mini-Jeux",
+      rarity: "epic",
+      category: "arcade",
+      unlocked: rank.level >= 25,
+      progress: { current: Math.min(25, rank.level), target: 25 },
+    },
+    {
+      id: "streak-master",
+      title: "Série Implacable",
+      desc: "Enchaîner 8 bonnes réponses en Mini-Jeu",
+      rarity: "epic",
+      category: "arcade",
+      unlocked: extras.gameStats.bestStreak >= 8,
+      progress: { current: Math.min(8, extras.gameStats.bestStreak), target: 8 },
+    },
+    {
+      id: "melomane",
+      title: "Mélomane OP/ED",
+      desc: "Marquer 1 000 pts au Blind Test musical",
+      rarity: "epic",
+      category: "arcade",
+      unlocked: blindtestBest >= 1000,
+      progress: { current: Math.min(1000, blindtestBest), target: 1000 },
+    },
+    {
+      id: "curator-pro",
+      title: "Conservateur en Chef",
+      desc: "Créer 3 collections et suivre 25 animés",
+      rarity: "epic",
+      category: "library",
+      unlocked: extras.collections.length >= 3 && watchListCount >= 25,
+      progress: {
+        current: Math.min(3, extras.collections.length) + Math.min(25, watchListCount),
+        target: 28,
+      },
+    },
+
+    // ─── Légendaire (4) ───
+    {
+      id: "rank-50",
+      title: "Sensei de l'Arcade",
+      desc: "Atteindre le Rang 50 aux Mini-Jeux",
+      rarity: "legendary",
+      category: "arcade",
+      unlocked: rank.level >= 50,
+      progress: { current: Math.min(50, rank.level), target: 50 },
+    },
+    {
+      id: "grand-marathon",
+      title: "Légende du Visionnage",
+      desc: "Regarder 300 épisodes au total",
+      rarity: "legendary",
+      category: "library",
+      unlocked: episodesWatched >= 300,
+      progress: { current: Math.min(300, episodesWatched), target: 300 },
+    },
+    {
+      id: "polyvalent",
+      title: "Champion Polyvalent",
+      desc: "Jouer à au moins 6 modes de Mini-Jeux différents",
+      rarity: "legendary",
+      category: "arcade",
+      unlocked: distinctGamesCount >= 6,
+      progress: { current: Math.min(6, distinctGamesCount), target: 6 },
+    },
+    {
+      id: "streak-14",
+      title: "Dévouement Saisonnier",
+      desc: "Visiter Nocturia 14 jours de suite",
+      rarity: "legendary",
+      category: "community",
+      unlocked: extras.bestStreakDays >= 14,
+      progress: { current: Math.min(14, extras.bestStreakDays), target: 14 },
+    },
+
+    // ─── Mythique (2) ───
+    {
+      id: "rank-100",
+      title: "Divinité Nocturia",
+      desc: "Atteindre le Rang maximum 100 aux Mini-Jeux",
+      rarity: "mythic",
+      category: "mastery",
+      unlocked: rank.level >= MAX_PLAYER_RANK,
+      progress: { current: Math.min(MAX_PLAYER_RANK, rank.level), target: MAX_PLAYER_RANK },
     },
   ];
+
+  const unlockedBaseCount = baseBadges.filter((b) => b.unlocked).length;
+  baseBadges.push({
+    id: "pantheon",
+    title: "Panthéon Complet",
+    desc: "Débloquer au moins 18 badges Nocturia",
+    rarity: "mythic",
+    category: "mastery",
+    unlocked: unlockedBaseCount >= 18,
+    progress: { current: Math.min(18, unlockedBaseCount), target: 18 },
+  });
+
+  return baseBadges;
 }
 
 export function exportAllExtrasJson(): string {
