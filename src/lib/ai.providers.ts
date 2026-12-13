@@ -65,6 +65,12 @@ export interface ProviderMessage {
   tool_call_id?: string;
 }
 
+export interface ProviderUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+}
+
 export interface ProviderResponse {
   choices?: {
     message?: {
@@ -73,6 +79,7 @@ export interface ProviderResponse {
       tool_calls?: ProviderToolCall[];
     };
   }[];
+  usage?: ProviderUsage;
   error?: { message?: string };
   detail?: string;
 }
@@ -83,6 +90,7 @@ export interface ProviderCallInput {
   reasoning: ReasoningLevel;
   messages: ProviderMessage[];
   tools?: unknown;
+  maxTokens?: number;
   timeoutMs?: number;
 }
 
@@ -155,11 +163,16 @@ export async function callProviderModel(input: ProviderCallInput): Promise<Provi
 
   const info = findModel(input.model);
   const profile = reasoningProfile(input.reasoning);
+  const requestedMaxTokens =
+    typeof input.maxTokens === "number" && Number.isFinite(input.maxTokens)
+      ? Math.floor(input.maxTokens)
+      : profile.maxTokens;
+  const clampedMaxTokens = Math.min(6_000, Math.max(64, requestedMaxTokens));
   const base: Record<string, unknown> = {
     model: input.model,
     messages: input.messages,
     temperature: profile.temperature,
-    max_tokens: profile.maxTokens,
+    max_tokens: clampedMaxTokens,
     stream: false,
   };
   if (input.tools && info?.tools !== false) {

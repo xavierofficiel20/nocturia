@@ -17,8 +17,10 @@ import {
   isModelUnavailableError,
   isQuotaError,
   listProviderModels,
+  type ProviderMessage,
 } from "./ai.providers";
 import { AI_MODELS, type DirectProviderId } from "./ai.catalog";
+import { compactMessagesToBudget, globalAiTokenLedger } from "./ai-token-budget";
 import type { AccountSnapshot } from "./ai.server";
 import type {
   AnimeInsight,
@@ -35,7 +37,7 @@ const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 
 const INSIGHT_TTL_MS = 24 * 60 * 60 * 1000;
 const RECO_TTL_MS = 30 * 60 * 1000;
-/** Appels IA sortants autorisés par heure (toutes fonctions confondues). */
+/** Appels IA sortants autorisés par heure (toutes fonctions annexes confondues). */
 const HOURLY_AI_BUDGET = 40;
 
 /* ------------------------------------------------------------- Fournisseurs */
@@ -72,33 +74,56 @@ interface AiText {
   model: string;
 }
 
-/** Appel texte court, NVIDIA d'abord, sans jamais faire échouer la requête HTTP. */
+/**
+ * Appel texte court protégé par le plafond global de 6 000 tokens/minute.
+ * Si le quota minute est presque plein, bascule immédiatement sur le repli local.
+ */
 async function callAi(system: string, user: string, maxTokens: number): Promise<AiText | null> {
   const available = getAvailableProviders();
   if (available.length === 0) return null;
+
+  const baseMessages: ProviderMessage[] = [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+  const compacted = compactMessagesToBudget({
+    messages: baseMessages,
+    desiredMaxTokens: maxTokens,
+    minCompletionTokens: 160,
+  });
+
+  if (!globalAiTokenLedger.canFitNow(compacted.estimatedTotalTokens)) {
+    return null;
+  }
   if (!takeBudget()) return null;
 
   for (const provider of PROVIDER_ORDER) {
     if (!available.includes(provider)) continue;
     const model = await pickModel(provider);
     if (!model) continue;
+
+    const reservation = globalAiTokenLedger.reserve(compacted.estimatedTotalTokens);
     try {
       const result = await callProviderModel({
         provider,
         model,
         reasoning: "off",
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
+        messages: compacted.messages,
+        maxTokens: compacted.maxTokens,
         timeoutMs: 30_000,
       });
+      reservation.finalize(result.payload.usage?.total_tokens);
       const text = result.payload.choices?.[0]?.message?.content?.trim();
       if (text) return { text, provider, model };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // Quota épuisé : on tente l'autre fournisseur. Modèle retiré : idem.
-      if (isQuotaError(message) || isModelUnavailableError(message)) continue;
+      if (isQuotaError(message)) {
+        // On conserve la réservation estimée si le fournisseur signale un quota saturé.
+        reservation.finalize(compacted.estimatedTotalTokens);
+        break;
+      }
+      reservation.release();
+      if (isModelUnavailableError(message)) continue;
       console.warn("[IA] appel ignoré:", message.slice(0, 180));
     }
   }

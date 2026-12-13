@@ -17,7 +17,6 @@ import {
   Wrench,
 } from "lucide-react";
 import { AiPromptBox } from "@/components/ui/ai-prompt-box";
-import { AiToolSteps, type AiToolStep } from "@/components/ui/ai-tool-steps";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { useAuth } from "@/lib/auth";
@@ -117,7 +116,6 @@ interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
-  steps?: AiToolStep[];
   anime?: AiAnime[];
   sources?: WebResult[];
   themes?: ThemeTrackResult[];
@@ -575,8 +573,6 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
     >
       <p className="mb-2.5 text-xs font-medium text-primary">Assistant Nocturia</p>
 
-      <AiToolSteps steps={message.steps ?? []} />
-
       {message.error ? (
         <p className="flex items-start gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.07] px-3.5 py-2.5 text-[13px] text-red-300">
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
@@ -763,7 +759,7 @@ function AssistantIa() {
       const userMessage: Message = { id: newId(), role: "user", content: question };
       const assistantId = newId();
       const history = [...messages, userMessage];
-      setMessages([...history, { id: assistantId, role: "assistant", content: "", steps: [] }]);
+      setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
       setBusy(true);
 
       const controller = new AbortController();
@@ -806,105 +802,70 @@ function AssistantIa() {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        let text = "";
+
+        const pendingAnime = new Map<number, AiAnime>();
+        const pendingSources: WebResult[] = [];
+        const pendingSourceUrls = new Set<string>();
+        const pendingThemes = new Map<number, ThemeTrackResult>();
+        const pendingCharacters = new Map<number, CharacterResult>();
+        const pendingStudios = new Map<number, StudioResult>();
+        const pendingActions = new Map<string, AiSiteAction>();
+        let pendingText = "";
+        let pendingError: string | undefined;
+        let published = false;
+
+        const flushPending = () => {
+          if (published) return;
+          published = true;
+          patchLastAssistant((message) => ({
+            ...message,
+            content: pendingText,
+            anime: pendingAnime.size > 0 ? [...pendingAnime.values()] : undefined,
+            sources: pendingSources.length > 0 ? pendingSources : undefined,
+            themes: pendingThemes.size > 0 ? [...pendingThemes.values()] : undefined,
+            characters: pendingCharacters.size > 0 ? [...pendingCharacters.values()] : undefined,
+            studios: pendingStudios.size > 0 ? [...pendingStudios.values()] : undefined,
+            actions: pendingActions.size > 0 ? [...pendingActions.values()] : undefined,
+            error: pendingError,
+          }));
+          if (pendingError) setError(pendingError);
+        };
 
         const handleEvent = (event: Record<string, unknown>) => {
           const type = String(event["type"] ?? "");
-          if (type === "step") {
-            const rawStatus = event["status"];
-            const step: AiToolStep = {
-              key: newId(),
-              name: String(event["name"] ?? ""),
-              label: String(event["label"] ?? ""),
-              status:
-                rawStatus === "waiting"
-                  ? "waiting"
-                  : rawStatus === "error"
-                    ? "error"
-                    : rawStatus === "done"
-                      ? "done"
-                      : "running",
-              summary: String(event["summary"] ?? ""),
-            };
-            patchLastAssistant((message) => {
-              const steps = [...(message.steps ?? [])];
-              const activeIndex = steps.findIndex(
-                (item) =>
-                  item.name === step.name &&
-                  (item.status === "waiting" || item.status === "running"),
-              );
-              const existing = activeIndex >= 0 ? steps[activeIndex] : undefined;
-              if (step.status === "waiting") {
-                steps.push(step);
-              } else if (existing) {
-                steps[activeIndex] = { ...step, key: existing.key };
-              } else {
-                steps.push(step);
-              }
-              return { ...message, steps };
-            });
+          if (type === "ping" || type === "meta" || type === "step") {
+            return;
           } else if (type === "text") {
-            text = String(event["text"] ?? "");
-            patchLastAssistant((message) => ({ ...message, content: text }));
+            pendingText = String(event["text"] ?? "");
           } else if (type === "anime") {
             const items = (event["items"] ?? []) as AiAnime[];
-            patchLastAssistant((message) => {
-              const merged = new Map<number, AiAnime>();
-              for (const item of message.anime ?? []) merged.set(item.id, item);
-              for (const item of items) merged.set(item.id, item);
-              return { ...message, anime: [...merged.values()] };
-            });
+            for (const item of items) pendingAnime.set(item.id, item);
           } else if (type === "sources") {
             const items = (event["items"] ?? []) as WebResult[];
-            patchLastAssistant((message) => {
-              const seen = new Set((message.sources ?? []).map((item) => item.url));
-              const merged = [...(message.sources ?? [])];
-              for (const item of items) {
-                if (!seen.has(item.url)) {
-                  merged.push(item);
-                  seen.add(item.url);
-                }
+            for (const item of items) {
+              if (item?.url && !pendingSourceUrls.has(item.url)) {
+                pendingSourceUrls.add(item.url);
+                pendingSources.push(item);
               }
-              return { ...message, sources: merged };
-            });
+            }
           } else if (type === "themes") {
             const items = (event["items"] ?? []) as ThemeTrackResult[];
-            patchLastAssistant((message) => {
-              const merged = new Map<number, ThemeTrackResult>();
-              for (const item of message.themes ?? []) merged.set(item.id, item);
-              for (const item of items) merged.set(item.id, item);
-              return { ...message, themes: [...merged.values()] };
-            });
+            for (const item of items) pendingThemes.set(item.id, item);
           } else if (type === "characters") {
             const items = (event["items"] ?? []) as CharacterResult[];
-            patchLastAssistant((message) => {
-              const merged = new Map<number, CharacterResult>();
-              for (const item of message.characters ?? []) merged.set(item.id, item);
-              for (const item of items) merged.set(item.id, item);
-              return { ...message, characters: [...merged.values()] };
-            });
+            for (const item of items) pendingCharacters.set(item.id, item);
           } else if (type === "studios") {
             const items = (event["items"] ?? []) as StudioResult[];
-            patchLastAssistant((message) => {
-              const merged = new Map<number, StudioResult>();
-              for (const item of message.studios ?? []) merged.set(item.id, item);
-              for (const item of items) merged.set(item.id, item);
-              return { ...message, studios: [...merged.values()] };
-            });
+            for (const item of items) pendingStudios.set(item.id, item);
           } else if (type === "actions") {
             const items = (event["items"] ?? []) as AiSiteAction[];
-            patchLastAssistant((message) => {
-              const merged = new Map<string, AiSiteAction>();
-              for (const item of message.actions ?? []) merged.set(item.id, item);
-              for (const item of items) {
-                if (isSafeInternalRoute(item.href)) merged.set(item.id, item);
-              }
-              return { ...message, actions: [...merged.values()] };
-            });
+            for (const item of items) {
+              if (isSafeInternalRoute(item.href)) pendingActions.set(item.id, item);
+            }
           } else if (type === "error") {
-            const failure = String(event["message"] ?? "Une erreur est survenue");
-            patchLastAssistant((current) => ({ ...current, error: failure }));
-            setError(failure);
+            pendingError = String(event["message"] ?? "Une erreur est survenue");
+          } else if (type === "done") {
+            flushPending();
           }
         };
 
@@ -923,6 +884,14 @@ function AssistantIa() {
             }
           }
         }
+        if (buffer.trim()) {
+          try {
+            handleEvent(JSON.parse(buffer) as Record<string, unknown>);
+          } catch {
+            /* ignore */
+          }
+        }
+        flushPending();
       } catch (caught) {
         if (caught instanceof DOMException && caught.name === "AbortError") {
           patchLastAssistant((message) => ({
@@ -1035,8 +1004,11 @@ function AssistantIa() {
             <p className="flex items-center gap-2 text-[11.5px] leading-snug text-muted-foreground/75">
               <Clock className="h-3.5 w-3.5 shrink-0 text-primary/80" />
               <span>
-                Courte pause de {(status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")}&nbsp;s
-                entre deux recherches.
+                Pause de{" "}
+                {Number.isInteger(status.toolCooldownMs / 1000)
+                  ? String(status.toolCooldownMs / 1000)
+                  : (status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")}
+                &nbsp;s entre deux recherches.
               </span>
             </p>
             <AnimatePresence>

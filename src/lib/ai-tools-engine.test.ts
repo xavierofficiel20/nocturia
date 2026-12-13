@@ -66,8 +66,8 @@ describe("createToolCooldownGate", () => {
     await expect(waitPromise).rejects.toThrow("Requête interrompue");
   });
 
-  it("expose un cooldown par défaut strictement positif (>= 1 seconde)", () => {
-    expect(AI_TOOL_COOLDOWN_MS).toBeGreaterThanOrEqual(1_000);
+  it("expose un cooldown par défaut strictement fixé à 5 secondes (5000 ms)", () => {
+    expect(AI_TOOL_COOLDOWN_MS).toBe(5_000);
   });
 
   it("déclenche onWait avec la durée exacte avant d'attendre", async () => {

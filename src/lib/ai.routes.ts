@@ -24,6 +24,7 @@ import {
   getAnimeInsight,
   getRecommendations,
 } from "./ai.insights.server";
+import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
 import type { AnimeInsightInput, ClientUserContext, TasteItem } from "./ai.insight.types";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
@@ -312,6 +313,10 @@ async function handleChat(request: Request): Promise<Response> {
           clientContext: sanitizeClientContext(body.clientContext),
         });
       } catch (error) {
+        if (request.signal.aborted) {
+          send({ type: "done" });
+          return;
+        }
         const detail = error instanceof Error ? error.message : String(error);
         console.error("[AI] Échec de l'assistant:", detail);
         const lower = detail.toLowerCase();
@@ -322,7 +327,8 @@ async function handleChat(request: Request): Promise<Response> {
         } else if (
           lower.includes("429") ||
           lower.includes("rate limit") ||
-          lower.includes("quota")
+          lower.includes("quota") ||
+          lower.includes("trop de demandes")
         ) {
           message =
             "Beaucoup de demandes en ce moment. Patientez quelques secondes avant de relancer.";
@@ -550,6 +556,7 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
       provider: "groq",
       cooldownMs: AI_COOLDOWN_MS,
       toolCooldownMs: AI_TOOL_COOLDOWN_MS,
+      maxTokensLimit: AI_MAX_TOKENS_LIMIT,
       toolsCount: AI_TOOL_COUNT,
       model: getActiveModel(),
       providers: {

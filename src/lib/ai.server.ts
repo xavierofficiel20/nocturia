@@ -15,10 +15,18 @@ import {
   AUTO_NVIDIA_MODEL,
   candidateModels,
   otherProvider,
+  reasoningProfile,
   resolvePlan,
   type AiPlan,
   type DirectProviderId,
 } from "./ai.catalog";
+import {
+  AI_MAX_TOKENS_LIMIT,
+  AI_SAFE_REQUEST_BUDGET,
+  compactMessagesToBudget,
+  compactToolResultForModel,
+  globalAiTokenLedger,
+} from "./ai-token-budget";
 import {
   callProviderModel,
   getAvailableProviders,
@@ -967,13 +975,13 @@ const TOOLS = [
     function: {
       name: "search_catalogue",
       description:
-        "Recherche des animés dans le catalogue complet du site (AniList). Utilise-le dès qu'on parle d'un titre, d'un genre, d'une année.",
+        "Recherche d'animés dans le catalogue AniList (titre, genre, année, format, tri).",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Titre ou mots-clés recherchés" },
-          genre: { type: "string", description: "Genre exact, ex. Action, Romance, Fantasy" },
-          year: { type: "number", description: "Année de diffusion" },
+          query: { type: "string" },
+          genre: { type: "string" },
+          year: { type: "number" },
           format: { type: "string", enum: ["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"] },
           sort: {
             type: "string",
@@ -985,7 +993,7 @@ const TOOLS = [
               "FAVOURITES_DESC",
             ],
           },
-          limit: { type: "number", description: "Nombre de résultats (1-20)" },
+          limit: { type: "number" },
         },
       },
     },
@@ -994,11 +1002,10 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "anime_details",
-      description:
-        "Renvoie la fiche complète d'un animé (synopsis, genres, score, studio, personnages, recommandations similaires).",
+      description: "Fiche détaillée d'un animé par son identifiant AniList.",
       parameters: {
         type: "object",
-        properties: { id: { type: "number", description: "Identifiant AniList de l'animé" } },
+        properties: { id: { type: "number" } },
         required: ["id"],
       },
     },
@@ -1007,7 +1014,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "trending",
-      description: "Liste les animés les plus populaires ou les sorties de la saison en cours.",
+      description: "Animés populaires ou sorties de la saison en cours.",
       parameters: {
         type: "object",
         properties: {
@@ -1022,8 +1029,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "web_search",
-      description:
-        "Recherche sur internet (DuckDuckGo et Wikipédia). À utiliser pour vérifier une information générale hors catalogue.",
+      description: "Recherche web (DuckDuckGo et Wikipédia) hors catalogue.",
       parameters: {
         type: "object",
         properties: { query: { type: "string" } },
@@ -1035,8 +1041,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "my_account",
-      description:
-        "Donne les données du compte connecté : profil actif, paramètres, historique des derniers épisodes vus, liste de suivi, notes perso et statistiques.",
+      description: "Historique, liste de suivi, favoris, notes et statistiques du compte.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -1044,19 +1049,12 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "identify_anime_scene",
-      description:
-        "Outil Scene Finder (trace.moe) : identifie l'animé, l'épisode et le timecode exact à partir d'une URL publique d'image / capture d'écran.",
+      description: "Identifie un animé et l'épisode depuis l'URL http(s) d'une image.",
       parameters: {
         type: "object",
         properties: {
-          imageUrl: {
-            type: "string",
-            description: "URL publique http(s) de la capture d'écran à analyser",
-          },
-          cutBorders: {
-            type: "boolean",
-            description: "Supprimer les bandes noires avant l'analyse (true par défaut)",
-          },
+          imageUrl: { type: "string" },
+          cutBorders: { type: "boolean" },
         },
         required: ["imageUrl"],
       },
@@ -1066,16 +1064,12 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_anime_themes",
-      description:
-        "Outil Jukebox OP / ED / OST : recherche des openings, endings et bandes originales d'un animé avec extraits audio écoutables directement dans le chat.",
+      description: "Recherche d'openings, endings et OST avec extraits audio.",
       parameters: {
         type: "object",
         properties: {
-          query: {
-            type: "string",
-            description: "Nom de l'animé, chanson ou artiste (ex. Jujutsu Kaisen opening, Yoasobi)",
-          },
-          limit: { type: "number", description: "Nombre de pistes (1-8)" },
+          query: { type: "string" },
+          limit: { type: "number" },
         },
         required: ["query"],
       },
@@ -1085,18 +1079,13 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_characters",
-      description:
-        "Outil Encyclopédie Personnages : recherche un personnage d'animé par nom ou liste les personnages qui fêtent leur anniversaire aujourd'hui.",
+      description: "Recherche de personnages ou anniversaires du jour (mode 'birthday').",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Nom du personnage recherché (optionnel)" },
-          mode: {
-            type: "string",
-            enum: ["top", "birthday"],
-            description: "Utilise 'birthday' pour les anniversaires du jour, sinon 'top'",
-          },
-          limit: { type: "number", description: "Nombre de personnages (1-8)" },
+          query: { type: "string" },
+          mode: { type: "string", enum: ["top", "birthday"] },
+          limit: { type: "number" },
         },
       },
     },
@@ -1105,13 +1094,12 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "search_studios",
-      description:
-        "Outil Encyclopédie Studios : recherche un studio d'animation (MAPPA, ufotable, Kyoto Animation, Madhouse…) avec ses meilleures œuvres.",
+      description: "Recherche un studio d'animation et ses œuvres phares.",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Nom du studio d'animation" },
-          limit: { type: "number", description: "Nombre de studios (1-6)" },
+          query: { type: "string" },
+          limit: { type: "number" },
         },
         required: ["query"],
       },
@@ -1121,16 +1109,12 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "anime_cross_intel",
-      description:
-        "Outil Multi-Sources (Kitsu + AniZip + Wikipédia FR) : récupère le titre français officiel, le guide des épisodes, la classification d'âge, les classements Kitsu et un résumé Wikipédia FR.",
+      description: "Infos croisées Kitsu, AniZip et Wikipédia FR sur un animé.",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Titre de l'animé" },
-          anilistId: {
-            type: "number",
-            description: "ID AniList de l'animé (recommandé pour le guide d'épisodes)",
-          },
+          query: { type: "string" },
+          anilistId: { type: "number" },
         },
       },
     },
@@ -1139,12 +1123,11 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "latest_anime_news",
-      description:
-        "Outil Actus Animé FR en direct : récupère les dernières actualités animé francophones depuis Adala News et AnimOtaku.",
+      description: "Dernières actualités animé francophones.",
       parameters: {
         type: "object",
         properties: {
-          limit: { type: "number", description: "Nombre d'articles (1-12)" },
+          limit: { type: "number" },
         },
       },
     },
@@ -1153,26 +1136,16 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "plan_marathon",
-      description:
-        "Outil Planificateur Marathon : calcule le nombre de jours, d'heures et la date de fin pour finir un animé selon le rythme choisi.",
+      description: "Calcule la durée et la date de fin d'un marathon d'épisodes.",
       parameters: {
         type: "object",
         properties: {
-          animeTitle: {
-            type: "string",
-            description: "Titre de l'animé (optionnel si totalEpisodes est fourni)",
-          },
-          totalEpisodes: { type: "number", description: "Nombre total d'épisodes" },
-          currentEpisode: { type: "number", description: "Épisode déjà vu (0 par défaut)" },
-          episodesPerDay: { type: "number", description: "Nombre d'épisodes par jour (ex. 3)" },
-          minutesPerEpisode: {
-            type: "number",
-            description: "Durée moyenne d'un épisode en minutes (24 par défaut)",
-          },
-          skipIntroOutro: {
-            type: "boolean",
-            description: "Retirer 3 min par épisode (OP/ED passés)",
-          },
+          animeTitle: { type: "string" },
+          totalEpisodes: { type: "number" },
+          currentEpisode: { type: "number" },
+          episodesPerDay: { type: "number" },
+          minutesPerEpisode: { type: "number" },
+          skipIntroOutro: { type: "boolean" },
         },
         required: ["episodesPerDay"],
       },
@@ -1182,15 +1155,14 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "compare_animes",
-      description:
-        "Outil Comparateur 1v1 : compare deux animés côte à côte (score, popularité, épisodes, studio, genres communs et verdict).",
+      description: "Compare deux animés côte à côte.",
       parameters: {
         type: "object",
         properties: {
-          firstTitle: { type: "string", description: "Titre du premier animé" },
-          secondTitle: { type: "string", description: "Titre du second animé" },
-          firstId: { type: "number", description: "ID AniList du premier animé (optionnel)" },
-          secondId: { type: "number", description: "ID AniList du second animé (optionnel)" },
+          firstTitle: { type: "string" },
+          secondTitle: { type: "string" },
+          firstId: { type: "number" },
+          secondId: { type: "number" },
         },
       },
     },
@@ -1199,18 +1171,13 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "spin_anime_roulette",
-      description:
-        "Outil Roue de la Fortune : tire au sort un animé surprise dans la liste 'À voir' de l'utilisateur ou dans le catalogue filtré (genre, année).",
+      description: "Tire au sort un animé dans la liste À voir ou le catalogue.",
       parameters: {
         type: "object",
         properties: {
-          source: {
-            type: "string",
-            enum: ["watchlist", "catalogue"],
-            description: "Tirer dans 'watchlist' (liste À voir de l'utilisateur) ou 'catalogue'",
-          },
-          genre: { type: "string", description: "Genre souhaité si tirage dans le catalogue" },
-          year: { type: "number", description: "Année souhaitée (optionnel)" },
+          source: { type: "string", enum: ["watchlist", "catalogue"] },
+          genre: { type: "string" },
+          year: { type: "number" },
         },
       },
     },
@@ -1219,8 +1186,7 @@ const TOOLS = [
     type: "function" as const,
     function: {
       name: "open_site_tool",
-      description:
-        "Affiche un bouton interactif en 1 clic pour ouvrir un outil ou une page de Nocturia : scene_finder, jukebox, encyclopedie, studios, actus, planificateur, comparateur, roue, tierlist, calendrier, import_export, arcade, catalogue, saison, profil.",
+      description: "Affiche un bouton direct vers un outil ou une page Nocturia.",
       parameters: {
         type: "object",
         properties: {
@@ -1243,7 +1209,6 @@ const TOOLS = [
               "saison",
               "profil",
             ],
-            description: "Identifiant de l'outil Nocturia à ouvrir",
           },
         },
         required: ["toolId"],
@@ -1258,25 +1223,12 @@ export const AI_TOOL_COUNT = TOOLS.length;
 
 function buildSystemPrompt(account: AccountSnapshot): string {
   const lines = [
-    "Tu es Nocturia IA, l'assistant intégré au site Nocturia (streaming, catalogue et studio d'outils animé francophone).",
-    "Tu réponds toujours en français, avec un ton naturel, direct et chaleureux — jamais robotique.",
-    "Tu ne dis jamais que tu es un modèle de langage ni quel modèle tu utilises. Tu es simplement Nocturia IA.",
-    "",
-    "Tes outils Nocturia intégrés :",
-    "- Catalogue & Fiches : search_catalogue, anime_details, trending, anime_cross_intel (Kitsu + AniZip + Wikipédia FR).",
-    "- Studio Créatif & Musique : search_anime_themes (Jukebox OP/ED/OST audio), identify_anime_scene (Scene Finder trace.moe par URL d'image), plan_marathon (calculateur de binge), compare_animes (duel 1v1), spin_anime_roulette (Roue de la Fortune).",
-    "- Encyclopédie & Actus : search_characters (personnages et anniversaires du jour), search_studios (studios d'animation), latest_anime_news (Adala News + AnimOtaku en direct), web_search.",
-    "- Compte & Navigation : my_account (historique, liste, notes, stats) et open_site_tool (boutons d'accès direct vers Tier List Maker, Calendrier .ics, Import/Export MAL/AniList, Arcade 9 mini-jeux, Scene Finder upload, Jukebox, etc.).",
-    "",
+    "Tu es Nocturia IA, le conseiller animé francophone du site Nocturia. Ton naturel, direct et chaleureux, sans mentionner de modèle technique.",
     "Règles :",
-    "- Utilise l'outil le plus adapté pour vérifier les faits. N'invente jamais un titre, une date, un score ou une piste musicale.",
-    "- Un délai de pause automatique sépare deux appels d'outils consécutifs : choisis l'outil le plus pertinent plutôt que d'enchaîner des appels redondants.",
-    "- Pour les actualités animé françaises récentes, privilégie latest_anime_news ; pour écouter un opening/ending/OST, appelle search_anime_themes ; pour un duel entre deux animés, appelle compare_animes ; pour un calcul de marathon, appelle plan_marathon ; pour les anniversaires ou personnages, appelle search_characters ; pour un studio, appelle search_studios.",
-    "- Dès que l'utilisateur veut ouvrir un outil interactif du site (Tier List, Calendrier .ics, Import/Export, Arcade / Mini-jeux, upload d'image Scene Finder…), appelle open_site_tool pour afficher un bouton d'accès direct.",
-    "- Dès que l'utilisateur parle de « mes animés », « mon historique », « ma liste » ou « mes goûts », appelle my_account AVANT de répondre : tu as réellement accès à ses données.",
-    "- Quand tu cites un animé, écris son titre exact et son identifiant sous la forme [anime:<id>] pour que l'interface affiche une carte.",
-    "- Reste concis : 3 à 6 phrases, ou une courte liste claire. Pas de préambule inutile.",
-    "- N'invente pas de liens de streaming.",
+    "- Vérifie toujours les faits avec l'outil adapté. N'invente ni titre, ni date, ni note, ni piste audio, ni lien de streaming.",
+    "- Un délai de 5 secondes sépare deux appels d'outils consécutifs : choisis l'outil le plus ciblé sans appels redondants.",
+    "- Correspondances : actus -> latest_anime_news ; musiques -> search_anime_themes ; duel -> compare_animes ; marathon -> plan_marathon ; personnages/anniversaires -> search_characters ; studio -> search_studios ; outil du site (tierlist, calendrier, import_export, arcade, scene_finder) -> open_site_tool ; profil/historique/liste -> my_account.",
+    "- Cite les animés avec [anime:<id>] quand tu connais l'identifiant. Réponse concise en français (3 à 6 phrases ou courte liste).",
   ];
   const hasUserContext =
     account.authenticated ||
@@ -1290,56 +1242,28 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     );
 
   if (hasUserContext) {
-    lines.push(
-      "",
-      account.authenticated ? "Utilisateur connecté :" : "Profil local de l'utilisateur :",
-    );
-    if (account.authenticated) {
-      lines.push(`- Pseudo Discord : ${account.globalName ?? account.username ?? "inconnu"}`);
-    }
-    if (account.activeProfile) lines.push(`- Profil actif : ${account.activeProfile}`);
-    if (account.profiles?.length) lines.push(`- Profils : ${account.profiles.join(", ")}`);
-    if (account.timeOfDay) lines.push(`- Moment de la journée : ${account.timeOfDay}`);
-    if (account.currentPath) lines.push(`- Page actuelle : ${account.currentPath}`);
-    const absenceDays = account.daysSinceLastVisit ?? account.daysSinceLastLogin;
-    if (typeof absenceDays === "number" && absenceDays > 0) {
-      lines.push(`- Absence depuis la dernière visite : ${absenceDays} jour(s)`);
-    }
-    if (account.theme) lines.push(`- Thème d'interface : ${account.theme}`);
-    if (account.preferredLanguage) lines.push(`- Langue préférée : ${account.preferredLanguage}`);
-    if (account.streakDays) {
-      lines.push(
-        `- Série de visites : ${account.streakDays} jour(s) (record : ${account.bestStreakDays ?? account.streakDays})`,
-      );
-    }
-    if (account.yearlyGoalEpisodes) {
-      lines.push(`- Objectif annuel : ${account.yearlyGoalEpisodes} épisodes`);
-    }
-    if (account.arcade && account.arcade.gamesPlayed > 0) {
-      lines.push(
-        `- Mini-jeux Nocturia : ${account.arcade.totalXp} XP, ${account.arcade.gamesPlayed} partie(s), meilleure série ${account.arcade.bestStreak}`,
-      );
-    }
+    lines.push("", account.authenticated ? "Compte utilisateur :" : "Profil local :");
+    const profileLabel = account.activeProfile ?? account.globalName ?? account.username;
+    if (profileLabel) lines.push(`- Profil : ${profileLabel}`);
+    if (account.preferredLanguage) lines.push(`- Langue : ${account.preferredLanguage}`);
     if (account.stats) {
       const s = account.stats;
       lines.push(
-        `- Statistiques : ${s.historyEntries} animés dans l'historique, ${s.episodesWatched} épisodes vus, ` +
-          `${s.completed} terminés, ${s.watching} en cours, ${s.planned} prévus, ${s.favorites} favoris, ` +
-          `${s.minutesWatched} minutes visionnées.`,
+        `- Stats : ${s.completed} terminés, ${s.watching} en cours, ${s.planned} prévus, ${s.favorites} favoris, ${s.episodesWatched} ép. vus.`,
       );
     }
     if (account.recentHistory?.length) {
       lines.push(
-        `- Derniers animés regardés : ${account.recentHistory
-          .slice(0, 8)
+        `- Récents : ${account.recentHistory
+          .slice(0, 5)
           .map((item) => `${item.title}${item.episode ? ` (ép. ${item.episode})` : ""}`)
           .join(", ")}`,
       );
     }
     if (account.list?.length) {
       lines.push(
-        `- Liste de suivi : ${account.list
-          .slice(0, 15)
+        `- Liste : ${account.list
+          .slice(0, 8)
           .map((item) => `${item.title} [${item.status}]`)
           .join(", ")}`,
       );
@@ -1347,51 +1271,21 @@ function buildSystemPrompt(account: AccountSnapshot): string {
     if (account.favorites?.length) {
       lines.push(
         `- Favoris : ${account.favorites
-          .slice(0, 10)
-          .map((item) => item.title)
-          .join(", ")}`,
-      );
-    }
-    if (account.recentlyViewed?.length) {
-      lines.push(
-        `- Fiches consultées récemment : ${account.recentlyViewed
-          .slice(0, 8)
+          .slice(0, 6)
           .map((item) => item.title)
           .join(", ")}`,
       );
     }
     if (account.notes?.length) {
       lines.push(
-        `- Notes et avis personnels : ${account.notes
-          .slice(0, 10)
-          .map(
-            (n) =>
-              `${n.title ?? `#${n.animeId}`}${n.rating != null ? ` (${n.rating}/10)` : ""}${
-                n.note ? ` : "${n.note.slice(0, 80)}"` : ""
-              }`,
-          )
-          .join(" ; ")}`,
-      );
-    }
-    if (account.collections?.length) {
-      lines.push(
-        `- Collections perso : ${account.collections
-          .map((c) => `${c.name} (${c.count})`)
+        `- Notes : ${account.notes
+          .slice(0, 4)
+          .map((n) => `${n.title ?? `#${n.animeId}`} (${n.rating ?? "-"}/10)`)
           .join(", ")}`,
       );
     }
-    if (account.tagsByAnime && Object.keys(account.tagsByAnime).length > 0) {
-      const tagsSummary = Object.entries(account.tagsByAnime)
-        .slice(0, 8)
-        .map(([id, tags]) => `#${id}: ${tags.join("/")}`)
-        .join(", ");
-      lines.push(`- Tags personnels : ${tagsSummary}`);
-    }
   } else {
-    lines.push(
-      "",
-      "L'utilisateur n'est pas connecté : tu n'as pas encore d'historique détaillé. Propose-lui de se connecter ou de regarder quelques animés pour des conseils encore plus ciblés.",
-    );
+    lines.push("", "Visiteur non connecté (pas d'historique détaillé).");
   }
   return lines.join("\n");
 }
@@ -1401,6 +1295,7 @@ function buildSystemPrompt(account: AccountSnapshot): string {
 export interface AiEvent {
   type:
     | "meta"
+    | "ping"
     | "step"
     | "text"
     | "anime"
@@ -1428,44 +1323,92 @@ interface CallOutcome {
 }
 
 /**
- * Appelle le plan retenu, puis bascule sur le modèle suivant du même
- * fournisseur (modèle retiré) ou sur l'autre fournisseur (quota épuisé).
+ * Compacte les messages sous le plafond de 6 000 tokens, attend l'ouverture
+ * du quota glissant de la minute si besoin, puis appelle Groq.
  */
-async function callModel(messages: GroqMessage[], plan: AiPlan): Promise<CallOutcome> {
+async function callModel(
+  messages: GroqMessage[],
+  plan: AiPlan,
+  options: { signal?: AbortSignal; onKeepAlive?: () => void } = {},
+): Promise<CallOutcome> {
   const available = getAvailableProviders();
   if (!available.includes("groq")) {
     throw new Error("Groq n'est pas configuré : clé GROQ_API_KEY absente.");
+  }
+
+  const desiredMax = Math.min(reasoningProfile(plan.reasoning).maxTokens, 950);
+  const compacted = compactMessagesToBudget({
+    messages,
+    tools: TOOLS,
+    desiredMaxTokens: desiredMax,
+    maxTotalTokens: AI_SAFE_REQUEST_BUDGET,
+    minCompletionTokens: 220,
+  });
+
+  const keepAliveTimer = options.onKeepAlive
+    ? setInterval(() => options.onKeepAlive?.(), 4_000)
+    : null;
+
+  let reservation = null;
+  try {
+    reservation = await globalAiTokenLedger.waitAndReserve(compacted.estimatedTotalTokens, {
+      maxWaitMs: 65_000,
+      signal: options.signal,
+    });
+  } finally {
+    if (keepAliveTimer) clearInterval(keepAliveTimer);
+  }
+
+  if (!reservation) {
+    throw new Error(
+      "Le service reçoit trop de demandes sur cette minute. Patientez quelques secondes avant de relancer.",
+    );
   }
 
   let lastError: unknown = null;
   const liveIds = await listProviderModels("groq").catch(() => []);
   const candidates = candidateModels("groq", plan.model || AUTO_GROQ_MODEL, liveIds);
 
-  for (const model of candidates) {
-    try {
-      const result = await callProviderModel({
-        provider: "groq",
-        model,
-        reasoning: plan.reasoning,
-        messages,
-        tools: TOOLS,
-      });
-      activeModel = result.model;
-      activeProvider = "groq";
-      return { payload: result.payload, plan: { ...plan, provider: "groq", model: result.model } };
-    } catch (error) {
-      lastError = error;
-      const message = error instanceof Error ? error.message : String(error);
-      if (isQuotaError(message)) break;
-      if (isModelUnavailableError(message)) continue;
-      throw error;
+  try {
+    for (const model of candidates) {
+      try {
+        const result = await callProviderModel({
+          provider: "groq",
+          model,
+          reasoning: plan.reasoning,
+          messages: compacted.messages,
+          tools: TOOLS,
+          maxTokens: compacted.maxTokens,
+        });
+        reservation.finalize(result.payload.usage?.total_tokens);
+        activeModel = result.model;
+        activeProvider = "groq";
+        return {
+          payload: result.payload,
+          plan: { ...plan, provider: "groq", model: result.model },
+        };
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        if (isQuotaError(message)) {
+          reservation.finalize(compacted.estimatedTotalTokens);
+          break;
+        }
+        if (isModelUnavailableError(message)) continue;
+        reservation.release();
+        throw error;
+      }
     }
+    reservation.release();
+  } catch (error) {
+    reservation.release();
+    throw error;
   }
 
   throw lastError ?? new Error("Le service Groq est momentanément indisponible.");
 }
 
-function summarizeToolResult(name: string, result: unknown): string {
+export function summarizeToolResult(name: string, result: unknown): string {
   if (Array.isArray(result)) {
     if (name === "web_search") return `${result.length} source(s) trouvée(s)`;
     if (name === "search_anime_themes") return `${result.length} piste(s) audio prête(s)`;
@@ -1569,17 +1512,29 @@ export async function runAgent(
 
   const collectedAnime = new Map<number, AiAnime>();
   const collectedSources: WebResult[] = [];
-  const emittedActions = new Set<string>();
+  const collectedSourceUrls = new Set<string>();
+  const collectedThemes = new Map<number, HubThemeTrack>();
+  const collectedCharacters = new Map<number, HubCharacter>();
+  const collectedStudios = new Map<number, HubStudio>();
+  const collectedActions = new Map<string, AiSiteAction>();
+
   const toolCooldownMs =
     typeof _options.toolCooldownMs === "number" && Number.isFinite(_options.toolCooldownMs)
       ? Math.max(0, _options.toolCooldownMs)
       : AI_TOOL_COOLDOWN_MS;
   const toolGate = createToolCooldownGate({ cooldownMs: toolCooldownMs });
 
-  const emitActionOnce = (action: AiSiteAction | null) => {
-    if (!action || emittedActions.has(action.id)) return;
-    emittedActions.add(action.id);
-    emit({ type: "actions", items: [action] });
+  const addSources = (items: WebResult[]) => {
+    for (const item of items) {
+      if (!item?.url || collectedSourceUrls.has(item.url)) continue;
+      collectedSourceUrls.add(item.url);
+      collectedSources.push(item);
+    }
+  };
+
+  const addActionOnce = (action: AiSiteAction | null) => {
+    if (!action || collectedActions.has(action.id)) return;
+    collectedActions.set(action.id, action);
   };
 
   const resolveAnimeByIdOrTitle = async (
@@ -1597,9 +1552,16 @@ export async function runAgent(
     return found[0] ?? null;
   };
 
+  let finalText = "";
+  let finalError: string | null = null;
+  const sendPing = () => emit({ type: "ping" });
+
   for (let turn = 0; turn < 5; turn += 1) {
     if (request.signal.aborted) break;
-    const outcome = await callModel(messages, plan);
+    const outcome = await callModel(messages, plan, {
+      signal: request.signal,
+      onKeepAlive: sendPing,
+    });
     plan = outcome.plan;
     if (turn === 0 && (plan.provider !== announced.provider || plan.model !== announced.model)) {
       emit({
@@ -1613,14 +1575,13 @@ export async function runAgent(
     }
     const message = outcome.payload.choices?.[0]?.message;
     if (!message) {
-      emit({ type: "error", message: "Réponse vide du service IA." });
+      finalError = "Réponse vide du service IA.";
       break;
     }
 
     const toolCalls = message.tool_calls ?? [];
     if (toolCalls.length === 0) {
-      const text = (message.content ?? "").trim();
-      if (text) emit({ type: "text", text });
+      finalText = (message.content ?? "").trim();
       break;
     }
 
@@ -1633,26 +1594,17 @@ export async function runAgent(
     for (const call of toolCalls) {
       if (request.signal.aborted) break;
       const name = call.function.name;
-      const label = TOOL_LABELS[name] ?? name;
 
-      // Pause obligatoire entre deux utilisations d'outils par l'IA
+      // Pause obligatoire de 5 s entre deux utilisations d'outils consécutives par l'IA
+      const pingTimer = setInterval(sendPing, 4_000);
       try {
-        await toolGate.waitBeforeTool((waitMs) => {
-          const secs = (waitMs / 1000).toFixed(1).replace(".", ",");
-          emit({
-            type: "step",
-            name,
-            label,
-            status: "waiting",
-            waitMs,
-            summary: `Petite pause de ${secs} s avant l'étape suivante…`,
-          });
-        }, request.signal);
+        await toolGate.waitBeforeTool(undefined, request.signal);
       } catch {
         break;
+      } finally {
+        clearInterval(pingTimer);
       }
 
-      emit({ type: "step", name, label, status: "running", summary: "" });
       let args: Record<string, unknown> = {};
       try {
         args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
@@ -1858,7 +1810,6 @@ export async function runAgent(
         }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        emit({ type: "step", name, label, status: "error", summary: detail });
         messages.push({
           role: "tool",
           tool_call_id: call.id,
@@ -1871,29 +1822,24 @@ export async function runAgent(
 
       if (Array.isArray(result) && (name === "search_catalogue" || name === "trending")) {
         for (const anime of result as AiAnime[]) collectedAnime.set(anime.id, anime);
-        emit({ type: "anime", items: result as AiAnime[] });
       } else if (name === "web_search") {
-        const sources = result as WebResult[];
-        collectedSources.push(...sources);
-        emit({ type: "sources", items: sources });
+        addSources(result as WebResult[]);
       } else if (name === "anime_details" && result) {
         const details = result as { anime: AiAnime; recommendations: AiAnime[] };
         collectedAnime.set(details.anime.id, details.anime);
-        const recommended = details.recommendations.filter((item) => !collectedAnime.has(item.id));
-        for (const item of recommended) collectedAnime.set(item.id, item);
-        emit({ type: "anime", items: [details.anime, ...recommended] });
+        for (const item of details.recommendations) {
+          if (!collectedAnime.has(item.id)) collectedAnime.set(item.id, item);
+        }
       } else if (name === "search_anime_themes" && Array.isArray(result)) {
-        const tracks = result as HubThemeTrack[];
-        if (tracks.length > 0) emit({ type: "themes", items: tracks });
-        emitActionOnce(resolveSiteToolAction("jukebox"));
+        for (const track of result as HubThemeTrack[]) collectedThemes.set(track.id, track);
+        addActionOnce(resolveSiteToolAction("jukebox"));
       } else if (name === "search_characters" && Array.isArray(result)) {
-        const characters = result as HubCharacter[];
-        if (characters.length > 0) emit({ type: "characters", items: characters });
-        emitActionOnce(resolveSiteToolAction("encyclopedie"));
+        for (const character of result as HubCharacter[])
+          collectedCharacters.set(character.id, character);
+        addActionOnce(resolveSiteToolAction("encyclopedie"));
       } else if (name === "search_studios" && Array.isArray(result)) {
-        const studios = result as HubStudio[];
-        if (studios.length > 0) emit({ type: "studios", items: studios });
-        emitActionOnce(resolveSiteToolAction("studios"));
+        for (const studio of result as HubStudio[]) collectedStudios.set(studio.id, studio);
+        addActionOnce(resolveSiteToolAction("studios"));
       } else if (name === "latest_anime_news" && Array.isArray(result)) {
         const newsSources: WebResult[] = (
           result as Array<{ title: string; link: string; excerpt: string; source: string }>
@@ -1903,9 +1849,8 @@ export async function runAgent(
           snippet: item.excerpt,
           source: item.source,
         }));
-        collectedSources.push(...newsSources);
-        if (newsSources.length > 0) emit({ type: "sources", items: newsSources });
-        emitActionOnce(resolveSiteToolAction("actus"));
+        addSources(newsSources);
+        addActionOnce(resolveSiteToolAction("actus"));
       } else if (name === "anime_cross_intel" && result && typeof result === "object") {
         const intel = result as {
           wikipedia?: { title: string; url: string | null; extract: string } | null;
@@ -1928,59 +1873,74 @@ export async function runAgent(
             source: "Kitsu",
           });
         }
-        if (intelSources.length > 0) {
-          collectedSources.push(...intelSources);
-          emit({ type: "sources", items: intelSources });
-        }
+        if (intelSources.length > 0) addSources(intelSources);
       } else if (name === "identify_anime_scene" && result && typeof result === "object") {
         const trace = result as { matches?: Array<{ anilistId: number | null }> };
         const topId = trace.matches?.[0]?.anilistId;
         if (typeof topId === "number" && topId > 0) {
           const details = await getAnimeDetails(topId).catch(() => null);
-          if (details?.anime) {
-            collectedAnime.set(details.anime.id, details.anime);
-            emit({ type: "anime", items: [details.anime] });
-          }
+          if (details?.anime) collectedAnime.set(details.anime.id, details.anime);
         }
-        emitActionOnce(resolveSiteToolAction("scene_finder"));
+        addActionOnce(resolveSiteToolAction("scene_finder"));
       } else if (name === "plan_marathon" && result && typeof result === "object") {
         const planned = result as { anime?: AiAnime };
-        if (planned.anime) {
-          collectedAnime.set(planned.anime.id, planned.anime);
-          emit({ type: "anime", items: [planned.anime] });
-        }
-        emitActionOnce(resolveSiteToolAction("planificateur"));
+        if (planned.anime) collectedAnime.set(planned.anime.id, planned.anime);
+        addActionOnce(resolveSiteToolAction("planificateur"));
       } else if (name === "compare_animes" && result && typeof result === "object") {
         const duel = result as { animes?: AiAnime[] };
-        if (Array.isArray(duel.animes) && duel.animes.length > 0) {
+        if (Array.isArray(duel.animes)) {
           for (const anime of duel.animes) collectedAnime.set(anime.id, anime);
-          emit({ type: "anime", items: duel.animes });
         }
-        emitActionOnce(resolveSiteToolAction("comparateur"));
+        addActionOnce(resolveSiteToolAction("comparateur"));
       } else if (name === "spin_anime_roulette" && result && typeof result === "object") {
         const spin = result as { picked?: AiAnime };
         if (spin.picked && typeof spin.picked.id === "number") {
           collectedAnime.set(spin.picked.id, spin.picked);
-          emit({ type: "anime", items: [spin.picked] });
         }
-        emitActionOnce(resolveSiteToolAction("roue"));
+        addActionOnce(resolveSiteToolAction("roue"));
       } else if (name === "open_site_tool" && result && typeof result === "object") {
         const payload = result as { action?: AiSiteAction };
-        emitActionOnce(payload.action ?? null);
+        addActionOnce(payload.action ?? null);
       }
-
-      emit({
-        type: "step",
-        name,
-        label,
-        status: "done",
-        summary: summarizeToolResult(name, result),
-      });
 
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: JSON.stringify(result).slice(0, 6000),
+        content: compactToolResultForModel(name, result, 1_500),
+      });
+    }
+  }
+
+  // Publication finale groupée : rien n'est publié tant que l'IA n'a pas entièrement terminé.
+  if (!request.signal.aborted) {
+    if (collectedAnime.size > 0) emit({ type: "anime", items: [...collectedAnime.values()] });
+    if (collectedThemes.size > 0) emit({ type: "themes", items: [...collectedThemes.values()] });
+    if (collectedCharacters.size > 0)
+      emit({ type: "characters", items: [...collectedCharacters.values()] });
+    if (collectedStudios.size > 0) emit({ type: "studios", items: [...collectedStudios.values()] });
+    if (collectedActions.size > 0) emit({ type: "actions", items: [...collectedActions.values()] });
+    if (collectedSources.length > 0) emit({ type: "sources", items: collectedSources });
+
+    if (finalError) {
+      emit({ type: "error", message: finalError });
+    } else if (finalText) {
+      emit({ type: "text", text: finalText });
+    } else if (
+      collectedAnime.size > 0 ||
+      collectedThemes.size > 0 ||
+      collectedCharacters.size > 0 ||
+      collectedStudios.size > 0 ||
+      collectedActions.size > 0 ||
+      collectedSources.length > 0
+    ) {
+      emit({
+        type: "text",
+        text: "Voici les éléments que j'ai rassemblés pour votre demande.",
+      });
+    } else {
+      emit({
+        type: "error",
+        message: "Je n'ai pas pu finaliser la réponse pour le moment. Réessayez dans un instant.",
       });
     }
   }
@@ -1990,6 +1950,7 @@ export async function runAgent(
     animeIds: [...collectedAnime.keys()],
     sourceCount: collectedSources.length,
     toolCooldownMs,
+    maxTokensLimit: AI_MAX_TOKENS_LIMIT,
     toolsExecuted: toolGate.getCompletedCount(),
   });
 }
