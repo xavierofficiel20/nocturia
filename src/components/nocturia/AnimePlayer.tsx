@@ -20,6 +20,7 @@ import {
   Tv,
 } from "lucide-react";
 import { useProfile } from "@/lib/profiles";
+import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
 import { addEpisodeMoment, setGlobalSleepTimer } from "@/lib/nocturia-extras";
 import {
@@ -149,15 +150,19 @@ function AnimePlayer({
   const displayTitle = title.english ?? title.romaji ?? title.native ?? "Sans titre";
   const { activeProfileId, addToHistory, watchList, addToWatchList, updateWatchEntry } =
     useProfile();
+  const { siteConfig } = useSiteConfig();
   const { preferences, setPlayerToolbarVisible } = useThemePreferences();
   const [initialProgress, setInitialProgress] = useState<PlaybackProgress | null>(null);
   const [isProgressReady, setIsProgressReady] = useState(false);
   const [currentProgress, setCurrentProgress] = useState<PlaybackProgress | null>(null);
   const [lightsOff, setLightsOff] = useState(preferences.playerLightsOff);
   const [ambientGlow, setAmbientGlow] = useState(
-    preferences.playerAmbientGlow && !preferences.dataSaver,
+    preferences.playerAmbientGlow && siteConfig.playerAmbientGlowDefault && !preferences.dataSaver,
   );
-  const [wide, setWide] = useState(preferences.playerWidth === "cinema");
+  const [wide, setWide] = useState(
+    siteConfig.playerCinemaModeAvailable &&
+      (preferences.playerWidth === "cinema" || siteConfig.playerDefaultWidth === "theater"),
+  );
   const [focusMode, setFocusMode] = useState(preferences.playerFocusMode);
   const [toolbarVisible, setToolbarVisible] = useState(preferences.playerToolbarVisible);
   const [sleepMinutes, setSleepMinutes] = useState<number>(0);
@@ -176,6 +181,20 @@ function AnimePlayer({
       setStudioOpen(false);
     }
   }, [preferences.playerToolbarVisible]);
+
+  useEffect(() => {
+    if (!siteConfig.playerCinemaModeAvailable) {
+      setWide(false);
+    } else if (siteConfig.playerDefaultWidth === "theater") {
+      setWide(true);
+    }
+  }, [siteConfig.playerCinemaModeAvailable, siteConfig.playerDefaultWidth]);
+
+  useEffect(() => {
+    if (!siteConfig.playerAmbientGlowDefault) {
+      setAmbientGlow(false);
+    }
+  }, [siteConfig.playerAmbientGlowDefault]);
 
   const toggleToolbarVisibility = () => {
     const next = !toolbarVisible;
@@ -388,7 +407,7 @@ function AnimePlayer({
 
   // Raccourcis clavier lecteur : L (Lumières), G (Éclairage), F (Focus)
   useEffect(() => {
-    if (!preferences.keyboardShortcuts) return;
+    if (!preferences.keyboardShortcuts || !siteConfig.playerKeyboardShortcuts) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       const target = e.target;
@@ -405,11 +424,15 @@ function AnimePlayer({
       if (k === "l") setLightsOff((v) => !v);
       else if (k === "g") setAmbientGlow((v) => !v);
       else if (k === "f") setFocusMode((v) => !v);
-      else if (k === "w") setWide((v) => !v);
+      else if (k === "w" && siteConfig.playerCinemaModeAvailable) setWide((v) => !v);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [preferences.keyboardShortcuts]);
+  }, [
+    preferences.keyboardShortcuts,
+    siteConfig.playerCinemaModeAvailable,
+    siteConfig.playerKeyboardShortcuts,
+  ]);
 
   const handleMarkEpisodeWatched = () => {
     const ep = currentProgress?.episode ?? 1;
@@ -611,24 +634,26 @@ function AnimePlayer({
                     {sleepMinutes > 0 ? `${sleepMinutes}m` : "Sommeil"}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setWide((v) => !v)}
-                  aria-pressed={wide}
-                  className={cn(
-                    "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
-                    wide
-                      ? "border-primary/50 bg-primary/18 text-foreground"
-                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
-                  )}
-                >
-                  {wide ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  )}
-                  {wide ? "Standard" : "Cinéma"}
-                </button>
+                {siteConfig.playerCinemaModeAvailable ? (
+                  <button
+                    type="button"
+                    onClick={() => setWide((v) => !v)}
+                    aria-pressed={wide}
+                    className={cn(
+                      "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
+                      wide
+                        ? "border-primary/50 bg-primary/18 text-foreground"
+                        : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                    )}
+                  >
+                    {wide ? (
+                      <Minimize2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    )}
+                    {wide ? "Standard" : "Cinéma"}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={handleMarkEpisodeWatched}

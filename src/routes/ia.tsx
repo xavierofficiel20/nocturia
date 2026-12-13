@@ -3,11 +3,13 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
+  Bot,
   Building2,
   CalendarClock,
   CircleAlert,
   Clock,
   Dices,
+  Lock,
   Music,
   Newspaper,
   Pause,
@@ -29,6 +31,7 @@ import {
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
+import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
 import { AI_STARTER_PROMPT_KEY, buildClientUserContext } from "@/lib/ai-user-context";
 import {
@@ -530,10 +533,12 @@ const SiteActionList = memo(function SiteActionList({ actions }: { actions: AiSi
 const MessageRow = memo(function MessageRow({
   message,
   isStreaming = false,
+  showReasoningAccordion = true,
   onStop,
 }: {
   message: Message;
   isStreaming?: boolean;
+  showReasoningAccordion?: boolean;
   onStop: () => void;
 }) {
   if (message.role === "user") {
@@ -567,7 +572,7 @@ const MessageRow = memo(function MessageRow({
     >
       <p className="mb-2 text-xs font-medium text-primary">Assistant Nocturia</p>
 
-      {steps.length > 0 ? (
+      {showReasoningAccordion && steps.length > 0 ? (
         <ChatReasoning partsInAccordion={steps} isRunning={isWaitingReply} className="mb-3" />
       ) : null}
 
@@ -601,15 +606,25 @@ const MessageRow = memo(function MessageRow({
 
 /* ------------------------------------------------------------------ page */
 
+function tierToPresetId(tier: "fast" | "balanced" | "reasoning"): string {
+  if (tier === "balanced") return "equilibre";
+  if (tier === "reasoning") return "approfondi";
+  return "rapide";
+}
+
 function AssistantIa() {
   const { user } = useAuth();
   const { activeProfile, watchList, watchHistory } = useProfile();
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<ComposerModeId>("conseil");
-  const [presetId, setPresetId] = useState<string>("rapide");
+  const [presetId, setPresetId] = useState<string>(() =>
+    tierToPresetId(siteConfig.aiDefaultModelTier),
+  );
+  const [presetCustomized, setPresetCustomized] = useState(false);
   const [attachment, setAttachment] = useState<ComposerAttachment | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<AiStatus>({
@@ -621,6 +636,12 @@ function AssistantIa() {
   const [error, setError] = useState<string | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number>(0);
   const [cooldownRemainingMs, setCooldownRemainingMs] = useState<number>(0);
+
+  useEffect(() => {
+    if (!presetCustomized) {
+      setPresetId(tierToPresetId(siteConfig.aiDefaultModelTier));
+    }
+  }, [presetCustomized, siteConfig.aiDefaultModelTier]);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -686,11 +707,16 @@ function AssistantIa() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch("/api/ai/status", { credentials: "same-origin", signal: controller.signal })
+    void fetch("/api/ai/status", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((response) => (response.ok ? response.json() : null))
       .then(
         (
           payload: {
+            enabled?: boolean;
             configured?: boolean;
             cooldownMs?: number;
             toolCooldownMs?: number;
@@ -699,7 +725,7 @@ function AssistantIa() {
         ) => {
           if (!payload) return;
           setStatus({
-            configured: Boolean(payload.configured),
+            configured: payload.enabled !== false && Boolean(payload.configured),
             cooldownMs:
               typeof payload.cooldownMs === "number" && payload.cooldownMs >= 0
                 ? payload.cooldownMs
@@ -717,7 +743,7 @@ function AssistantIa() {
       )
       .catch(() => undefined);
     return () => controller.abort();
-  }, []);
+  }, [siteConfig.aiEnabled, siteConfig.aiRequireAuth, user?.discordId]);
 
   useEffect(() => {
     if (!stickRef.current || messages.length === 0) return;
@@ -1068,6 +1094,39 @@ function AssistantIa() {
 
   const empty = messages.length === 0;
   const coolingDown = !busy && cooldownRemainingMs > 0;
+  const authBlocked = siteConfig.aiRequireAuth && !user;
+
+  if (!siteConfig.aiEnabled) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-8">
+        <div className="rounded-3xl border border-white/[0.1] bg-[#0e0e13] p-8 text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-amber-400/25 bg-amber-500/10 text-amber-300">
+            <Bot className="h-6 w-6" />
+          </span>
+          <h1 className="mt-4 font-serif text-2xl font-medium text-foreground">
+            Assistant IA temporairement désactivé
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            L&apos;assistant IA est momentanément mis en pause par l&apos;administration du site.
+          </p>
+          <div className="mt-6 flex justify-center gap-3">
+            <Link
+              to="/"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground"
+            >
+              Retour à l&apos;accueil
+            </Link>
+            <Link
+              to="/catalogue"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-5 text-xs font-semibold text-foreground"
+            >
+              Explorer le catalogue
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-8 pt-20 sm:px-6 lg:px-10 lg:pb-16 lg:pt-28">
@@ -1247,6 +1306,7 @@ function AssistantIa() {
                     key={message.id}
                     message={message}
                     isStreaming={busy && index === messages.length - 1}
+                    showReasoningAccordion={siteConfig.aiReasoningAccordion}
                     onStop={stop}
                   />
                 ))}
@@ -1257,6 +1317,22 @@ function AssistantIa() {
           {/* Zone de saisie ancrée en bas */}
           <div className="border-t border-white/[0.08] bg-[#0b0b0f] px-3 py-3.5 sm:px-6 lg:px-10 lg:py-5">
             <div className="mx-auto max-w-3xl">
+              {authBlocked ? (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+                  <span className="flex items-center gap-2">
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    Connexion Discord requise par l&apos;administration pour discuter avec
+                    l&apos;assistant.
+                  </span>
+                  <a
+                    href="/api/auth/discord/login?next=%2Fia"
+                    className="inline-flex h-8 items-center rounded-full bg-amber-400/20 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/30"
+                  >
+                    Se connecter avec Discord
+                  </a>
+                </div>
+              ) : null}
+
               {error && !messages.some((message) => message.error) ? (
                 <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">
                   <CircleAlert className="h-3.5 w-3.5 shrink-0" />
@@ -1270,12 +1346,18 @@ function AssistantIa() {
                 mode={mode}
                 onModeChange={setMode}
                 presetId={presetId}
-                onPresetChange={setPresetId}
+                onPresetChange={(nextId) => {
+                  setPresetCustomized(true);
+                  setPresetId(nextId);
+                }}
                 attachment={attachment}
                 onAttachmentChange={setAttachment}
-                onSubmit={() => void send(input)}
+                onSubmit={() => {
+                  if (authBlocked) return;
+                  void send(input);
+                }}
                 onStop={stop}
-                busy={busy}
+                busy={busy || authBlocked}
                 cooldownRemainingMs={cooldownRemainingMs}
                 cooldownTotalMs={status.cooldownMs}
                 inputRef={inputRef}

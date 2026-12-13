@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, Film, Play, Plus } from "lucide-react";
 import { episodeCount, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
 import { useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
 import { useProfile } from "@/lib/profiles";
 import { useAnimeNote } from "@/lib/anime-notes";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ export const AnimeCard = memo(function AnimeCard({
   resumeEpisode,
 }: Props) {
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const { activeProfileId, watchList, addToWatchList, removeFromWatchList } = useProfile();
   const { rating: myRating } = useAnimeNote(media.id);
 
@@ -39,7 +41,9 @@ export const AnimeCard = memo(function AnimeCard({
     : [
         genreLabel(media.genres[0]),
         media.seasonYear,
-        preferences.showCardScores && score ? `${score}` : null,
+        preferences.showCardScores && siteConfig.catalogShowAnilistScores && score
+          ? `${score}`
+          : null,
         myRating ? `Moi ${myRating}/10` : null,
       ].filter(Boolean);
 

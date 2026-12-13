@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
 
 type Flake = {
   x: number;
@@ -16,8 +17,10 @@ type Flake = {
 
 export function ChristmasSnow() {
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
+  const adminSnow = siteConfig.enableChristmasSnow || siteConfig.eventMode === "winter";
   const enabled =
-    preferences.winterSnow &&
+    (preferences.winterSnow || adminSnow) &&
     !preferences.cinemaMode &&
     !preferences.dataSaver &&
     !preferences.reducedMotion;

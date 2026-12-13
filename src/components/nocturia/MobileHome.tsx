@@ -6,6 +6,7 @@ import { episodeCount, genreLabel, scoreOf, titleOf, type Media } from "@/lib/an
 import { CinemaAmbientBlur, CINEMA_EASE, CinemaReveal } from "./CinemaMotion";
 import { AnimeCard, CardSkeleton } from "./AnimeCard";
 import { useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 import type { HistoryItem } from "@/lib/profiles";
 
@@ -50,9 +51,22 @@ export function MobileHome({
   onRemoveHistory,
 }: MobileHomeProps) {
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const deck = useMemo(() => trending.slice(0, 5), [trending]);
   const [deckIndex, setDeckIndex] = useState(0);
+  const availableTabs = useMemo(
+    () =>
+      FEED_TABS.filter((tab) => {
+        if (tab.key === "trending" && !siteConfig.catalogEnableTrending) return false;
+        if (tab.key === "season" && !siteConfig.catalogEnableSeasonal) return false;
+        return true;
+      }),
+    [siteConfig.catalogEnableSeasonal, siteConfig.catalogEnableTrending],
+  );
   const [feed, setFeed] = useState<MobileFeedKey>("trending");
+  const effectiveFeed = availableTabs.some((t) => t.key === feed)
+    ? feed
+    : (availableTabs[0]?.key ?? "top");
   const showFeatured = preferences.homeBlocks.find((b) => b.id === "featured")?.visible ?? true;
   const showResume = preferences.homeBlocks.find((b) => b.id === "resume")?.visible ?? true;
 
@@ -61,7 +75,7 @@ export function MobileHome({
     activeFeature?.coverImage.extraLarge ?? activeFeature?.coverImage.large ?? null;
 
   const activeFeedItems = useMemo(() => {
-    switch (feed) {
+    switch (effectiveFeed) {
       case "season":
         return season;
       case "top":
@@ -71,7 +85,7 @@ export function MobileHome({
       default:
         return trending;
     }
-  }, [feed, trending, season, top, popular]);
+  }, [effectiveFeed, trending, season, top, popular]);
 
   const rankedList = activeFeedItems.slice(0, 5);
   const wallItems = activeFeedItems.slice(5, 13);
@@ -159,7 +173,9 @@ export function MobileHome({
                       </h1>
                       <p className="mt-2 font-mono text-[11px] text-white/75 tabular-nums">
                         {[
-                          scoreOf(activeFeature) ? `★ ${scoreOf(activeFeature)}` : null,
+                          siteConfig.catalogShowAnilistScores && scoreOf(activeFeature)
+                            ? `★ ${scoreOf(activeFeature)}`
+                            : null,
                           activeFeature.seasonYear,
                           `${episodeCount(activeFeature)} ép.`,
                           genreLabel(activeFeature.genres[0]),
@@ -267,8 +283,8 @@ export function MobileHome({
             aria-label="Catégories mobiles"
             className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
           >
-            {FEED_TABS.map((t) => {
-              const active = feed === t.key;
+            {availableTabs.map((t) => {
+              const active = effectiveFeed === t.key;
               return (
                 <button
                   key={t.key}
@@ -293,7 +309,7 @@ export function MobileHome({
           <div className="mt-6">
             <div className="mb-3 flex items-baseline justify-between">
               <h2 className="font-serif text-xl font-medium text-foreground">
-                Top 5 · {FEED_TABS.find((t) => t.key === feed)?.label}
+                Top 5 · {availableTabs.find((t) => t.key === effectiveFeed)?.label}
               </h2>
               <Link to="/populaires" className="text-xs font-medium text-muted-foreground">
                 Classement
@@ -345,7 +361,7 @@ export function MobileHome({
                             .join(" · ")}
                         </p>
                       </div>
-                      {preferences.showCardScores && s ? (
+                      {preferences.showCardScores && siteConfig.catalogShowAnilistScores && s ? (
                         <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-foreground/85 tabular-nums">
                           <Star className="h-3 w-3 fill-primary text-primary" />
                           {s}

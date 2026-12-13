@@ -44,6 +44,7 @@ import {
   type Media,
 } from "@/lib/anilist";
 import { getPlayerRank, recordGameRound, useNocturiaExtras } from "@/lib/nocturia-extras";
+import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -192,6 +193,7 @@ function fireCelebration(enabled: boolean) {
 
 function JeuxPage() {
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const extras = useNocturiaExtras();
 
   const home = useQuery(homeQuery());
@@ -238,6 +240,33 @@ function JeuxPage() {
   };
 
   const isLoading = pool.length < 12 && (home.isLoading || popularPool.isLoading);
+
+  if (!siteConfig.catalogEnableGamesPage) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 pb-16 pt-28 sm:px-8">
+        <div className="rounded-3xl border border-white/[0.1] bg-surface p-8 text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-amber-400/25 bg-amber-500/10 text-amber-300">
+            <Gamepad2 className="h-6 w-6" />
+          </span>
+          <h1 className="mt-4 font-serif text-2xl font-medium text-foreground">
+            Espace Mini-Jeux temporairement désactivé
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            L&apos;arcade Nocturia a été mise en pause par l&apos;administration. Reviens plus tard
+            ou explore le catalogue.
+          </p>
+          <div className="mt-6 flex justify-center">
+            <Link
+              to="/"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground"
+            >
+              Retour à l&apos;accueil
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="pb-16">

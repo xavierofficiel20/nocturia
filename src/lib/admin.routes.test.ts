@@ -4,6 +4,7 @@ import {
   OWNER_DISCORD_ID,
   resetAdminRuntimeStateForTests,
 } from "./admin.routes";
+import { handleAiRoutes } from "./ai.routes";
 
 const mockGetSessionFromRequest = vi.fn();
 
@@ -15,6 +16,7 @@ describe("admin.routes RBAC and new dashboard endpoints", () => {
   beforeEach(() => {
     vi.stubEnv("SUPABASE_URL", "");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("NVIDIA_API_KEY", "nvapi-test-placeholder");
     resetAdminRuntimeStateForTests();
     mockGetSessionFromRequest.mockReset();
     mockGetSessionFromRequest.mockImplementation((req: Request) => {
@@ -97,6 +99,8 @@ describe("admin.routes RBAC and new dashboard endpoints", () => {
     const putData = await configPut?.json();
     expect(putData.appliedCount).toBe(2);
     expect(putData.modifiedCount).toBe(2);
+    expect(putData.storage).toBe("memory");
+    expect(putData.persisted).toBe(false);
 
     const presetRes = await handleAdminRoutes(
       makeAuthRequest("http://localhost:3000/api/admin/config/preset", OWNER_DISCORD_ID, {
@@ -130,6 +134,95 @@ describe("admin.routes RBAC and new dashboard endpoints", () => {
       }),
     );
     expect(clearLogsRes?.status).toBe(200);
+  });
+
+  it("propagates admin site-behavior updates immediately to /api/site/status, /api/site/config, and /api/ai/*", async () => {
+    const configPut = await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/config", OWNER_DISCORD_ID, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patch: {
+            comm_announcement_enabled: true,
+            comm_announcement_title: "Info live",
+            comm_announcement_body: "Mise à jour active immédiatement.",
+            site_enable_christmas_snow: true,
+            catalog_enable_games_page: false,
+            ai_enabled_global: false,
+          },
+        }),
+      }),
+    );
+    expect(configPut?.status).toBe(200);
+
+    const lockRes = await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/site-status", OWNER_DISCORD_ID, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isLocked: true,
+          reasonType: "update",
+          reasonTitle: "Déploiement rapide",
+          reasonMessage: "Retour dans 2 minutes.",
+        }),
+      }),
+    );
+    expect(lockRes?.status).toBe(200);
+
+    const siteStatusRes = await handleAdminRoutes(
+      new Request("http://localhost:3000/api/site/status"),
+    );
+    expect(siteStatusRes?.status).toBe(200);
+    const siteStatusData = await siteStatusRes?.json();
+    expect(siteStatusData.isLocked).toBe(true);
+    expect(siteStatusData.reasonTitle).toBe("Déploiement rapide");
+    expect(siteStatusData.siteConfig.announcementEnabled).toBe(true);
+    expect(siteStatusData.siteConfig.announcementTitle).toBe("Info live");
+    expect(siteStatusData.siteConfig.enableChristmasSnow).toBe(true);
+    expect(siteStatusData.siteConfig.catalogEnableGamesPage).toBe(false);
+    expect(siteStatusData.siteConfig.aiEnabled).toBe(false);
+
+    const siteConfigRes = await handleAdminRoutes(
+      new Request("http://localhost:3000/api/site/config"),
+    );
+    expect(siteConfigRes?.status).toBe(200);
+    const siteConfigData = await siteConfigRes?.json();
+    expect(siteConfigData.siteConfig.enableChristmasSnow).toBe(true);
+
+    const aiStatusDisabled = await handleAiRoutes(
+      new Request("http://localhost:3000/api/ai/status"),
+    );
+    expect(aiStatusDisabled?.status).toBe(200);
+    const aiStatusDisabledData = await aiStatusDisabled?.json();
+    expect(aiStatusDisabledData.enabled).toBe(false);
+
+    const aiChatDisabled = await handleAiRoutes(
+      new Request("http://localhost:3000/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "Salut" }] }),
+      }),
+    );
+    expect(aiChatDisabled?.status).toBe(503);
+
+    await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/config", OWNER_DISCORD_ID, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patch: { ai_enabled_global: true, ai_require_auth_for_chat: true },
+        }),
+      }),
+    );
+
+    const aiChatAuthRequired = await handleAiRoutes(
+      new Request("http://localhost:3000/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "Salut" }] }),
+      }),
+    );
+    expect(aiChatAuthRequired?.status).toBe(401);
   });
 
   it("validates bulk payloads and rejects oversized batches", async () => {

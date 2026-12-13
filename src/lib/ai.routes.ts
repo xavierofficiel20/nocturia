@@ -27,6 +27,7 @@ import {
 import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
 import type { AnimeInsightInput, ClientUserContext, TasteItem } from "./ai.insight.types";
 import { logSiteActivity } from "./site-logger.server";
+import { ensureAdminConfigLoaded, getAdminFeatureValue } from "./admin-config.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -52,23 +53,25 @@ function clientKey(request: Request): string {
   return session?.discordId ?? forwarded.split(",")[0]?.trim() ?? "anon";
 }
 
-function cooldownRemainingMs(key: string): number {
+function cooldownRemainingMs(key: string, cooldownMs: number): number {
+  if (cooldownMs <= 0) return 0;
   const previous = lastRequestAt.get(key);
   if (!previous) return 0;
-  return Math.max(0, AI_COOLDOWN_MS - (Date.now() - previous));
+  return Math.max(0, cooldownMs - (Date.now() - previous));
 }
 
-function touchCooldown(key: string): void {
+function touchCooldown(key: string, cooldownMs: number): void {
   const now = Date.now();
   lastRequestAt.set(key, now);
   if (lastRequestAt.size > 2000) {
+    const cutoff = Math.max(4000, cooldownMs * 4);
     for (const [entryKey, ts] of lastRequestAt) {
-      if (now - ts > AI_COOLDOWN_MS * 4) lastRequestAt.delete(entryKey);
+      if (now - ts > cutoff) lastRequestAt.delete(entryKey);
     }
   }
 }
 
-function rateLimited(key: string): boolean {
+function rateLimited(key: string, maxPerWindow = MAX_PER_WINDOW): boolean {
   const now = Date.now();
   const bucket = buckets.get(key);
   if (!bucket || bucket.resetAt < now) {
@@ -79,7 +82,7 @@ function rateLimited(key: string): boolean {
   if (buckets.size > 2000) {
     for (const [entryKey, value] of buckets) if (value.resetAt < now) buckets.delete(entryKey);
   }
-  return bucket.count > MAX_PER_WINDOW;
+  return bucket.count > maxPerWindow;
 }
 
 interface ChatBody {
@@ -230,7 +233,10 @@ function sanitizeClientContext(raw: unknown): ClientUserContext | undefined {
   };
 }
 
-function parseHistory(body: ChatBody): { role: "user" | "assistant"; content: string }[] {
+function parseHistory(
+  body: ChatBody,
+  maxMessages = 20,
+): { role: "user" | "assistant"; content: string }[] {
   if (!Array.isArray(body.messages)) return [];
   return body.messages
     .filter((message) => message && (message.role === "user" || message.role === "assistant"))
@@ -239,7 +245,7 @@ function parseHistory(body: ChatBody): { role: "user" | "assistant"; content: st
       content: typeof message.content === "string" ? message.content : "",
     }))
     .filter((message) => message.content.trim().length > 0)
-    .slice(-16);
+    .slice(-Math.max(2, Math.min(50, maxMessages)));
 }
 
 async function handleChat(request: Request): Promise<Response> {
@@ -259,8 +265,37 @@ async function handleChat(request: Request): Promise<Response> {
     }
   }
 
+  if (getAdminFeatureValue("ai_enabled_global") === false) {
+    return json(
+      { ok: false, error: "L'assistant IA est temporairement désactivé par l'administration." },
+      503,
+    );
+  }
+  if (getAdminFeatureValue("ai_require_auth_for_chat") === true && !session) {
+    return json(
+      { ok: false, error: "Connexion Discord requise pour utiliser l'assistant IA." },
+      401,
+    );
+  }
+
+  const configuredCooldownMs = Math.max(
+    0,
+    Number(getAdminFeatureValue("ai_cooldown_ms") ?? AI_COOLDOWN_MS) || 0,
+  );
+  const configuredRpm = Math.max(
+    5,
+    Math.min(
+      120,
+      Number(getAdminFeatureValue("ai_rate_limit_rpm") ?? MAX_PER_WINDOW) || MAX_PER_WINDOW,
+    ),
+  );
+  const configuredMaxHistory = Math.max(
+    4,
+    Math.min(50, Number(getAdminFeatureValue("ai_max_history_messages") ?? 20) || 20),
+  );
+
   const key = clientKey(request);
-  const remainingMs = AI_COOLDOWN_MS > 0 ? cooldownRemainingMs(key) : 0;
+  const remainingMs = configuredCooldownMs > 0 ? cooldownRemainingMs(key, configuredCooldownMs) : 0;
   if (remainingMs > 0) {
     const seconds = Math.ceil(remainingMs / 1000);
     return new Response(
@@ -268,7 +303,7 @@ async function handleChat(request: Request): Promise<Response> {
         ok: false,
         error: `Temps de rechargement en cours (${seconds} s).`,
         retryAfterMs: remainingMs,
-        cooldownMs: AI_COOLDOWN_MS,
+        cooldownMs: configuredCooldownMs,
       }),
       {
         status: 429,
@@ -281,7 +316,7 @@ async function handleChat(request: Request): Promise<Response> {
     );
   }
 
-  if (rateLimited(key)) {
+  if (rateLimited(key, configuredRpm)) {
     logSiteActivity({
       category: "ai",
       level: "warning",
@@ -291,14 +326,14 @@ async function handleChat(request: Request): Promise<Response> {
       path: "/api/ai/chat",
       method: "POST",
       statusCode: 429,
-      details: "Limite de requêtes IA atteinte (40/min)",
+      details: `Limite de requêtes IA atteinte (${configuredRpm}/min)`,
     });
     return json(
       {
         ok: false,
         error: "Trop de requêtes sur une courte durée. Patiente un instant avant de relancer.",
-        retryAfterMs: AI_COOLDOWN_MS,
-        cooldownMs: AI_COOLDOWN_MS,
+        retryAfterMs: configuredCooldownMs,
+        cooldownMs: configuredCooldownMs,
       },
       429,
     );
@@ -311,7 +346,7 @@ async function handleChat(request: Request): Promise<Response> {
     return json({ ok: false, error: "Corps de requête invalide" }, 400);
   }
 
-  const history = parseHistory(body);
+  const history = parseHistory(body, configuredMaxHistory);
   const lastMessage = history[history.length - 1];
   if (!lastMessage || lastMessage.role !== "user") {
     return json({ ok: false, error: "Aucun message utilisateur" }, 400);
@@ -320,7 +355,7 @@ async function handleChat(request: Request): Promise<Response> {
     return json({ ok: false, error: "Message trop long (4000 caractères max)" }, 413);
   }
 
-  touchCooldown(key);
+  touchCooldown(key, configuredCooldownMs);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -336,6 +371,13 @@ async function handleChat(request: Request): Promise<Response> {
       };
       try {
         const clientContext = sanitizeClientContext(body.clientContext);
+        const configuredProvider = getAdminFeatureValue("ai_primary_provider");
+        const resolvedProvider =
+          typeof body.provider === "string" && body.provider !== "auto"
+            ? body.provider
+            : typeof configuredProvider === "string"
+              ? configuredProvider
+              : "nvidia";
         logSiteActivity({
           category: "ai",
           level: "info",
@@ -345,9 +387,9 @@ async function handleChat(request: Request): Promise<Response> {
           path: "/api/ai/chat",
           method: "POST",
           statusCode: 200,
-          details: `Requête assistant IA (${typeof body.provider === "string" ? body.provider : "nvidia"})`,
+          details: `Requête assistant IA (${resolvedProvider})`,
           metadata: {
-            provider: typeof body.provider === "string" ? body.provider : "nvidia",
+            provider: resolvedProvider,
             model: typeof body.model === "string" ? body.model : AI_MODEL,
             mode: typeof body.mode === "string" ? body.mode : "chat",
             hasImage: typeof body.imageUrl === "string" && body.imageUrl.length > 0,
@@ -355,7 +397,7 @@ async function handleChat(request: Request): Promise<Response> {
           },
         });
         await runAgent(request, history, send, {
-          provider: body.provider ?? "nvidia",
+          provider: resolvedProvider,
           ...(typeof body.model === "string" ? { model: body.model.slice(0, 120) } : {}),
           reasoning: body.reasoning ?? "off",
           ...(typeof body.mode === "string" ? { mode: body.mode.slice(0, 40) } : {}),
@@ -404,7 +446,7 @@ async function handleChat(request: Request): Promise<Response> {
         send({ type: "error", message, detail: detail.slice(0, 300) });
         send({ type: "done" });
       } finally {
-        touchCooldown(key);
+        touchCooldown(key, configuredCooldownMs);
         closed = true;
         try {
           controller.close();
@@ -604,6 +646,10 @@ async function handleProactive(request: Request): Promise<Response> {
 
 export async function handleAiRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
+  if (!path.startsWith("/api/ai/")) return null;
+
+  await ensureAdminConfigLoaded();
+  const aiEnabled = getAdminFeatureValue("ai_enabled_global") !== false;
 
   if (path === "/api/ai/status") {
     const session = getSessionFromRequest(request);
@@ -611,19 +657,39 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
     const available = getAvailableProviders();
     const nvidiaConfigured = isProviderConfigured("nvidia");
     const groqConfigured = isProviderConfigured("groq");
-    const activeProvider = available[0] ?? "nvidia";
+    const preferredProvider = getAdminFeatureValue("ai_primary_provider");
+    const activeProvider =
+      typeof preferredProvider === "string" &&
+      (preferredProvider === "nvidia" || preferredProvider === "groq") &&
+      available.includes(preferredProvider)
+        ? preferredProvider
+        : (available[0] ?? "nvidia");
     const configured = available.length > 0;
     const liveIds = configured
       ? await listProviderModels(activeProvider).catch(() => [] as string[])
       : ([] as string[]);
     const liveCatalog = mergeModels(activeProvider, liveIds);
+    const configuredCooldownMs = Math.max(
+      0,
+      Number(getAdminFeatureValue("ai_cooldown_ms") ?? AI_COOLDOWN_MS) || 0,
+    );
+    const configuredMaxTokens = Math.min(
+      AI_MAX_TOKENS_LIMIT,
+      Math.max(
+        256,
+        Number(getAdminFeatureValue("ai_max_tokens_per_reply") ?? AI_MAX_TOKENS_LIMIT) ||
+          AI_MAX_TOKENS_LIMIT,
+      ),
+    );
     return json({
       ok: true,
+      enabled: aiEnabled,
+      requireAuth: getAdminFeatureValue("ai_require_auth_for_chat") === true,
       configured,
       provider: activeProvider,
-      cooldownMs: AI_COOLDOWN_MS,
+      cooldownMs: configuredCooldownMs,
       toolCooldownMs: AI_TOOL_COOLDOWN_MS,
-      maxTokensLimit: AI_MAX_TOKENS_LIMIT,
+      maxTokensLimit: configuredMaxTokens,
       toolsCount: AI_TOOL_COUNT,
       model: getActiveModel(),
       providers: {
@@ -649,9 +715,24 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   }
 
   if (path === "/api/ai/chat") return handleChat(request);
-  if (path === "/api/ai/insight") return handleInsight(request);
-  if (path === "/api/ai/recommendations") return handleRecommendations(request);
-  if (path === "/api/ai/proactive") return handleProactive(request);
+  if (path === "/api/ai/insight") {
+    if (!aiEnabled || getAdminFeatureValue("ai_enable_proactive_insights") === false) {
+      return json({ ok: false, error: "Analyses IA désactivées par l'administration." }, 503);
+    }
+    return handleInsight(request);
+  }
+  if (path === "/api/ai/recommendations") {
+    if (!aiEnabled) {
+      return json({ ok: false, error: "Assistant IA désactivé par l'administration." }, 503);
+    }
+    return handleRecommendations(request);
+  }
+  if (path === "/api/ai/proactive") {
+    if (!aiEnabled || getAdminFeatureValue("ai_enable_proactive_insights") === false) {
+      return json({ ok: false, error: "Compagnon proactif désactivé par l'administration." }, 503);
+    }
+    return handleProactive(request);
+  }
 
   return null;
 }

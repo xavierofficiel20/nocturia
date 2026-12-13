@@ -205,6 +205,9 @@ export interface AdminConfigState {
   preset: string;
   updatedAt: string | null;
   updatedBy: string | null;
+  storage?: "supabase" | "memory";
+  persisted?: boolean;
+  storageError?: string | null;
 }
 
 export type AuditEntry = ServerAuditEntry;

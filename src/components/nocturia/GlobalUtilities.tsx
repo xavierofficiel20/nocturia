@@ -19,6 +19,7 @@ import {
 import { CINEMA_EASE } from "./CinemaMotion";
 import { AnimeComparatorModal } from "./AnimeComparatorModal";
 import { useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
   COMPARE_OPEN_EVENT,
@@ -64,6 +65,7 @@ function formatRemaining(ms: number): string {
 export function GlobalUtilities() {
   const { preferences, setCinemaMode, setWarmFilter, setPrivacyMode, setSpoilerFree } =
     useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const extras = useNocturiaExtras();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -208,7 +210,7 @@ export function GlobalUtilities() {
 
   // Raccourcis clavier globaux PC
   useEffect(() => {
-    if (!preferences.keyboardShortcuts) return;
+    if (!preferences.keyboardShortcuts || !siteConfig.enableGlobalShortcuts) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
@@ -302,6 +304,7 @@ export function GlobalUtilities() {
     setSpoilerFree,
     setWarmFilter,
     showToast,
+    siteConfig.enableGlobalShortcuts,
   ]);
 
   const goalStats = computeGoalProgress(sessionGoalWatched, sessionGoalTarget);

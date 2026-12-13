@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 
 export const CINEMA_EASE = [0.16, 1, 0.3, 1] as const;
@@ -20,6 +21,7 @@ export function triggerCinemaIntroReplay() {
  */
 export function CinemaIntro() {
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const [phase, setPhase] = useState<"idle" | "playing" | "done">("idle");
   const [playId, setPlayId] = useState(0);
 
@@ -28,7 +30,13 @@ export function CinemaIntro() {
     try {
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const seen = sessionStorage.getItem(INTRO_SESSION_KEY) === "1";
-      if (reduced || seen || !preferences.introAnimation || preferences.cinemaMode) {
+      if (
+        reduced ||
+        seen ||
+        !siteConfig.enableCinemaIntro ||
+        !preferences.introAnimation ||
+        preferences.cinemaMode
+      ) {
         setPhase("done");
         return undefined;
       }
@@ -41,7 +49,7 @@ export function CinemaIntro() {
     return () => {
       if (timer) window.clearTimeout(timer);
     };
-  }, [preferences.introAnimation, preferences.cinemaMode]);
+  }, [preferences.introAnimation, preferences.cinemaMode, siteConfig.enableCinemaIntro]);
 
   useEffect(() => {
     let timer: number | undefined;

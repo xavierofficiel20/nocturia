@@ -9,7 +9,7 @@ import {
   useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 const Analytics = () => null;
 
@@ -20,9 +20,11 @@ import { Navbar } from "../components/nocturia/Navbar";
 import { MobileTabBar } from "../components/nocturia/MobileTabBar";
 import { Footer } from "../components/nocturia/Footer";
 import { InfoBannerOverlay } from "../components/nocturia/InfoBannerOverlay";
+import { GlobalAnnouncementBanner } from "../components/nocturia/GlobalAnnouncementBanner";
 import { ChristmasSnow } from "../components/nocturia/ChristmasSnow";
 import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
+import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
 import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
@@ -162,57 +164,28 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <ThemeProvider>
-          <ProfileProvider>
-            <RootContent />
-          </ProfileProvider>
-        </ThemeProvider>
+        <SiteConfigProvider pathname={pathname}>
+          <ThemeProvider>
+            <ProfileProvider>
+              <RootContent pathname={pathname} />
+            </ProfileProvider>
+          </ThemeProvider>
+        </SiteConfigProvider>
       </AuthProvider>
     </QueryClientProvider>
   );
 }
 
-function RootContent() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+function RootContent({ pathname }: { pathname: string }) {
   const isAdminRoute = pathname.startsWith("/admin");
   const immersive =
     pathname.startsWith("/profils") || pathname.startsWith("/connexion") || isAdminRoute;
   const { user, signOut } = useAuth();
-  const [siteStatus, setSiteStatus] = useState({
-    isLocked: false,
-    reasonType: "maintenance",
-    reasonTitle: "Site en maintenance",
-    reasonMessage: "Nocturia est temporairement indisponible.",
-  });
-
-  useEffect(() => {
-    const loadStatus = async () => {
-      try {
-        const response = await fetch("/api/site/status", {
-          cache: "no-store",
-          credentials: "include",
-        });
-        if (!response.ok) return;
-        const data = await response.json();
-        setSiteStatus({
-          isLocked: Boolean(data.isLocked),
-          reasonType: typeof data.reasonType === "string" ? data.reasonType : "maintenance",
-          reasonTitle:
-            typeof data.reasonTitle === "string" ? data.reasonTitle : "Site en maintenance",
-          reasonMessage:
-            typeof data.reasonMessage === "string"
-              ? data.reasonMessage
-              : "Nocturia est temporairement indisponible.",
-        });
-      } catch (error) {
-        console.error("[Root] Impossible de charger le statut du site:", error);
-      }
-    };
-    void loadStatus();
-  }, []);
+  const { siteStatus, siteConfig } = useSiteConfig();
 
   if (user?.isBanned && user.id !== "1409981197043372164") {
     return (
@@ -230,7 +203,7 @@ function RootContent() {
           ) : null}
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <a
-              href="https://discord.gg/B2umQkPBFS"
+              href={siteConfig.contactDiscordUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white"
@@ -249,7 +222,7 @@ function RootContent() {
     );
   }
 
-  if (siteStatus.isLocked && user?.role !== "founder") {
+  if (siteStatus.isLocked && user?.role !== "founder" && !pathname.startsWith("/connexion")) {
     const reasonLabels: Record<string, string> = {
       maintenance: "Maintenance",
       technical_issue: "Problème technique",
@@ -265,19 +238,28 @@ function RootContent() {
           </span>
           <h1 className="mt-5 text-3xl font-bold">{siteStatus.reasonTitle}</h1>
           <p className="mt-3 text-muted-foreground">{siteStatus.reasonMessage}</p>
-          <a
-            href="https://discord.gg/B2umQkPBFS"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-6 inline-flex rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white"
-          >
-            Rejoindre le Discord
-          </a>
-          <div className="mt-5">
-            <Link to="/connexion" className="text-xs text-muted-foreground hover:text-foreground">
-              Accès Fondateur
-            </Link>
-          </div>
+          {siteConfig.maintenanceScheduled ? (
+            <p className="mt-2 font-mono text-xs text-amber-300/80">
+              Durée estimée : ~{siteConfig.maintenanceEtaMin} min
+            </p>
+          ) : null}
+          {siteConfig.lockShowDiscord ? (
+            <a
+              href={siteConfig.contactDiscordUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white"
+            >
+              Rejoindre le Discord
+            </a>
+          ) : null}
+          {siteConfig.lockShowFounderLogin ? (
+            <div className="mt-5">
+              <Link to="/connexion" className="text-xs text-muted-foreground hover:text-foreground">
+                Accès Fondateur
+              </Link>
+            </div>
+          ) : null}
         </section>
       </main>
     );
@@ -287,24 +269,30 @@ function RootContent() {
     <>
       <CinemaIntro />
       <div aria-hidden="true" className="cinema-grain" />
-      {siteStatus.isLocked && user?.role === "founder" && !isAdminRoute ? (
+      {siteStatus.isLocked &&
+      user?.role === "founder" &&
+      !isAdminRoute &&
+      siteConfig.founderBypassNotice ? (
         <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-md border border-amber-400/25 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-300 backdrop-blur-md">
           Mode verrouillage actif —{" "}
-          <a href="/admin" className="underline">
+          <Link to="/admin" className="underline">
             Gérer dans /admin
-          </a>
+          </Link>
         </div>
       ) : null}
       {immersive ? null : <Navbar />}
+      {immersive ? null : <GlobalAnnouncementBanner />}
       <main className={immersive ? undefined : "pb-24 lg:pb-0"}>
         <Outlet />
       </main>
       {immersive ? null : <Footer />}
-      {immersive ? null : <MobileTabBar />}
+      {immersive || !siteConfig.playerMobileGestureBar ? null : <MobileTabBar />}
       <CloudExtrasSync />
-      {isAdminRoute ? null : <AmbientMusic pathname={pathname} />}
-      {isAdminRoute ? null : <AiCompanion pathname={pathname} />}
-      {isAdminRoute ? null : <InfoBannerOverlay />}
+      {isAdminRoute || !siteConfig.enableAmbientMusic ? null : <AmbientMusic pathname={pathname} />}
+      {isAdminRoute || !siteConfig.aiEnabled || !siteConfig.aiCompanionEnabled ? null : (
+        <AiCompanion pathname={pathname} />
+      )}
+      {isAdminRoute || !siteConfig.enableInfoBanner ? null : <InfoBannerOverlay />}
       {immersive ? null : <GlobalUtilities />}
       {immersive ? null : <ChristmasSnow />}
     </>

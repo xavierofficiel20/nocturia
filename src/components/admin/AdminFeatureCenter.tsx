@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Play, RotateCcw, Search, Sliders, X, Zap } from "lucide-react";
+import { Check, Loader2, Play, RotateCcw, Search, Sliders, X, Zap } from "lucide-react";
 import {
   ADMIN_DOMAINS,
   ADMIN_FEATURES,
@@ -10,13 +10,17 @@ import {
   type AdminFeatureKind,
   type AdminFeatureValue,
 } from "@/lib/admin-features";
+import { BufferedNumberInput, BufferedTextInput } from "./AdminBufferedInputs";
 
 interface AdminFeatureCenterProps {
   featureValues: Record<string, AdminFeatureValue>;
   modifiedCount: number;
   activePreset: string;
+  saveStatus?: "idle" | "saving" | "saved" | "error" | undefined;
+  storage?: "supabase" | "memory" | undefined;
+  storageError?: string | null | undefined;
   isFounder: boolean;
-  focusedQuery?: string;
+  focusedQuery?: string | undefined;
   onUpdateFeature: (key: string, value: AdminFeatureValue) => void;
   onApplyPreset: (presetId: string) => void;
   onRunAction: (actionKind: string, label?: string) => void;
@@ -26,6 +30,9 @@ export function AdminFeatureCenter({
   featureValues,
   modifiedCount,
   activePreset,
+  saveStatus = "idle",
+  storage = "memory",
+  storageError,
   isFounder,
   focusedQuery,
   onUpdateFeature,
@@ -121,18 +128,14 @@ export function AdminFeatureCenter({
     if (feature.kind === "number") {
       return (
         <div className="flex shrink-0 items-center gap-1.5">
-          <input
-            type="number"
+          <BufferedNumberInput
             aria-label={feature.title}
             disabled={locked}
             min={feature.min}
             max={feature.max}
             step={feature.step ?? 1}
             value={Number(currentValue)}
-            onChange={(event) => {
-              const num = Number(event.target.value);
-              if (Number.isFinite(num)) onUpdateFeature(feature.key, num);
-            }}
+            onCommit={(num) => onUpdateFeature(feature.key, num)}
             className="h-8 w-24 rounded-lg border border-white/[0.1] bg-[#0b0b10] px-2.5 text-right font-mono text-xs tabular-nums text-white focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
           />
           {feature.unit ? (
@@ -143,12 +146,11 @@ export function AdminFeatureCenter({
     }
 
     return (
-      <input
-        type="text"
+      <BufferedTextInput
         aria-label={feature.title}
         disabled={locked}
         value={String(currentValue)}
-        onChange={(event) => onUpdateFeature(feature.key, event.target.value)}
+        onCommit={(next) => onUpdateFeature(feature.key, next)}
         className="h-8 w-52 shrink-0 rounded-lg border border-white/[0.1] bg-[#0b0b10] px-2.5 text-xs text-white focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
       />
     );
@@ -170,16 +172,46 @@ export function AdminFeatureCenter({
           </p>
         </div>
 
-        {isFounder ? (
-          <button
-            type="button"
-            onClick={() => onApplyPreset("defaults")}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#101016] px-3 text-xs font-medium text-zinc-300 hover:border-white/20 hover:text-white"
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium ${
+              saveStatus === "error"
+                ? "border-red-500/30 bg-red-500/10 text-red-300"
+                : saveStatus === "saving"
+                  ? "border-sky-400/30 bg-sky-400/10 text-sky-200"
+                  : storage === "supabase"
+                    ? "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
+                    : "border-amber-400/25 bg-amber-400/10 text-amber-200"
+            }`}
+            title={storageError ?? undefined}
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Réinitialiser les 300 réglages</span>
-          </button>
-        ) : null}
+            {saveStatus === "saving" ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Check className="h-3 w-3" />
+            )}
+            <span>
+              {saveStatus === "saving"
+                ? "Enregistrement…"
+                : saveStatus === "error"
+                  ? "Erreur sauvegarde"
+                  : storage === "supabase"
+                    ? "Persisté sur Supabase"
+                    : "Mémoire serveur active"}
+            </span>
+          </span>
+
+          {isFounder ? (
+            <button
+              type="button"
+              onClick={() => onApplyPreset("defaults")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#101016] px-3 text-xs font-medium text-zinc-300 hover:border-white/20 hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Réinitialiser les 300 réglages</span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Presets opérationnels en un clic */}

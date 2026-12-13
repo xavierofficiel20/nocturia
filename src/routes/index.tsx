@@ -13,6 +13,7 @@ import { useThemePreferences, type HomeBlockId } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { clearRecentlyViewed, useNocturiaExtras } from "@/lib/nocturia-extras";
+import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -39,6 +40,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   const { data, isLoading, isError, error } = useQuery(homeQuery());
   const { preferences } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const { user } = useAuth();
   const { watchList, watchHistory, isCloudReady, removeFromHistory } = useProfile();
   const extras = useNocturiaExtras();
@@ -58,6 +60,8 @@ function Index() {
     if (!block.visible) return false;
     if (block.id === "resume") return hasResumeData;
     if (block.id === "forYou") return hasForYouData;
+    if (block.id === "trending" && !siteConfig.catalogEnableTrending) return false;
+    if (block.id === "season" && !siteConfig.catalogEnableSeasonal) return false;
     return true;
   });
 
@@ -242,7 +246,7 @@ function Index() {
                     {item.title}
                   </p>
                   <p className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {item.score ? (
+                    {siteConfig.catalogShowAnilistScores && item.score ? (
                       <span className="inline-flex items-center gap-0.5 text-foreground/90">
                         <Star className="h-2.5 w-2.5 fill-primary text-primary" />
                         {(item.score / 10).toFixed(1)}

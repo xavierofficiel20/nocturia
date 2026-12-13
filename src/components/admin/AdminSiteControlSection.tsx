@@ -1,14 +1,18 @@
 import { Check, Loader2, Lock, Megaphone, ShieldAlert, Unlock } from "lucide-react";
 import { REASON_LABELS, type ReasonType, type SiteStatusState } from "./admin-types";
 import type { AdminFeatureValue } from "@/lib/admin-features";
+import { BufferedTextInput } from "./AdminBufferedInputs";
 
 interface AdminSiteControlSectionProps {
   isFounder: boolean;
   siteStatus: SiteStatusState;
   savingSite: boolean;
+  saveStatus?: "idle" | "saving" | "saved" | "error" | undefined;
+  storage?: "supabase" | "memory" | undefined;
+  storageError?: string | null | undefined;
   featureValues: Record<string, AdminFeatureValue>;
   onChangeSiteStatus: (next: SiteStatusState) => void;
-  onSaveSiteStatus: () => void;
+  onSaveSiteStatus: (override?: Partial<SiteStatusState>) => void;
   onUpdateConfigPatch: (patch: Record<string, AdminFeatureValue>) => void;
 }
 
@@ -16,6 +20,9 @@ export function AdminSiteControlSection({
   isFounder,
   siteStatus,
   savingSite,
+  saveStatus = "idle",
+  storage = "memory",
+  storageError,
   featureValues,
   onChangeSiteStatus,
   onSaveSiteStatus,
@@ -27,6 +34,53 @@ export function AdminSiteControlSection({
   const announcementSeverity = String(featureValues["comm_announcement_severity"] ?? "info");
   const announcementCtaLabel = String(featureValues["comm_announcement_cta_label"] ?? "");
   const announcementCtaUrl = String(featureValues["comm_announcement_cta_url"] ?? "");
+
+  const quickSiteToggles: Array<{
+    key: string;
+    label: string;
+    description: string;
+  }> = [
+    {
+      key: "site_enable_info_banner",
+      label: "Bandeau d'information projet",
+      description: "Affiche l'encart indépendant en bas d'écran sur le site.",
+    },
+    {
+      key: "site_enable_christmas_snow",
+      label: "Effet saisonnier neige",
+      description: "Active immédiatement les flocons sur les pages publiques.",
+    },
+    {
+      key: "site_enable_ambient_music",
+      label: "Lecteur musique d'ambiance",
+      description: "Rend le contrôle audio d'ambiance disponible sur le site.",
+    },
+    {
+      key: "site_enable_cinema_intro",
+      label: "Animation d'entrée cinéma",
+      description: "Active l'ouverture animée à la première arrivée.",
+    },
+    {
+      key: "ai_enabled_global",
+      label: "Assistant IA Nocturia (/ia)",
+      description: "Active ou met en pause l'accès global à l'IA.",
+    },
+    {
+      key: "ai_companion_widget_enabled",
+      label: "Widget Compagnon IA flottant",
+      description: "Affiche la carte compagnon IA sur les pages publiques.",
+    },
+    {
+      key: "catalog_enable_games_page",
+      label: "Espace Mini-jeux (/jeux)",
+      description: "Autorise l'accès à la page des mini-jeux animés.",
+    },
+    {
+      key: "site_enable_global_shortcuts",
+      label: "Raccourcis clavier globaux",
+      description: "Active les raccourcis clavier Shift+… sur le site.",
+    },
+  ];
 
   const severityStyles: Record<string, string> = {
     info: "border-sky-400/25 bg-sky-400/[0.08] text-sky-200",
@@ -47,6 +101,17 @@ export function AdminSiteControlSection({
         </div>
       ) : null}
 
+      {storage === "memory" && storageError && storageError !== "Supabase non configuré" ? (
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/30 bg-amber-400/[0.08] px-4 py-3 text-xs text-amber-200">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-300" />
+          <span>
+            Mode mémoire uniquement : l&apos;écriture vers la table{" "}
+            <code className="font-mono">admin_config</code> sur Supabase a échoué ({storageError}).
+            Les réglages restent actifs tant que le serveur tourne.
+          </span>
+        </div>
+      ) : null}
+
       {/* Studio Verrouillage Site */}
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <section className="rounded-xl border border-white/[0.08] bg-[#101016] p-5">
@@ -60,15 +125,17 @@ export function AdminSiteControlSection({
             </div>
             <button
               type="button"
-              disabled={!isFounder}
-              onClick={() => onChangeSiteStatus({ ...siteStatus, isLocked: !siteStatus.isLocked })}
+              disabled={!isFounder || savingSite}
+              onClick={() => onSaveSiteStatus({ isLocked: !siteStatus.isLocked })}
               className={
                 siteStatus.isLocked
                   ? "inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-500 px-3.5 text-xs font-semibold text-white disabled:opacity-40"
                   : "inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 text-xs font-semibold text-black disabled:opacity-40"
               }
             >
-              {siteStatus.isLocked ? (
+              {savingSite ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : siteStatus.isLocked ? (
                 <Lock className="h-3.5 w-3.5" />
               ) : (
                 <Unlock className="h-3.5 w-3.5" />
@@ -126,7 +193,7 @@ export function AdminSiteControlSection({
             <button
               type="button"
               disabled={!isFounder || savingSite}
-              onClick={onSaveSiteStatus}
+              onClick={() => onSaveSiteStatus()}
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {savingSite ? (
@@ -175,44 +242,53 @@ export function AdminSiteControlSection({
               <span>Bandeau d&apos;annonce communautaire</span>
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Préparez et pilotez les annonces globales depuis la configuration serveur (F251–F257).
+              Affiché immédiatement en haut du site public dès son activation (F251–F257).
             </p>
           </div>
-          <button
-            type="button"
-            disabled={!isFounder}
-            onClick={() => onUpdateConfigPatch({ comm_announcement_enabled: !announcementEnabled })}
-            className={
-              announcementEnabled
-                ? "h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-40"
-                : "h-8 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-zinc-300 hover:border-white/20 disabled:opacity-40"
-            }
-          >
-            {announcementEnabled ? "Annonce activée" : "Activer l'annonce"}
-          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-zinc-400">
+              {saveStatus === "saving"
+                ? "Enregistrement…"
+                : saveStatus === "saved"
+                  ? "Enregistré"
+                  : saveStatus === "error"
+                    ? "Erreur"
+                    : ""}
+            </span>
+            <button
+              type="button"
+              disabled={!isFounder}
+              onClick={() =>
+                onUpdateConfigPatch({ comm_announcement_enabled: !announcementEnabled })
+              }
+              className={
+                announcementEnabled
+                  ? "h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+                  : "h-8 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-zinc-300 hover:border-white/20 disabled:opacity-40"
+              }
+            >
+              {announcementEnabled ? "Annonce activée" : "Activer l'annonce"}
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="space-y-3">
             <label className="block text-xs text-zinc-400">
               Titre
-              <input
+              <BufferedTextInput
                 disabled={!isFounder}
                 value={announcementTitle}
-                onChange={(event) =>
-                  onUpdateConfigPatch({ comm_announcement_title: event.target.value })
-                }
+                onCommit={(next) => onUpdateConfigPatch({ comm_announcement_title: next })}
                 className="mt-1 h-9 w-full rounded-lg border border-white/[0.09] bg-[#0b0b10] px-3 text-xs text-white focus:border-primary focus:outline-none disabled:opacity-50"
               />
             </label>
             <label className="block text-xs text-zinc-400">
               Message
-              <input
+              <BufferedTextInput
                 disabled={!isFounder}
                 value={announcementBody}
-                onChange={(event) =>
-                  onUpdateConfigPatch({ comm_announcement_body: event.target.value })
-                }
+                onCommit={(next) => onUpdateConfigPatch({ comm_announcement_body: next })}
                 className="mt-1 h-9 w-full rounded-lg border border-white/[0.09] bg-[#0b0b10] px-3 text-xs text-white focus:border-primary focus:outline-none disabled:opacity-50"
               />
             </label>
@@ -235,23 +311,19 @@ export function AdminSiteControlSection({
               </label>
               <label className="block text-xs text-zinc-400">
                 Bouton
-                <input
+                <BufferedTextInput
                   disabled={!isFounder}
                   value={announcementCtaLabel}
-                  onChange={(event) =>
-                    onUpdateConfigPatch({ comm_announcement_cta_label: event.target.value })
-                  }
+                  onCommit={(next) => onUpdateConfigPatch({ comm_announcement_cta_label: next })}
                   className="mt-1 h-9 w-full rounded-lg border border-white/[0.09] bg-[#0b0b10] px-2.5 text-xs text-white focus:outline-none disabled:opacity-50"
                 />
               </label>
               <label className="block text-xs text-zinc-400">
                 Lien CTA
-                <input
+                <BufferedTextInput
                   disabled={!isFounder}
                   value={announcementCtaUrl}
-                  onChange={(event) =>
-                    onUpdateConfigPatch({ comm_announcement_cta_url: event.target.value })
-                  }
+                  onCommit={(next) => onUpdateConfigPatch({ comm_announcement_cta_url: next })}
                   className="mt-1 h-9 w-full rounded-lg border border-white/[0.09] bg-[#0b0b10] px-2.5 text-xs text-white focus:outline-none disabled:opacity-50"
                 />
               </label>
@@ -280,6 +352,52 @@ export function AdminSiteControlSection({
               ) : null}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Interrupteurs rapides du fonctionnement public du site */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#101016] p-5">
+        <div>
+          <h2 className="text-sm font-semibold text-white">
+            Comportement en direct du site public
+          </h2>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Chaque changement ci-dessous est enregistré immédiatement et appliqué dès le retour sur
+            le site.
+          </p>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {quickSiteToggles.map((item) => {
+            const enabled = Boolean(featureValues[item.key]);
+            return (
+              <div
+                key={item.key}
+                className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#0b0b10] px-3.5 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">{item.label}</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">{item.description}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={item.label}
+                  disabled={!isFounder}
+                  onClick={() => onUpdateConfigPatch({ [item.key]: !enabled })}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    enabled ? "border-primary/60 bg-primary" : "border-white/[0.14] bg-white/[0.06]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      enabled ? "translate-x-5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

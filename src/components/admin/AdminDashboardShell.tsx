@@ -92,7 +92,16 @@ export function AdminDashboardShell() {
     preset: "production",
     updatedAt: null,
     updatedBy: null,
+    storage: "memory",
+    persisted: false,
+    storageError: null,
   }));
+
+  const [configSaveStatus, setConfigSaveStatus] = useState<"idle" | "saving" | "saved" | "error">(
+    "idle",
+  );
+  const pendingPatchRef = useRef<Record<string, AdminFeatureValue>>({});
+  const flushingPatchRef = useRef(false);
 
   const [loadingCore, setLoadingCore] = useState(false);
   const [loadingHealth, setLoadingHealth] = useState(false);
@@ -195,6 +204,9 @@ export function AdminDashboardShell() {
           preset: data.preset ?? "production",
           updatedAt: data.updatedAt ?? null,
           updatedBy: data.updatedBy ?? null,
+          storage: data.storage ?? "memory",
+          persisted: data.persisted ?? false,
+          storageError: data.storageError ?? null,
         });
       }
     }
@@ -342,67 +354,141 @@ export function AdminDashboardShell() {
     };
   }, [selectedDetailsId]);
 
+  const emitSiteConfigUpdated = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("nocturia:site-config-updated"));
+    }
+  }, []);
+
+  const flushConfigQueue = useCallback(async () => {
+    if (flushingPatchRef.current) return;
+    flushingPatchRef.current = true;
+    setConfigSaveStatus("saving");
+    let anySucceeded = false;
+    let lastPersisted = true;
+    let lastStorageError: string | null = null;
+
+    try {
+      while (Object.keys(pendingPatchRef.current).length > 0) {
+        const batch = pendingPatchRef.current;
+        pendingPatchRef.current = {};
+
+        const res = await fetch("/api/admin/config", {
+          method: "PUT",
+          credentials: "include",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ patch: batch }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setConfigSaveStatus("error");
+          notify(data.error || "Impossible de sauvegarder ce réglage", "error");
+          if (Object.keys(pendingPatchRef.current).length === 0) {
+            void fetchConfig();
+          }
+          return;
+        }
+
+        anySucceeded = true;
+        lastPersisted = Boolean(data.persisted);
+        lastStorageError = typeof data.storageError === "string" ? data.storageError : null;
+
+        setConfigState((prev) => ({
+          ...prev,
+          values: {
+            ...(data.values ?? prev.values),
+            ...pendingPatchRef.current,
+          },
+          modifiedCount: data.modifiedCount ?? prev.modifiedCount,
+          preset: data.preset ?? "custom",
+          updatedAt: data.updatedAt ?? prev.updatedAt,
+          updatedBy: data.updatedBy ?? prev.updatedBy,
+          storage: data.storage ?? prev.storage,
+          persisted: data.persisted ?? prev.persisted,
+          storageError: data.storageError ?? null,
+        }));
+      }
+
+      if (anySucceeded) {
+        setConfigSaveStatus("saved");
+        emitSiteConfigUpdated();
+        void fetchAudit();
+        if (!lastPersisted && lastStorageError && lastStorageError !== "Supabase non configuré") {
+          notify(
+            `Réglage actif en mémoire uniquement (erreur Supabase : ${lastStorageError})`,
+            "error",
+          );
+        } else {
+          notify("Réglage enregistré.");
+        }
+      }
+    } catch {
+      setConfigSaveStatus("error");
+      notify("Erreur réseau lors de la sauvegarde du réglage", "error");
+    } finally {
+      flushingPatchRef.current = false;
+      if (Object.keys(pendingPatchRef.current).length > 0) {
+        void flushConfigQueue();
+      }
+    }
+  }, [emitSiteConfigUpdated, fetchAudit, fetchConfig, notify]);
+
   const updateConfigPatch = useCallback(
     async (patch: Record<string, unknown>) => {
+      const typedPatch = patch as Record<string, AdminFeatureValue>;
+      pendingPatchRef.current = { ...pendingPatchRef.current, ...typedPatch };
       setConfigState((prev) => ({
         ...prev,
-        values: { ...prev.values, ...(patch as Record<string, AdminFeatureValue>) },
+        values: { ...prev.values, ...typedPatch },
       }));
-
-      const res = await fetch("/api/admin/config", {
-        method: "PUT",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patch }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Impossible de sauvegarder ce réglage", "error");
-        void fetchConfig();
-        return;
-      }
-      setConfigState((prev) => ({
-        ...prev,
-        values: data.values ?? prev.values,
-        modifiedCount: data.modifiedCount ?? prev.modifiedCount,
-        preset: "custom",
-        updatedAt: data.updatedAt ?? prev.updatedAt,
-        updatedBy: data.updatedBy ?? prev.updatedBy,
-      }));
-      void fetchAudit();
+      await flushConfigQueue();
     },
-    [fetchAudit, fetchConfig, notify],
+    [flushConfigQueue],
   );
 
   const applyPreset = useCallback(
     async (presetId: string) => {
-      const res = await fetch("/api/admin/config/preset", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ presetId }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Impossible d'appliquer le profil", "error");
-        return;
+      pendingPatchRef.current = {};
+      setConfigSaveStatus("saving");
+      try {
+        const res = await fetch("/api/admin/config/preset", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ presetId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setConfigSaveStatus("error");
+          notify(data.error || "Impossible d'appliquer le profil", "error");
+          return;
+        }
+        setConfigState((prev) => ({
+          ...prev,
+          values: data.values ?? prev.values,
+          modifiedCount: data.modifiedCount ?? 0,
+          preset: data.preset ?? presetId,
+          updatedAt: data.updatedAt ?? prev.updatedAt,
+          updatedBy: data.updatedBy ?? prev.updatedBy,
+          storage: data.storage ?? prev.storage,
+          persisted: data.persisted ?? prev.persisted,
+          storageError: data.storageError ?? null,
+        }));
+        setConfigSaveStatus("saved");
+        emitSiteConfigUpdated();
+        notify(
+          presetId === "defaults"
+            ? "Les 300 réglages ont été réinitialisés."
+            : `Profil « ${presetId} » appliqué avec succès.`,
+        );
+        void fetchAudit();
+      } catch {
+        setConfigSaveStatus("error");
+        notify("Erreur réseau lors de l'application du profil", "error");
       }
-      setConfigState((prev) => ({
-        ...prev,
-        values: data.values ?? prev.values,
-        modifiedCount: data.modifiedCount ?? 0,
-        preset: data.preset ?? presetId,
-        updatedAt: data.updatedAt ?? prev.updatedAt,
-        updatedBy: data.updatedBy ?? prev.updatedBy,
-      }));
-      notify(
-        presetId === "defaults"
-          ? "Les 300 réglages ont été réinitialisés."
-          : `Profil « ${presetId} » appliqué avec succès.`,
-      );
-      void fetchAudit();
     },
-    [fetchAudit, notify],
+    [emitSiteConfigUpdated, fetchAudit, notify],
   );
 
   const saveSiteStatus = useCallback(
@@ -421,14 +507,15 @@ export function AdminDashboardShell() {
           notify(data.error || "Erreur lors de la sauvegarde du statut", "error");
           return;
         }
-        setSiteStatus(next);
+        setSiteStatus(data.siteStatus ?? next);
+        emitSiteConfigUpdated();
         notify(next.isLocked ? "Site verrouillé pour les visiteurs." : "Site rouvert au public.");
         void fetchAudit();
       } finally {
         setSavingSite(false);
       }
     },
-    [siteStatus, fetchAudit, notify],
+    [siteStatus, emitSiteConfigUpdated, fetchAudit, notify],
   );
 
   const applyRole = useCallback(
@@ -1102,9 +1189,12 @@ export function AdminDashboardShell() {
               isFounder={isFounder}
               siteStatus={siteStatus}
               savingSite={savingSite}
+              saveStatus={configSaveStatus}
+              storage={configState.storage}
+              storageError={configState.storageError}
               featureValues={configState.values}
               onChangeSiteStatus={setSiteStatus}
-              onSaveSiteStatus={() => void saveSiteStatus()}
+              onSaveSiteStatus={(override) => void saveSiteStatus(override)}
               onUpdateConfigPatch={(patch) => void updateConfigPatch(patch)}
             />
           ) : null}
@@ -1115,6 +1205,9 @@ export function AdminDashboardShell() {
               featureValues={configState.values}
               modifiedCount={configState.modifiedCount}
               activePreset={configState.preset}
+              saveStatus={configSaveStatus}
+              storage={configState.storage}
+              storageError={configState.storageError}
               isFounder={isFounder}
               focusedQuery={featureFocusQuery}
               onUpdateFeature={(key, value) => void updateConfigPatch({ [key]: value })}

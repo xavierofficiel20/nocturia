@@ -4,11 +4,13 @@ import { Check, Copy, Mail, RefreshCw } from "lucide-react";
 import { Logo } from "./Logo";
 import { ANIME_QUOTES } from "@/lib/nocturia-extras";
 import { THEMES, useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 
 export function Footer() {
   const year = new Date().getUTCFullYear();
   const { preferences, setTheme } = useThemePreferences();
+  const { siteConfig } = useSiteConfig();
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [copied, setCopied] = useState(false);
 
@@ -93,8 +95,13 @@ export function Footer() {
               ))}
             </div>
             <p className="mt-6 font-mono text-xs text-muted-foreground/75 tabular-nums">
-              Données AniList · © {year} Nocturia
+              Données AniList · © {year} Nocturia · v{siteConfig.changelogVersion}
             </p>
+            {siteConfig.footerStatusNote ? (
+              <p className="mt-1.5 text-[11px] text-muted-foreground/70">
+                {siteConfig.footerStatusNote}
+              </p>
+            ) : null}
           </div>
 
           <div>

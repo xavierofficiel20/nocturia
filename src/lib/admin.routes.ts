@@ -4,18 +4,27 @@ import { buildDiscordAvatarUrl } from "./discord-avatar";
 import {
   ADMIN_PRESETS,
   OWNER_DISCORD_ID,
-  applyAdminPreset,
   computeDerivedSiteMetrics,
   computeLatencyPercentiles,
   countAdminFeatures,
   diffFeatureConfigs,
-  getDefaultFeatureValues,
   validateFeaturePatch,
   type AdminFeatureValue,
   type AdminRole,
   type AuditSeverity,
   type ServerAuditEntry,
 } from "./admin-features";
+import {
+  applyConfigPatchToStore,
+  applyPresetToStore,
+  ensureAdminConfigLoaded,
+  getAdminConfigMeta,
+  getAdminConfigStorageStatus,
+  getAdminFeatureValue,
+  getAdminFeatureValues,
+  getPublicSiteConfigFromStore,
+  resetAdminConfigStateForTests,
+} from "./admin-config.server";
 import { getAvailableProviders } from "./ai.providers";
 import { AI_MODEL, AI_TOOL_COUNT } from "./ai.server";
 import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
@@ -104,71 +113,33 @@ const SERVER_STARTED_AT = Date.now();
 let AUDIT_LOG: ServerAuditEntry[] = [];
 const AUDIT_MAX_ENTRIES = 500;
 
-let ADMIN_CONFIG: Record<string, AdminFeatureValue> = getDefaultFeatureValues();
-let ADMIN_CONFIG_META: { updatedAt: string | null; updatedBy: string | null; preset: string } = {
+let SITE_STATUS_MEMORY: {
+  isLocked: boolean;
+  reasonType: "maintenance" | "technical_issue" | "update" | "security" | "custom";
+  reasonTitle: string;
+  reasonMessage: string;
+  updatedAt: string | null;
+} = {
+  isLocked: false,
+  reasonType: "maintenance",
+  reasonTitle: "Site en maintenance",
+  reasonMessage: "Nocturia est temporairement indisponible.",
   updatedAt: null,
-  updatedBy: null,
-  preset: "production",
 };
-let adminConfigHydratedFromDb = false;
 
 export function resetAdminRuntimeStateForTests(): void {
   for (const key of Object.keys(HEALTH_HISTORY)) delete HEALTH_HISTORY[key];
   healthHydratedFromDb = false;
   AUDIT_LOG = [];
-  ADMIN_CONFIG = getDefaultFeatureValues();
-  ADMIN_CONFIG_META = { updatedAt: null, updatedBy: null, preset: "production" };
-  adminConfigHydratedFromDb = false;
+  SITE_STATUS_MEMORY = {
+    isLocked: false,
+    reasonType: "maintenance",
+    reasonTitle: "Site en maintenance",
+    reasonMessage: "Nocturia est temporairement indisponible.",
+    updatedAt: null,
+  };
+  resetAdminConfigStateForTests();
   resetSiteLogsForTests();
-}
-
-async function ensureAdminConfigLoaded(): Promise<void> {
-  if (adminConfigHydratedFromDb) return;
-  const supabase = getOptionalSupabaseServer();
-  if (!supabase) return;
-  adminConfigHydratedFromDb = true;
-  try {
-    const { data, error } = await supabase
-      .from("admin_config")
-      .select("config_values, preset, updated_at, updated_by")
-      .eq("id", 1)
-      .maybeSingle();
-    if (error || !data) return;
-    const rawValues =
-      data.config_values &&
-      typeof data.config_values === "object" &&
-      !Array.isArray(data.config_values)
-        ? (data.config_values as Record<string, unknown>)
-        : {};
-    const { validPatch } = validateFeaturePatch(rawValues, true);
-    ADMIN_CONFIG = { ...getDefaultFeatureValues(), ...validPatch };
-    ADMIN_CONFIG_META = {
-      updatedAt: data.updated_at ? String(data.updated_at) : null,
-      updatedBy: data.updated_by ? String(data.updated_by) : null,
-      preset: data.preset ? String(data.preset) : "production",
-    };
-  } catch {
-    /* Conserver le repli mémoire si la table admin_config n'existe pas encore */
-  }
-}
-
-async function saveAdminConfigToDb(): Promise<void> {
-  const supabase = getOptionalSupabaseServer();
-  if (!supabase) return;
-  try {
-    await supabase.from("admin_config").upsert(
-      {
-        id: 1,
-        config_values: ADMIN_CONFIG,
-        preset: ADMIN_CONFIG_META.preset,
-        updated_at: ADMIN_CONFIG_META.updatedAt ?? new Date().toISOString(),
-        updated_by: ADMIN_CONFIG_META.updatedBy,
-      },
-      { onConflict: "id" },
-    );
-  } catch {
-    /* Tolérer absence de table avant migration SQL */
-  }
 }
 
 async function ensureHealthHistoryHydrated(): Promise<void> {
@@ -265,7 +236,8 @@ function recordSamples(
 ) {
   const at = Date.now();
   const checkedAtIso = new Date(at).toISOString();
-  const limit = Number(ADMIN_CONFIG["health_history_window"] ?? HEALTH_MAX_SAMPLES);
+  const adminConfig = getAdminFeatureValues();
+  const limit = Number(adminConfig["health_history_window"] ?? HEALTH_MAX_SAMPLES);
   const capped = Number.isFinite(limit) ? Math.min(100, Math.max(10, limit)) : HEALTH_MAX_SAMPLES;
   for (const service of services) {
     const bucket = HEALTH_HISTORY[service.key] ?? (HEALTH_HISTORY[service.key] = []);
@@ -463,7 +435,8 @@ async function handleHealth(request: Request) {
 
   const url = new URL(request.url);
   const targetService = url.searchParams.get("service");
-  const timeoutMs = Number(ADMIN_CONFIG["health_probe_timeout_ms"] ?? 6500);
+  const adminConfig = getAdminFeatureValues();
+  const timeoutMs = Number(adminConfig["health_probe_timeout_ms"] ?? 6500);
   const safeTimeout = Number.isFinite(timeoutMs)
     ? Math.min(15000, Math.max(1000, timeoutMs))
     : 6500;
@@ -497,7 +470,7 @@ async function handleHealth(request: Request) {
   ]);
 
   if (
-    ADMIN_CONFIG["audit_capture_health_probes"] !== false &&
+    adminConfig["audit_capture_health_probes"] !== false &&
     url.searchParams.get("manual") === "1"
   ) {
     pushAudit({
@@ -944,15 +917,21 @@ async function handleConfigGet(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
   await ensureAdminConfigLoaded();
-  const diffs = diffFeatureConfigs(ADMIN_CONFIG);
+  const values = getAdminFeatureValues();
+  const meta = getAdminConfigMeta();
+  const storage = getAdminConfigStorageStatus();
+  const diffs = diffFeatureConfigs(values);
   return json({
     ok: true,
     totalFeatures: countAdminFeatures(),
-    values: ADMIN_CONFIG,
+    values,
     modifiedCount: diffs.length,
-    preset: ADMIN_CONFIG_META.preset,
-    updatedAt: ADMIN_CONFIG_META.updatedAt,
-    updatedBy: ADMIN_CONFIG_META.updatedBy,
+    preset: meta.preset,
+    updatedAt: meta.updatedAt,
+    updatedBy: meta.updatedBy,
+    storage: storage.storage,
+    persisted: storage.persisted,
+    storageError: storage.error,
   });
 }
 
@@ -983,15 +962,12 @@ async function handleConfigPut(request: Request) {
     );
   }
 
-  ADMIN_CONFIG = { ...ADMIN_CONFIG, ...validPatch };
-  ADMIN_CONFIG_META = {
-    updatedAt: new Date().toISOString(),
-    updatedBy: callerActorName(caller),
-    preset: "custom",
-  };
-  await saveAdminConfigToDb();
+  const result = await applyConfigPatchToStore(
+    validPatch as Record<string, AdminFeatureValue>,
+    callerActorName(caller),
+  );
 
-  if (ADMIN_CONFIG["audit_capture_config_changes"] !== false && appliedKeys.length > 0) {
+  if (result.values["audit_capture_config_changes"] !== false && appliedKeys.length > 0) {
     pushAudit({
       actorId: caller.session?.discordId ?? "unknown",
       actorName: callerActorName(caller),
@@ -999,19 +975,22 @@ async function handleConfigPut(request: Request) {
       action: "config:update",
       target: appliedKeys.slice(0, 3).join(", "),
       details: `${appliedKeys.length} paramètre(s) mis à jour${rejected.length ? ` (${rejected.length} ignoré(s))` : ""}`,
-      severity: "info",
+      severity: result.storage.persisted ? "info" : "warning",
     });
   }
 
-  const diffs = diffFeatureConfigs(ADMIN_CONFIG);
   return json({
     ok: true,
-    values: ADMIN_CONFIG,
+    values: result.values,
     appliedCount: appliedKeys.length,
     rejected,
-    modifiedCount: diffs.length,
-    updatedAt: ADMIN_CONFIG_META.updatedAt,
-    updatedBy: ADMIN_CONFIG_META.updatedBy,
+    modifiedCount: result.modifiedCount,
+    preset: result.meta.preset,
+    updatedAt: result.meta.updatedAt,
+    updatedBy: result.meta.updatedBy,
+    storage: result.storage.storage,
+    persisted: result.storage.persisted,
+    storageError: result.storage.error,
   });
 }
 
@@ -1036,13 +1015,7 @@ async function handleConfigPreset(request: Request) {
     return json({ ok: false, error: "Preset inconnu" }, 400);
   }
 
-  ADMIN_CONFIG = applyAdminPreset(presetId, ADMIN_CONFIG);
-  ADMIN_CONFIG_META = {
-    updatedAt: new Date().toISOString(),
-    updatedBy: callerActorName(caller),
-    preset: presetId,
-  };
-  await saveAdminConfigToDb();
+  const result = await applyPresetToStore(presetId, callerActorName(caller));
 
   pushAudit({
     actorId: caller.session?.discordId ?? "unknown",
@@ -1057,14 +1030,16 @@ async function handleConfigPreset(request: Request) {
     severity: "success",
   });
 
-  const diffs = diffFeatureConfigs(ADMIN_CONFIG);
   return json({
     ok: true,
-    values: ADMIN_CONFIG,
-    preset: presetId,
-    modifiedCount: diffs.length,
-    updatedAt: ADMIN_CONFIG_META.updatedAt,
-    updatedBy: ADMIN_CONFIG_META.updatedBy,
+    values: result.values,
+    preset: result.meta.preset,
+    modifiedCount: result.modifiedCount,
+    updatedAt: result.meta.updatedAt,
+    updatedBy: result.meta.updatedBy,
+    storage: result.storage.storage,
+    persisted: result.storage.persisted,
+    storageError: result.storage.error,
   });
 }
 
@@ -1194,19 +1169,17 @@ async function handleSiteLogsClear(request: Request) {
   return json({ ok: true, cleared });
 }
 
-const DEFAULT_SITE_STATUS = {
-  ok: true,
-  isLocked: false,
-  reasonType: "maintenance",
-  reasonTitle: "Site en maintenance",
-  reasonMessage: "Nocturia est temporairement indisponible.",
-  updatedAt: null,
-};
-
 async function handleSiteStatus(request: Request) {
   if (request.method === "GET") {
+    const siteConfig = await getPublicSiteConfigFromStore();
     const supabase = getOptionalSupabaseServer();
-    if (!supabase) return json(DEFAULT_SITE_STATUS);
+    if (!supabase) {
+      return json({
+        ok: true,
+        ...SITE_STATUS_MEMORY,
+        siteConfig,
+      });
+    }
     try {
       const { data, error } = await supabase
         .from("site_status")
@@ -1215,22 +1188,39 @@ async function handleSiteStatus(request: Request) {
         .maybeSingle();
       if (error) {
         console.error("[Admin Routes] Erreur lecture site_status:", error.message);
-        return json(DEFAULT_SITE_STATUS);
+        return json({
+          ok: true,
+          ...SITE_STATUS_MEMORY,
+          siteConfig,
+        });
       }
       return json({
         ok: true,
-        isLocked: Boolean(data?.is_locked),
-        reasonType: data?.reason_type ?? "maintenance",
-        reasonTitle: data?.reason_title ?? "Site en maintenance",
-        reasonMessage: data?.reason_message ?? "Nocturia est temporairement indisponible.",
-        updatedAt: data?.updated_at ?? null,
+        isLocked: data ? Boolean(data.is_locked) : SITE_STATUS_MEMORY.isLocked,
+        reasonType: data?.reason_type ?? SITE_STATUS_MEMORY.reasonType,
+        reasonTitle: data?.reason_title ?? SITE_STATUS_MEMORY.reasonTitle,
+        reasonMessage: data?.reason_message ?? SITE_STATUS_MEMORY.reasonMessage,
+        updatedAt: data?.updated_at ?? SITE_STATUS_MEMORY.updatedAt,
+        siteConfig,
       });
     } catch (error) {
       console.error("[Admin Routes] Erreur inattendue site_status:", error);
-      return json(DEFAULT_SITE_STATUS);
+      return json({
+        ok: true,
+        ...SITE_STATUS_MEMORY,
+        siteConfig,
+      });
     }
   }
   return json({ ok: false, error: "Méthode non autorisée" }, 405);
+}
+
+async function handleSiteConfig(request: Request) {
+  if (request.method !== "GET") {
+    return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  }
+  const siteConfig = await getPublicSiteConfigFromStore();
+  return json({ ok: true, siteConfig });
 }
 
 async function handleUsers(request: Request) {
@@ -1368,7 +1358,7 @@ async function handleUserDetails(request: Request) {
     profileName: profileMap.get(item.profile_id)?.name ?? null,
   }));
 
-  if (ADMIN_CONFIG["mod_audit_every_inspection"] === true) {
+  if (getAdminFeatureValue("mod_audit_every_inspection") === true) {
     pushAudit({
       actorId: caller.session?.discordId ?? "unknown",
       actorName: callerActorName(caller),
@@ -1491,7 +1481,8 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   if (action === "ban") {
     payload = {
       is_banned: true,
-      ban_reason: safeReason || String(ADMIN_CONFIG["mod_default_ban_reason"] || "Compte suspendu"),
+      ban_reason:
+        safeReason || String(getAdminFeatureValue("mod_default_ban_reason") || "Compte suspendu"),
       banned_at: now,
       banned_by: caller.session?.discordId,
       force_logout_at: now,
@@ -1561,7 +1552,7 @@ async function handleBulkAction(request: Request) {
   if (body.action === "role" && caller.role !== "founder") {
     return forbidden("Seul le Fondateur peut modifier des rôles en lot");
   }
-  if (caller.role === "staff" && ADMIN_CONFIG["rbac_staff_can_bulk_moderate"] !== true) {
+  if (caller.role === "staff" && getAdminFeatureValue("rbac_staff_can_bulk_moderate") !== true) {
     return forbidden("Les actions groupées sont actuellement réservées au Fondateur");
   }
   if (body.action === "role") {
@@ -1671,28 +1662,42 @@ async function handleSiteStatusUpdate(request: Request) {
   } catch {
     return json({ ok: false, error: "Body JSON invalide" }, 400);
   }
-  const allowed = ["maintenance", "technical_issue", "update", "security", "custom"];
+  const allowed = ["maintenance", "technical_issue", "update", "security", "custom"] as const;
   const reasonType =
-    body.reasonType && allowed.includes(body.reasonType) ? body.reasonType : "maintenance";
-  const supabase = getOptionalSupabaseServer();
-  if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
+    body.reasonType && (allowed as readonly string[]).includes(body.reasonType)
+      ? body.reasonType
+      : "maintenance";
   const title = body.reasonTitle?.trim().slice(0, 140) || "Site en maintenance";
   const message =
     body.reasonMessage?.trim().slice(0, 600) || "Nocturia est temporairement indisponible.";
+  const updatedAt = new Date().toISOString();
 
-  const { error } = await supabase.from("site_status").upsert(
-    {
-      id: 1,
-      is_locked: body.isLocked === true,
-      reason_type: reasonType,
-      reason_title: title,
-      reason_message: message,
-      updated_at: new Date().toISOString(),
-      updated_by: caller.session?.discordId,
-    },
-    { onConflict: "id" },
-  );
-  if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+  SITE_STATUS_MEMORY = {
+    isLocked: body.isLocked === true,
+    reasonType,
+    reasonTitle: title,
+    reasonMessage: message,
+    updatedAt,
+  };
+
+  const supabase = getOptionalSupabaseServer();
+  let storage: "supabase" | "memory" = "memory";
+  if (supabase) {
+    const { error } = await supabase.from("site_status").upsert(
+      {
+        id: 1,
+        is_locked: body.isLocked === true,
+        reason_type: reasonType,
+        reason_title: title,
+        reason_message: message,
+        updated_at: updatedAt,
+        updated_by: caller.session?.discordId,
+      },
+      { onConflict: "id" },
+    );
+    if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
+    storage = "supabase";
+  }
 
   pushAudit({
     actorId: caller.session?.discordId ?? "unknown",
@@ -1706,14 +1711,21 @@ async function handleSiteStatusUpdate(request: Request) {
     severity: body.isLocked ? "warning" : "success",
   });
 
-  return json({ ok: true, isLocked: body.isLocked === true });
+  return json({
+    ok: true,
+    isLocked: body.isLocked === true,
+    siteStatus: SITE_STATUS_MEMORY,
+    storage,
+  });
 }
 
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
-  if (path !== "/api/site/status" && !path.startsWith("/api/admin/")) return null;
+  if (path !== "/api/site/status" && path !== "/api/site/config" && !path.startsWith("/api/admin/"))
+    return null;
   try {
     if (path === "/api/site/status") return await handleSiteStatus(request);
+    if (path === "/api/site/config") return await handleSiteConfig(request);
     if (path === "/api/admin/health") {
       if (request.method === "GET") return await handleHealth(request);
       if (request.method === "DELETE") return await handleResetHealth(request);
