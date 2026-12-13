@@ -918,8 +918,29 @@ function ProfilPage() {
                         <Lock className="h-4 w-4" />
                       )}
                     </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground">{badge.title}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-foreground">{badge.title}</p>
+                        <span
+                          className={cn(
+                            "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider",
+                            badge.rarity === "divin" &&
+                              "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40",
+                            badge.rarity === "mythique" &&
+                              "bg-pink-500/20 text-pink-300 border border-pink-500/40",
+                            badge.rarity === "legendaire" &&
+                              "bg-amber-500/20 text-amber-300 border border-amber-500/40",
+                            badge.rarity === "epique" &&
+                              "bg-purple-500/20 text-purple-300 border border-purple-500/40",
+                            badge.rarity === "rare" &&
+                              "bg-blue-500/20 text-blue-300 border border-blue-500/40",
+                            badge.rarity === "commun" &&
+                              "bg-slate-500/20 text-slate-300 border border-slate-500/40",
+                          )}
+                        >
+                          {badge.rarity}
+                        </span>
+                      </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{badge.desc}</p>
                     </div>
                   </div>
