@@ -82,19 +82,7 @@ describe("AnimePlayer ZPLAYER", () => {
     });
     expect(iframe).toHaveAttribute("allow", "autoplay; fullscreen; picture-in-picture");
     expect(iframe).toHaveAttribute("allowfullscreen");
-    // L'iframe remplit exactement la hauteur et déborde légèrement à droite (w-[102.8%])
-    // avec scrolling="no" pour masquer la bande noire latérale de l'embed sans rogner haut/bas.
-    expect(iframe).toHaveAttribute("scrolling", "no");
-    expect(iframe).toHaveClass(
-      "absolute",
-      "inset-y-0",
-      "left-0",
-      "block",
-      "h-full",
-      "w-[102.8%]",
-      "border-0",
-    );
-    expect(screen.getByRole("button", { name: "Plein écran sans bordure" })).toBeInTheDocument();
+    expect(iframe).toHaveClass("block", "h-full", "w-full", "border-0");
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelectorAll("select, [role=combobox], [role=radiogroup]")).toHaveLength(
       0,
@@ -288,7 +276,7 @@ describe("AnimePlayer ZPLAYER", () => {
     }
   });
 
-  it("adapts player max-width to viewport dimensions across Standard and Cinéma modes", async () => {
+  it("toggles classic player width cleanly between max-w-6xl and max-w-[1440px]", async () => {
     findHeiwaAnimeFromAniList.mockResolvedValue({
       matched: true,
       anime: {
@@ -307,13 +295,12 @@ describe("AnimePlayer ZPLAYER", () => {
     const shell = screen.getByTestId("anime-player-shell");
     const stage = screen.getByTestId("anime-player-stage");
     expect(shell.getAttribute("data-player-width")).toBe("normal");
-    expect(shell.style.maxWidth).toContain("100dvh");
+    expect(shell.className).toContain("max-w-6xl");
     expect(stage.className).toContain("aspect-video");
-    expect(stage.className).not.toContain(" border ");
 
     const cinemaBtn = screen.getByRole("button", { name: /Cinéma/i });
     fireEvent.click(cinemaBtn);
     expect(shell.getAttribute("data-player-width")).toBe("cinema");
-    expect(shell.style.maxWidth).toContain("128rem");
+    expect(shell.className).toContain("max-w-[1440px]");
   });
 });

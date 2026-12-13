@@ -11,9 +11,7 @@ import {
   Focus,
   Keyboard,
   Lightbulb,
-  Maximize,
   Maximize2,
-  Minimize,
   Minimize2,
   RefreshCw,
   SlidersHorizontal,
@@ -171,7 +169,6 @@ function AnimePlayer({
   const [momentDraft, setMomentDraft] = useState("");
   const [momentSaved, setMomentSaved] = useState(false);
   const [episodeMarked, setEpisodeMarked] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     setToolbarVisible(preferences.playerToolbarVisible);
@@ -186,48 +183,11 @@ function AnimePlayer({
     if (!next) setStudioOpen(false);
     setPlayerToolbarVisible(next);
   };
-  const stageRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const progressRef = useRef<PlaybackProgress | null>(null);
   const savedProgressRef = useRef<PlaybackProgress | null>(null);
   const savedProfileRef = useRef<string | null>(null);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const syncFullscreen = () => {
-      const doc = document as Document & { webkitFullscreenElement?: Element | null };
-      const fsEl = doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
-      setIsFullscreen(Boolean(fsEl && (fsEl === stageRef.current || fsEl === iframeRef.current)));
-    };
-    document.addEventListener("fullscreenchange", syncFullscreen);
-    document.addEventListener("webkitfullscreenchange", syncFullscreen);
-    return () => {
-      document.removeEventListener("fullscreenchange", syncFullscreen);
-      document.removeEventListener("webkitfullscreenchange", syncFullscreen);
-    };
-  }, []);
-
-  const toggleStageFullscreen = useCallback(async () => {
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element | null;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
-    const fsEl = doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
-    try {
-      if (fsEl) {
-        if (doc.exitFullscreen) await doc.exitFullscreen();
-        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
-        return;
-      }
-      const target = stageRef.current as
-        (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void }) | null;
-      if (!target) return;
-      if (target.requestFullscreen) await target.requestFullscreen();
-      else if (target.webkitRequestFullscreen) await target.webkitRequestFullscreen();
-    } catch (err) {
-      console.warn("[AnimePlayer] Impossible de basculer le plein écran:", err);
-    }
-  }, []);
 
   const {
     data: resolution,
@@ -550,16 +510,14 @@ function AnimePlayer({
     );
   }
 
-  const playerMaxWidth = wide
-    ? "min(100%, 128rem, max(320px, calc((100dvh - 6rem) * 16 / 9)))"
-    : "min(100%, 96rem, max(320px, calc((100dvh - 9rem) * 16 / 9)))";
-
   return (
     <div
       data-testid="anime-player-shell"
       data-player-width={wide ? "cinema" : "normal"}
-      style={{ maxWidth: playerMaxWidth }}
-      className="mx-auto w-full px-2 py-3 transition-[max-width] duration-300 sm:px-4 sm:py-5 lg:px-6"
+      className={cn(
+        "mx-auto w-full px-4 py-8 transition-all duration-300 sm:px-8",
+        wide ? "max-w-[1440px]" : "max-w-6xl",
+      )}
     >
       {/* Voile Lumières Éteintes façon salle obscure */}
       {lightsOff ? (
@@ -709,32 +667,6 @@ function AnimePlayer({
                 </button>
               </>
             ) : null}
-
-            <button
-              type="button"
-              onClick={() => void toggleStageFullscreen()}
-              aria-pressed={isFullscreen}
-              aria-label={isFullscreen ? "Quitter le plein écran" : "Plein écran sans bordure"}
-              title={isFullscreen ? "Quitter le plein écran" : "Plein écran sans bordure"}
-              className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors active:scale-95",
-                isFullscreen
-                  ? "border-primary/50 bg-primary/18 text-foreground"
-                  : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
-              )}
-            >
-              {isFullscreen ? (
-                <>
-                  <Minimize className="h-3.5 w-3.5 text-primary" />
-                  <span className="hidden sm:inline">Réduire</span>
-                </>
-              ) : (
-                <>
-                  <Maximize className="h-3.5 w-3.5 text-primary" />
-                  <span className="hidden sm:inline">Plein écran</span>
-                </>
-              )}
-            </button>
 
             <button
               type="button"
@@ -909,13 +841,12 @@ function AnimePlayer({
           ) : null}
 
           <div
-            ref={stageRef}
             data-testid="anime-player-stage"
             className={cn(
-              "relative aspect-video w-full overflow-hidden rounded-2xl bg-black transition-all duration-500",
+              "relative aspect-video w-full overflow-hidden rounded-2xl border bg-black transition-all duration-500",
               ambientGlow
-                ? "shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
-                : "shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
+                ? "border-white/[0.16] shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
+                : "border-white/[0.1] shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
             )}
             style={videoFilterCss !== "none" ? { filter: videoFilterCss } : undefined}
           >
@@ -926,17 +857,8 @@ function AnimePlayer({
               title={displayTitle}
               allow="autoplay; fullscreen; picture-in-picture"
               allowFullScreen
-              scrolling="no"
               onLoad={resumeSavedProgress}
-              className="absolute inset-y-0 left-0 block h-full w-[102.8%] border-0 bg-black"
-            />
-            <div
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute inset-0 z-10 rounded-2xl ring-1 ring-inset transition-colors",
-                isFullscreen && "hidden",
-                ambientGlow ? "ring-white/[0.16]" : "ring-white/[0.1]",
-              )}
+              className="block h-full w-full border-0"
             />
           </div>
         </div>
