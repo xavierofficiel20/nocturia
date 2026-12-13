@@ -85,15 +85,19 @@ function compactAnimeSummary(raw: Record<string, unknown>): Record<string, unkno
   if (raw["id"] != null) out["id"] = raw["id"];
   if (raw["title"] != null) out["title"] = raw["title"];
   if (raw["score"] != null) out["score"] = raw["score"];
+  if (raw["season"] != null) out["season"] = raw["season"];
   if (raw["year"] != null) out["year"] = raw["year"];
+  if (raw["startDate"] != null) out["startDate"] = raw["startDate"];
+  if (raw["endDate"] != null) out["endDate"] = raw["endDate"];
+  if (raw["nextEpisode"] != null) out["nextEpisode"] = raw["nextEpisode"];
   if (raw["episodes"] != null) out["episodes"] = raw["episodes"];
   if (raw["format"] != null) out["format"] = raw["format"];
   if (raw["status"] != null) out["status"] = raw["status"];
   if (raw["studio"] != null) out["studio"] = raw["studio"];
   if (Array.isArray(raw["genres"]) && raw["genres"].length > 0) {
-    out["genres"] = raw["genres"].slice(0, 4);
+    out["genres"] = raw["genres"].slice(0, 6);
   }
-  const desc = truncateText(raw["description"], 130);
+  const desc = truncateText(raw["description"], 600);
   if (desc) out["description"] = desc;
   return out;
 }
@@ -104,7 +108,7 @@ function compactUnknownValue(value: unknown, toolName: string): unknown {
   if (Array.isArray(value)) {
     if (toolName === "search_catalogue" || toolName === "trending") {
       return value
-        .slice(0, 6)
+        .slice(0, 8)
         .map((item) =>
           item && typeof item === "object"
             ? compactAnimeSummary(item as Record<string, unknown>)
@@ -112,14 +116,14 @@ function compactUnknownValue(value: unknown, toolName: string): unknown {
         );
     }
     if (toolName === "web_search") {
-      return value.slice(0, 5).map((item) => {
+      return value.slice(0, 8).map((item) => {
         if (!item || typeof item !== "object") return item;
         const r = item as Record<string, unknown>;
         return {
-          title: truncateText(r["title"], 90),
+          title: truncateText(r["title"], 140),
           source: r["source"],
           url: r["url"],
-          snippet: truncateText(r["snippet"], 160),
+          snippet: truncateText(r["snippet"], 420),
         };
       });
     }
@@ -242,17 +246,17 @@ function compactUnknownValue(value: unknown, toolName: string): unknown {
     if (toolName === "fetch_webpage") {
       return {
         url: obj["url"],
-        title: truncateText(obj["title"], 100),
-        excerpt: truncateText(obj["excerpt"], 1_100),
+        title: truncateText(obj["title"], 160),
+        excerpt: truncateText(obj["excerpt"], 3_200),
       };
     }
 
     if (toolName === "search_wikipedia") {
       const articles = Array.isArray(obj["articles"])
-        ? (obj["articles"] as Record<string, unknown>[]).slice(0, 2).map((a) => ({
+        ? (obj["articles"] as Record<string, unknown>[]).slice(0, 3).map((a) => ({
             title: a["title"],
-            description: truncateText(a["description"], 100),
-            extract: truncateText(a["extract"], 460),
+            description: truncateText(a["description"], 140),
+            extract: truncateText(a["extract"], 1_200),
             url: a["url"],
           }))
         : [];
@@ -273,7 +277,8 @@ function compactUnknownValue(value: unknown, toolName: string): unknown {
           obj["anime"] && typeof obj["anime"] === "object"
             ? compactAnimeSummary(obj["anime"] as Record<string, unknown>)
             : null,
-        characters: Array.isArray(obj["characters"]) ? obj["characters"].slice(0, 5) : [],
+        characters: Array.isArray(obj["characters"]) ? obj["characters"].slice(0, 6) : [],
+        relations: Array.isArray(obj["relations"]) ? obj["relations"].slice(0, 6) : [],
         recommendations: Array.isArray(obj["recommendations"])
           ? (obj["recommendations"] as Record<string, unknown>[])
               .slice(0, 4)
@@ -392,7 +397,7 @@ function compactUnknownValue(value: unknown, toolName: string): unknown {
 export function compactToolResultForModel(
   toolName: string,
   result: unknown,
-  maxChars = 1_500,
+  maxChars = 8_000,
 ): string {
   const compacted = compactUnknownValue(result, toolName);
   let serialized = "";
@@ -424,6 +429,7 @@ export interface CompactBudgetInput {
   desiredMaxTokens: number;
   maxTotalTokens?: number;
   minCompletionTokens?: number;
+  unlimited?: boolean;
 }
 
 export interface CompactBudgetOutput {
@@ -435,10 +441,23 @@ export interface CompactBudgetOutput {
 }
 
 /**
- * Réduit automatiquement l'historique et plafonne `maxTokens` afin que
- * `estimatedInputTokens + maxTokens <= maxTotalTokens` (jamais > 6 000).
+ * Réduit l'historique si un plafond strict est imposé (ex. Groq 6 000 TPM).
+ * Quand `unlimited` vaut true ou `maxTotalTokens` n'est pas fini, conserve
+ * tout le contexte sans restriction.
  */
 export function compactMessagesToBudget(input: CompactBudgetInput): CompactBudgetOutput {
+  if (input.unlimited || input.maxTotalTokens === Infinity) {
+    const working: ProviderMessage[] = input.messages.map((m) => ({ ...m }));
+    const estimatedInput = estimateMessagesTokens(working, input.tools);
+    return {
+      messages: working,
+      maxTokens: Math.max(0, Math.floor(input.desiredMaxTokens)),
+      estimatedInputTokens: estimatedInput,
+      estimatedTotalTokens: estimatedInput + Math.max(0, Math.floor(input.desiredMaxTokens)),
+      trimmed: false,
+    };
+  }
+
   const ceiling = Math.min(
     AI_MAX_TOKENS_LIMIT,
     Math.max(256, Math.floor(input.maxTotalTokens ?? AI_SAFE_REQUEST_BUDGET)),

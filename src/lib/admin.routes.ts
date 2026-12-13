@@ -27,7 +27,6 @@ import {
 } from "./admin-config.server";
 import { getAvailableProviders } from "./ai.providers";
 import { AI_MODEL, AI_TOOL_COUNT } from "./ai.server";
-import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
 import {
   clearSiteActivityLogs,
   logSiteActivity,
@@ -674,7 +673,7 @@ async function handleAnalytics(request: Request) {
     primaryProvider: providers[0] ?? null,
     activeModel: AI_MODEL,
     toolCount: AI_TOOL_COUNT,
-    maxTokensLimit: AI_MAX_TOKENS_LIMIT,
+    maxTokensLimit: null as number | null,
     rateLimitPerMin: 40,
   };
 

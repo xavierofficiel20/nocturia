@@ -91,7 +91,7 @@ async function callAi(system: string, user: string, maxTokens: number): Promise<
     { role: "system", content: system },
     { role: "user", content: user },
   ];
-  const compacted = compactMessagesToBudget({
+  const compactedForGroq = compactMessagesToBudget({
     messages: baseMessages,
     desiredMaxTokens: maxTokens,
     minCompletionTokens: 160,
@@ -100,7 +100,7 @@ async function callAi(system: string, user: string, maxTokens: number): Promise<
   const primaryProvider = PROVIDER_ORDER.find((p) => available.includes(p)) ?? available[0];
   if (
     primaryProvider === "groq" &&
-    !globalAiTokenLedger.canFitNow(compacted.estimatedTotalTokens)
+    !globalAiTokenLedger.canFitNow(compactedForGroq.estimatedTotalTokens)
   ) {
     return null;
   }
@@ -111,14 +111,17 @@ async function callAi(system: string, user: string, maxTokens: number): Promise<
     const model = await pickModel(provider);
     if (!model) continue;
 
-    const reservation = globalAiTokenLedger.reserve(compacted.estimatedTotalTokens);
+    const isGroq = provider === "groq";
+    const messagesToSend = isGroq ? compactedForGroq.messages : baseMessages;
+    const estimated = isGroq ? compactedForGroq.estimatedTotalTokens : Math.max(256, maxTokens);
+    const reservation = globalAiTokenLedger.reserve(estimated);
     try {
       const result = await callProviderModel({
         provider,
         model,
         reasoning: "off",
-        messages: compacted.messages,
-        maxTokens: compacted.maxTokens,
+        messages: messagesToSend,
+        ...(isGroq ? { maxTokens: compactedForGroq.maxTokens } : {}),
         timeoutMs: 30_000,
       });
       reservation.finalize(result.payload.usage?.total_tokens);
@@ -127,8 +130,7 @@ async function callAi(system: string, user: string, maxTokens: number): Promise<
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (isQuotaError(message)) {
-        // On conserve la réservation estimée si le fournisseur signale un quota saturé.
-        reservation.finalize(compacted.estimatedTotalTokens);
+        reservation.finalize(estimated);
         break;
       }
       reservation.release();

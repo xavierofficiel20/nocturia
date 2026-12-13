@@ -2164,13 +2164,13 @@ const AI_SPECS: FeatureSpec[] = [
   {
     key: "ai_max_tokens_per_reply",
     title: "Budget tokens max par réponse",
-    description: "Longueur maximale autorisée par génération de l'assistant.",
+    description: "Longueur maximale autorisée par génération de l'assistant (0 = illimité).",
     kind: "number",
     tier: "founder",
-    defaultValue: 2048,
-    min: 256,
-    max: 8192,
-    step: 256,
+    defaultValue: 0,
+    min: 0,
+    max: 32768,
+    step: 512,
     unit: "tokens",
   },
   {

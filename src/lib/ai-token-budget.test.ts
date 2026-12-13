@@ -56,6 +56,25 @@ describe("compactToolResultForModel", () => {
     expect(parsed[0]?.["banner"]).toBeUndefined();
   });
 
+  it("préserve season, startDate et nextEpisode dans les fiches animés", () => {
+    const compactJson = compactToolResultForModel("search_catalogue", [
+      {
+        id: 185407,
+        title: "[Oshi no Ko] Final Season",
+        season: "SUMMER",
+        year: 2026,
+        startDate: "2026-07-08",
+        status: "NOT_YET_RELEASED",
+        nextEpisode: { episode: 1, hoursUntil: 48 },
+        genres: ["Drama", "Mystery"],
+      },
+    ]);
+    const parsed = JSON.parse(compactJson) as Array<Record<string, unknown>>;
+    expect(parsed[0]?.["season"]).toBe("SUMMER");
+    expect(parsed[0]?.["startDate"]).toBe("2026-07-08");
+    expect(parsed[0]?.["nextEpisode"]).toEqual({ episode: 1, hoursUntil: 48 });
+  });
+
   it("retourne un JSON valide même pour une chaîne géante", () => {
     const compact = compactToolResultForModel(
       "web_search",
@@ -92,6 +111,23 @@ describe("compactMessagesToBudget", () => {
     expect(result.messages[result.messages.length - 1]?.content).toBe(
       "Quelle est ta meilleure reco finale ?",
     );
+  });
+
+  it("conserve tout l'historique sans troncature quand unlimited=true", () => {
+    const longHistory: ProviderMessage[] = [
+      { role: "system", content: "Instructions système Nocturia." },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+        content: `Tour ${i} : ` + "Contenu détaillé. ".repeat(60),
+      })),
+    ];
+    const result = compactMessagesToBudget({
+      messages: longHistory,
+      desiredMaxTokens: 0,
+      unlimited: true,
+    });
+    expect(result.trimmed).toBe(false);
+    expect(result.messages).toHaveLength(longHistory.length);
   });
 
   it("plafonne maxTokens pour ne jamais dépasser 6000 tokens au total", () => {

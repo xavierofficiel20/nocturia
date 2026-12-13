@@ -21,14 +21,15 @@ import {
   type DirectProviderId,
 } from "./ai.catalog";
 import {
-  AI_MAX_TOKENS_LIMIT,
   AI_SAFE_REQUEST_BUDGET,
   compactMessagesToBudget,
   compactToolResultForModel,
+  estimateMessagesTokens,
   globalAiTokenLedger,
 } from "./ai-token-budget";
 import {
   callProviderModel,
+  extractVisibleMessageText,
   getAvailableProviders,
   getProviderKey,
   isModelUnavailableError,
@@ -135,6 +136,8 @@ const MEDIA_FIELDS = `
   status
   season
   seasonYear
+  startDate { year month day }
+  endDate { year month day }
   siteUrl
   isAdult
   nextAiringEpisode { episode timeUntilAiring }
@@ -171,9 +174,17 @@ export interface AiAnime {
   status?: string | null;
   year?: number | null;
   season?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
   studio?: string | null;
   siteUrl?: string | null;
   nextEpisode?: { episode: number; hoursUntil: number } | null;
+}
+
+interface FuzzyDateRaw {
+  year?: number | null;
+  month?: number | null;
+  day?: number | null;
 }
 
 interface RawMedia {
@@ -192,9 +203,21 @@ interface RawMedia {
   status?: string | null;
   season?: string | null;
   seasonYear?: number | null;
+  startDate?: FuzzyDateRaw | null;
+  endDate?: FuzzyDateRaw | null;
   siteUrl?: string | null;
   nextAiringEpisode?: { episode?: number; timeUntilAiring?: number } | null;
   studios?: { nodes?: { name?: string | null }[] | null } | null;
+}
+
+function formatFuzzyDate(date?: FuzzyDateRaw | null): string | null {
+  if (!date?.year) return null;
+  const y = String(date.year);
+  if (!date.month) return y;
+  const m = String(date.month).padStart(2, "0");
+  if (!date.day) return `${y}-${m}`;
+  const d = String(date.day).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function stripHtml(value?: string | null): string | null {
@@ -225,8 +248,10 @@ function toAnime(media: RawMedia): AiAnime {
     duration: media.duration ?? null,
     format: media.format ?? null,
     status: media.status ?? null,
-    year: media.seasonYear ?? null,
+    year: media.seasonYear ?? media.startDate?.year ?? null,
     season: media.season ?? null,
+    startDate: formatFuzzyDate(media.startDate),
+    endDate: formatFuzzyDate(media.endDate),
     studio: media.studios?.nodes?.[0]?.name ?? null,
     siteUrl: media.siteUrl ?? null,
     nextEpisode:
@@ -289,11 +314,38 @@ async function searchAnime(args: {
 async function getAnimeDetails(id: number): Promise<{
   anime: AiAnime;
   characters: string[];
+  relations: {
+    relationType: string;
+    id: number;
+    title: string;
+    format: string | null;
+    status: string | null;
+    season: string | null;
+    year: number | null;
+    startDate: string | null;
+  }[];
   recommendations: AiAnime[];
 } | null> {
   const data = await anilistQuery<{
     Media?: RawMedia & {
       characters?: { nodes?: { name?: { full?: string | null } | null }[] | null } | null;
+      relations?: {
+        edges?:
+          | {
+              relationType?: string | null;
+              node?: {
+                id?: number;
+                type?: string | null;
+                title?: { romaji?: string | null; english?: string | null } | null;
+                format?: string | null;
+                status?: string | null;
+                season?: string | null;
+                seasonYear?: number | null;
+                startDate?: FuzzyDateRaw | null;
+              } | null;
+            }[]
+          | null;
+      } | null;
       recommendations?: { nodes?: { mediaRecommendation?: RawMedia | null }[] | null } | null;
     };
   }>(
@@ -302,6 +354,21 @@ async function getAnimeDetails(id: number): Promise<{
          ${MEDIA_FIELDS}
          characters(perPage: 6, sort: [ROLE, RELEVANCE, ID]) {
            nodes { name { full } }
+         }
+         relations {
+           edges {
+             relationType
+             node {
+               id
+               type
+               title { romaji english }
+               format
+               status
+               season
+               seasonYear
+               startDate { year month day }
+             }
+           }
          }
          recommendations(perPage: 6, sort: [RATING_DESC, ID]) {
            nodes { mediaRecommendation { ${MEDIA_FIELDS} } }
@@ -312,11 +379,25 @@ async function getAnimeDetails(id: number): Promise<{
   );
   const media = data.Media;
   if (!media) return null;
+  const relations = (media.relations?.edges ?? [])
+    .filter((edge) => edge?.node?.id && edge.node.type === "ANIME")
+    .slice(0, 8)
+    .map((edge) => ({
+      relationType: edge.relationType ?? "OTHER",
+      id: edge.node!.id!,
+      title: edge.node!.title?.english || edge.node!.title?.romaji || `Anime #${edge.node!.id}`,
+      format: edge.node!.format ?? null,
+      status: edge.node!.status ?? null,
+      season: edge.node!.season ?? null,
+      year: edge.node!.seasonYear ?? edge.node!.startDate?.year ?? null,
+      startDate: formatFuzzyDate(edge.node!.startDate),
+    }));
   return {
     anime: toAnime(media),
     characters: (media.characters?.nodes ?? [])
       .map((node) => node?.name?.full ?? "")
       .filter(Boolean),
+    relations,
     recommendations: (media.recommendations?.nodes ?? [])
       .map((node) => node?.mediaRecommendation)
       .filter((item): item is RawMedia => Boolean(item))
@@ -400,6 +481,64 @@ async function duckDuckGo(query: string): Promise<WebResult[]> {
   return results;
 }
 
+async function duckDuckGoHtml(query: string): Promise<WebResult[]> {
+  try {
+    const response = await fetch(
+      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+      {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; Nocturia/2.0; +https://nocturia.app)",
+          Accept: "text/html",
+        },
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    if (!response.ok) return [];
+    const html = await response.text();
+    const results: WebResult[] = [];
+    const blockRe =
+      /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/div>)?/gi;
+    let match: RegExpExecArray | null;
+    while ((match = blockRe.exec(html)) !== null && results.length < 6) {
+      let rawUrl = decodeEntities(match[1] ?? "").trim();
+      if (rawUrl.startsWith("//")) rawUrl = `https:${rawUrl}`;
+      const uddgMatch = /[?&]uddg=([^&]+)/.exec(rawUrl);
+      if (uddgMatch?.[1]) {
+        try {
+          rawUrl = decodeURIComponent(uddgMatch[1]);
+        } catch {
+          /* conserve rawUrl */
+        }
+      }
+      if (!/^https?:\/\//i.test(rawUrl)) continue;
+      const title = decodeEntities((match[2] ?? "").replace(/<[^>]+>/g, ""))
+        .replace(/\s+/g, " ")
+        .trim();
+      const snippet = decodeEntities(
+        ((match[3] ?? match[4] ?? "") as string).replace(/<[^>]+>/g, ""),
+      )
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!title) continue;
+      let host = "Web";
+      try {
+        host = new URL(rawUrl).hostname.replace(/^www\./, "");
+      } catch {
+        /* ignore */
+      }
+      results.push({
+        title: title.slice(0, 140),
+        url: rawUrl,
+        snippet: snippet.slice(0, 360),
+        source: host,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 async function wikipedia(query: string, language: "fr" | "en"): Promise<WebResult[]> {
   const url = `https://${language}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
     query,
@@ -418,17 +557,26 @@ async function wikipedia(query: string, language: "fr" | "en"): Promise<WebResul
 }
 
 async function webSearch(query: string): Promise<WebResult[]> {
-  const settled = await Promise.allSettled([duckDuckGo(query), wikipedia(query, "fr")]);
-  const results: WebResult[] = [];
-  for (const item of settled) if (item.status === "fulfilled") results.push(...item.value);
-  if (results.length === 0) {
-    const fallback = await Promise.allSettled([wikipedia(query, "en")]);
-    for (const item of fallback) if (item.status === "fulfilled") results.push(...item.value);
-  }
+  const settled = await Promise.allSettled([
+    duckDuckGoHtml(query),
+    duckDuckGo(query),
+    wikipedia(query, "fr"),
+    wikipedia(query, "en"),
+  ]);
+  const ddgHtml = settled[0]?.status === "fulfilled" ? settled[0].value : [];
+  const ddgInstant = settled[1]?.status === "fulfilled" ? settled[1].value : [];
+  const wikiFr = settled[2]?.status === "fulfilled" ? settled[2].value : [];
+  const wikiEn = settled[3]?.status === "fulfilled" ? settled[3].value : [];
+
+  const combined =
+    ddgHtml.length > 0
+      ? [...ddgInstant, ...ddgHtml, ...wikiFr.slice(0, 2), ...wikiEn.slice(0, 2)]
+      : [...ddgInstant, ...wikiEn.slice(0, 3), ...wikiFr.slice(0, 3)];
+
   const seen = new Set<string>();
-  return results
+  return combined
     .filter((result) => {
-      if (seen.has(result.url)) return false;
+      if (!result?.url || seen.has(result.url)) return false;
       seen.add(result.url);
       return true;
     })
@@ -1441,6 +1589,8 @@ function buildSystemPrompt(
     "Tu es Nocturia IA, un assistant francophone polyvalent (experts animés Nocturia + outils généraux : météo, web, lecture d'URL, devises/crypto, maths/unités, fuseaux horaires, Wikipédia, GitHub, actus tech/espace/monde, livres, pays, dictionnaire/japonais, recettes).",
     "Règles :",
     "- Vérifie toujours les faits avec l'outil adapté avant de répondre. N'invente ni chiffre, ni date, ni titre, ni lien.",
+    "- Pour une question sur une date de sortie, une suite ou une saison à venir d'un animé : commence par `search_catalogue` (puis `anime_details` si besoin pour voir `status`, `season`, `year`, `startDate`, `relations`) et complète au besoin avec `web_search` ou `anime_cross_intel`. Évite de multiplier les recherches Wikipédia inutiles.",
+    "- Réponds toujours directement et concrètement à la question posée dès que tu as les données. Si une date exacte n'est pas encore annoncée officiellement dans les fiches/sources, dis-le clairement et précise les éléments confirmés (statut, saison/année prévue, studio, etc.).",
     "- Réponds librement sur TOUS les sujets (pas seulement les animés) grâce à tes outils externes.",
     "- Mise en forme riche Markdown : utilise titres (## / ###), listes, tableaux (| Col | Col |), blocs de code (```lang), citations (> [!TIP], > [!NOTE], > [!WARNING], > [!IMPORTANT]), surlignage (==texte==) et texte coloré :",
     "  Couleurs disponibles : {color:violet}...{/color}, {color:vert}...{/color}, {color:bleu}...{/color}, {color:jaune}...{/color}, {color:orange}...{/color}, {color:rouge}...{/color}, {color:cyan}...{/color}, {color:rose}...{/color}, ou {badge:vert}...{/badge} / {badge:bleu}...{/badge} / {badge:jaune}...{/badge} pour mettre en valeur des points clés, notes, alertes ou valeurs.",
@@ -1549,13 +1699,13 @@ interface CallOutcome {
 }
 
 /**
- * Compacte les messages sous le plafond de tokens, gère le quota éventuel,
- * puis appelle le fournisseur configuré (NVIDIA Build en priorité).
+ * Appelle le fournisseur configuré (NVIDIA Build sans limite de tokens en priorité,
+ * ou Groq avec garde-fou 6 000 TPM uniquement lorsque Groq est utilisé).
  */
 async function callModel(
   messages: GroqMessage[],
   plan: AiPlan,
-  options: { signal?: AbortSignal; onKeepAlive?: () => void } = {},
+  options: { signal?: AbortSignal; onKeepAlive?: () => void; disableTools?: boolean } = {},
 ): Promise<CallOutcome> {
   const available = getAvailableProviders();
   if (available.length === 0) {
@@ -1566,29 +1716,34 @@ async function callModel(
     ? plan.provider
     : available[0]!;
   const fallbackForProvider = targetProvider === "nvidia" ? AUTO_NVIDIA_MODEL : AUTO_GROQ_MODEL;
+  const activeTools = options.disableTools ? undefined : TOOLS;
 
   const desiredMax = reasoningProfile(plan.reasoning).maxTokens;
-  const compacted = compactMessagesToBudget({
+  const estimatedUnlimited = estimateMessagesTokens(messages, activeTools);
+  const compactedForGroq = compactMessagesToBudget({
     messages,
-    tools: TOOLS,
+    tools: activeTools,
     desiredMaxTokens: desiredMax,
     maxTotalTokens: AI_SAFE_REQUEST_BUDGET,
     minCompletionTokens: 220,
   });
 
-  // Sur Groq (6 000 TPM), on attend l'ouverture du quota glissant ; sur NVIDIA Build (40 RPM), pas d'attente bloquante.
+  // Sur Groq (6 000 TPM), on attend l'ouverture du quota glissant ; sur NVIDIA Build, aucune limite de tokens ni d'attente.
   let reservation = null;
   if (targetProvider === "nvidia") {
-    reservation = globalAiTokenLedger.reserve(compacted.estimatedTotalTokens);
+    reservation = globalAiTokenLedger.reserve(Math.max(1, estimatedUnlimited));
   } else {
     const keepAliveTimer = options.onKeepAlive
       ? setInterval(() => options.onKeepAlive?.(), 4_000)
       : null;
     try {
-      reservation = await globalAiTokenLedger.waitAndReserve(compacted.estimatedTotalTokens, {
-        maxWaitMs: 65_000,
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
+      reservation = await globalAiTokenLedger.waitAndReserve(
+        compactedForGroq.estimatedTotalTokens,
+        {
+          maxWaitMs: 65_000,
+          ...(options.signal ? { signal: options.signal } : {}),
+        },
+      );
     } finally {
       if (keepAliveTimer) clearInterval(keepAliveTimer);
     }
@@ -1616,6 +1771,7 @@ async function callModel(
             ? AUTO_NVIDIA_MODEL
             : AUTO_GROQ_MODEL;
       const candidates = candidateModels(provider, preferredModel, liveIds);
+      const isGroq = provider === "groq";
 
       for (const model of candidates) {
         try {
@@ -1623,9 +1779,9 @@ async function callModel(
             provider,
             model,
             reasoning: plan.reasoning,
-            messages: compacted.messages,
-            tools: TOOLS,
-            maxTokens: compacted.maxTokens,
+            messages: isGroq ? compactedForGroq.messages : messages,
+            ...(activeTools ? { tools: activeTools } : {}),
+            maxTokens: isGroq ? compactedForGroq.maxTokens : null,
           });
           reservation.finalize(result.payload.usage?.total_tokens);
           activeModel = result.model;
@@ -1638,7 +1794,9 @@ async function callModel(
           lastError = error;
           const message = error instanceof Error ? error.message : String(error);
           if (isQuotaError(message)) {
-            reservation.finalize(compacted.estimatedTotalTokens);
+            reservation.finalize(
+              isGroq ? compactedForGroq.estimatedTotalTokens : Math.max(1, estimatedUnlimited),
+            );
             break;
           }
           if (isModelUnavailableError(message)) continue;
@@ -1842,8 +2000,10 @@ export async function runAgent(
   let finalText = "";
   let finalError: string | null = null;
   const sendPing = () => emit({ type: "ping" });
+  const toolResultCache = new Map<string, string>();
+  const MAX_TOOL_TURNS = 5;
 
-  for (let turn = 0; turn < 5; turn += 1) {
+  for (let turn = 0; turn < MAX_TOOL_TURNS; turn += 1) {
     if (request.signal.aborted) break;
     const analyzeKey = turn === 0 ? "analyze" : `analyze_${turn}`;
     emit({
@@ -1889,6 +2049,7 @@ export async function runAgent(
 
     const toolCalls = message.tool_calls ?? [];
     if (toolCalls.length === 0) {
+      const visible = extractVisibleMessageText(message);
       emit({
         type: "step",
         step: {
@@ -1896,10 +2057,12 @@ export async function runAgent(
           name: "analyze",
           label: turn === 0 ? "Analyse de votre demande" : "Synthèse des informations recueillies",
           status: "done",
-          summary: "Réponse prête",
+          summary: visible ? "Réponse prête" : "Finalisation en cours",
         },
       });
-      finalText = (message.content ?? "").trim();
+      if (visible) {
+        finalText = visible;
+      }
       break;
     }
 
@@ -1963,6 +2126,30 @@ export async function runAgent(
         args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
       } catch {
         args = {};
+      }
+
+      const cacheKey = `${name}:${JSON.stringify(args)}`;
+      const cachedPayload = toolResultCache.get(cacheKey);
+      if (cachedPayload) {
+        emit({
+          type: "step",
+          step: {
+            key: call.id,
+            name,
+            label: stepLabel,
+            status: "done",
+            summary: "Déjà consulté",
+          },
+        });
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify({
+            alreadyFetched: true,
+            note: "Données déjà obtenues ci-dessus : réponds directement à l'utilisateur sans rappeler cet outil.",
+          }),
+        });
+        continue;
       }
 
       let result: unknown;
@@ -2407,10 +2594,77 @@ export async function runAgent(
         );
       }
 
+      const serializedTool = compactToolResultForModel(name, result, 8_000);
+      toolResultCache.set(cacheKey, serializedTool);
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: compactToolResultForModel(name, result, 1_500),
+        content: serializedTool,
+      });
+    }
+  }
+
+  // Si les tours d'outils se sont terminés sans texte final, on force une passe de synthèse sans outils.
+  if (!finalText && !finalError && !request.signal.aborted) {
+    emit({
+      type: "step",
+      step: {
+        key: "synthesize_final",
+        name: "analyze",
+        label: "Synthèse finale de la réponse",
+        status: "running",
+        summary: "",
+      },
+    });
+    const synthMessages: GroqMessage[] = [
+      ...messages,
+      {
+        role: "user",
+        content:
+          "Synthétise maintenant toutes les informations recueillies ci-dessus et réponds directement, clairement et en français à ma demande initiale, sans appeler d'outil. Si une date exacte n'est pas encore annoncée officiellement, indique-le explicitement avec les éléments confirmés.",
+      },
+    ];
+    try {
+      const synthOutcome = await callModel(synthMessages, plan, {
+        signal: request.signal,
+        onKeepAlive: sendPing,
+        disableTools: true,
+      });
+      const synthText = extractVisibleMessageText(synthOutcome.payload.choices?.[0]?.message);
+      if (synthText) {
+        finalText = synthText;
+        emit({
+          type: "step",
+          step: {
+            key: "synthesize_final",
+            name: "analyze",
+            label: "Synthèse finale de la réponse",
+            status: "done",
+            summary: "Réponse prête",
+          },
+        });
+      } else {
+        emit({
+          type: "step",
+          step: {
+            key: "synthesize_final",
+            name: "analyze",
+            label: "Synthèse finale de la réponse",
+            status: "done",
+            summary: "Résumé factuel prêt",
+          },
+        });
+      }
+    } catch {
+      emit({
+        type: "step",
+        step: {
+          key: "synthesize_final",
+          name: "analyze",
+          label: "Synthèse finale de la réponse",
+          status: "error",
+          summary: "Synthèse locale utilisée",
+        },
       });
     }
   }
@@ -2437,9 +2691,52 @@ export async function runAgent(
       collectedActions.size > 0 ||
       collectedSources.length > 0
     ) {
+      const STATUS_FR: Record<string, string> = {
+        NOT_YET_RELEASED: "pas encore diffusé",
+        RELEASING: "en cours de diffusion",
+        FINISHED: "terminé",
+        CANCELLED: "annulé",
+        HIATUS: "en pause",
+      };
+      const SEASON_FR: Record<string, string> = {
+        WINTER: "hiver",
+        SPRING: "printemps",
+        SUMMER: "été",
+        FALL: "automne",
+      };
+      const parts: string[] = [];
+      for (const a of [...collectedAnime.values()].slice(0, 3)) {
+        const statusLabel = a.status ? (STATUS_FR[a.status] ?? a.status.toLowerCase()) : null;
+        const when =
+          a.startDate ??
+          (a.season && a.year
+            ? `${SEASON_FR[a.season] ?? a.season.toLowerCase()} ${a.year}`
+            : a.year
+              ? String(a.year)
+              : null);
+        const detail = [
+          statusLabel,
+          when
+            ? `sortie : ${when}`
+            : a.status === "NOT_YET_RELEASED"
+              ? "date de sortie exacte non encore annoncée"
+              : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        parts.push(`- **${a.title}** [anime:${a.id}]${detail ? ` (${detail})` : ""}`);
+      }
+      if (parts.length === 0 && collectedSources.length > 0) {
+        for (const s of collectedSources.slice(0, 3)) {
+          parts.push(`- **${s.title}** : ${s.snippet || s.source}`);
+        }
+      }
       emit({
         type: "text",
-        text: "Voici les éléments que j'ai rassemblés pour votre demande.",
+        text:
+          parts.length > 0
+            ? `Voici les informations vérifiées disponibles :\n${parts.join("\n")}`
+            : "Voici les éléments vérifiés disponibles dans les cartes ci-dessous.",
       });
     } else {
       emit({
@@ -2454,7 +2751,7 @@ export async function runAgent(
     animeIds: [...collectedAnime.keys()],
     sourceCount: collectedSources.length,
     toolCooldownMs,
-    maxTokensLimit: AI_MAX_TOKENS_LIMIT,
+    maxTokensLimit: null,
     toolsExecuted: toolGate.getCompletedCount(),
   });
 }

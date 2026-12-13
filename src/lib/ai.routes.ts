@@ -24,7 +24,6 @@ import {
   getAnimeInsight,
   getRecommendations,
 } from "./ai.insights.server";
-import { AI_MAX_TOKENS_LIMIT } from "./ai-token-budget";
 import type { AnimeInsightInput, ClientUserContext, TasteItem } from "./ai.insight.types";
 import { logSiteActivity } from "./site-logger.server";
 import { ensureAdminConfigLoaded, getAdminFeatureValue } from "./admin-config.server";
@@ -673,14 +672,9 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
       0,
       Number(getAdminFeatureValue("ai_cooldown_ms") ?? AI_COOLDOWN_MS) || 0,
     );
-    const configuredMaxTokens = Math.min(
-      AI_MAX_TOKENS_LIMIT,
-      Math.max(
-        256,
-        Number(getAdminFeatureValue("ai_max_tokens_per_reply") ?? AI_MAX_TOKENS_LIMIT) ||
-          AI_MAX_TOKENS_LIMIT,
-      ),
-    );
+    const rawMaxTokens = Number(getAdminFeatureValue("ai_max_tokens_per_reply") ?? 0);
+    const configuredMaxTokens =
+      Number.isFinite(rawMaxTokens) && rawMaxTokens > 0 ? Math.floor(rawMaxTokens) : null;
     return json({
       ok: true,
       enabled: aiEnabled,

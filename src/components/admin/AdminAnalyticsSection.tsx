@@ -554,7 +554,9 @@ export function AdminAnalyticsSection({
             <div className="flex items-center justify-between py-2">
               <dt className="text-zinc-400">Plafond tokens</dt>
               <dd className="font-mono tabular-nums text-zinc-200">
-                {formatNum(analytics?.aiStatus.maxTokensLimit)}
+                {analytics?.aiStatus.maxTokensLimit
+                  ? formatNum(analytics.aiStatus.maxTokensLimit)
+                  : "Illimité"}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2">

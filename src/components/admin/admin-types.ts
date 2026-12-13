@@ -185,7 +185,7 @@ export interface AnalyticsPayload {
     primaryProvider: string | null;
     activeModel: string;
     toolCount: number;
-    maxTokensLimit: number;
+    maxTokensLimit: number | null;
     rateLimitPerMin: number;
   };
 }

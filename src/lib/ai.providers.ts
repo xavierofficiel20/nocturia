@@ -79,6 +79,7 @@ export interface ProviderResponse {
     message?: {
       role?: string;
       content?: string | null;
+      reasoning_content?: string | null;
       tool_calls?: ProviderToolCall[];
     };
   }[];
@@ -87,13 +88,27 @@ export interface ProviderResponse {
   detail?: string;
 }
 
+/**
+ * Extrait le texte visible d'un message IA en retirant d'éventuels blocs <think>...</think>
+ * émis par des modèles de raisonnement.
+ */
+export function extractVisibleMessageText(
+  message?: { content?: string | null; reasoning_content?: string | null } | null,
+): string {
+  const raw = typeof message?.content === "string" ? message.content : "";
+  if (!raw) return "";
+  const withoutClosedThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  if (withoutClosedThink) return withoutClosedThink;
+  return raw.replace(/<think>[\s\S]*/gi, "").trim();
+}
+
 export interface ProviderCallInput {
   provider: DirectProviderId;
   model: string;
   reasoning: ReasoningLevel;
   messages: ProviderMessage[];
   tools?: unknown;
-  maxTokens?: number;
+  maxTokens?: number | null;
   timeoutMs?: number;
 }
 
@@ -166,18 +181,19 @@ export async function callProviderModel(input: ProviderCallInput): Promise<Provi
 
   const info = findModel(input.model);
   const profile = reasoningProfile(input.reasoning);
-  const requestedMaxTokens =
-    typeof input.maxTokens === "number" && Number.isFinite(input.maxTokens)
-      ? Math.floor(input.maxTokens)
-      : profile.maxTokens;
-  const clampedMaxTokens = Math.min(6_000, Math.max(64, requestedMaxTokens));
   const base: Record<string, unknown> = {
     model: input.model,
     messages: input.messages,
     temperature: profile.temperature,
-    max_tokens: clampedMaxTokens,
     stream: false,
   };
+  if (
+    typeof input.maxTokens === "number" &&
+    Number.isFinite(input.maxTokens) &&
+    input.maxTokens > 0
+  ) {
+    base["max_tokens"] = Math.max(64, Math.floor(input.maxTokens));
+  }
   if (input.tools && info?.tools !== false) {
     base["tools"] = input.tools;
     base["tool_choice"] = "auto";
