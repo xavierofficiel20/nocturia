@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Nocturia signature crescent moon -->
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M65.5,63.2C53.6,63.2 44.0,53.6 44.0,41.7C44.0,36.6 45.8,31.9 48.8,28.2C38.6,30.2 31.0,39.2 31.0,50.0C31.0,62.3 41.0,72.2 53.3,72.2C63.8,72.2 72.7,64.8 75.0,55.0C72.1,60.0 69.1,63.2 65.5,63.2Z" />
+    <!-- Subtle companion star -->
+    <path
+        android:fillColor="#F5F3FF"
+        android:pathData="M71,33 L72.6,37.4 L77,39 L72.6,40.6 L71,45 L69.4,40.6 L65,39 L69.4,37.4 Z" />
+</vector>
