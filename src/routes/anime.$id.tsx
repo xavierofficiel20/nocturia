@@ -57,11 +57,14 @@ import {
 } from "@/lib/nocturia-extras";
 import {
   buildAnimeDetailHead,
+  buildNoIndexHead,
   parseAnimeIdParam,
   SITE_NAME,
   type AnimeSeoSummary,
 } from "@/lib/seo";
 import { fetchAnimeSeoSummary } from "@/lib/seo-fetch";
+import { BlockedContentNotice } from "@/components/nocturia/BlockedContentNotice";
+import { BLOCKED_ADULT_ANIME_IDS, isBlockedAdultAnime } from "@/lib/content-safety";
 import { useTV } from "@/lib/tv-context";
 import { TVAnimeDetailView } from "@/components/tv/views/TVAnimeDetailView";
 import { cn } from "@/lib/utils";
@@ -70,10 +73,22 @@ export const Route = createFileRoute("/anime/$id")({
   loader: async ({ params }) => {
     const id = parseAnimeIdParam(params.id);
     if (!id) throw notFound();
+    if (BLOCKED_ADULT_ANIME_IDS.has(id)) {
+      return { id, seo: null, isBlocked: true };
+    }
     const seo = typeof window === "undefined" ? await fetchAnimeSeoSummary(id) : null;
-    return { id, seo };
+    if (seo?.isBlocked) {
+      return { id, seo: null, isBlocked: true };
+    }
+    return { id, seo, isBlocked: false };
   },
   head: ({ loaderData, params }) => {
+    if (loaderData?.isBlocked) {
+      return buildNoIndexHead({
+        title: `Contenu bloqué — ${SITE_NAME}`,
+        description: "Ce contenu n'est pas autorisé sur Nocturia.",
+      });
+    }
     const id = loaderData?.id ?? parseAnimeIdParam(params.id) ?? 0;
     return buildAnimeDetailHead(id, loaderData?.seo ?? null);
   },
@@ -234,11 +249,15 @@ function AnimeSeoInitialView({ seo }: { seo: AnimeSeoSummary }) {
 }
 
 function AnimePage() {
-  const { id, seo } = Route.useLoaderData();
+  const { id, seo, isBlocked: loaderBlocked } = Route.useLoaderData();
   const { isTVMode } = useTV();
-  const { data, isLoading, isError, error } = useQuery(animeQuery(id));
+  const { data, isLoading, isError, error } = useQuery({
+    ...animeQuery(id),
+    enabled: !loaderBlocked,
+  });
+  if (loaderBlocked) return <BlockedContentNotice variant="page" animeId={id} />;
   if (isLoading) {
-    if (seo && !isTVMode) return <AnimeSeoInitialView seo={seo} />;
+    if (seo && !seo.isBlocked && !isTVMode) return <AnimeSeoInitialView seo={seo} />;
     return <div className="h-[72vh] animate-pulse bg-surface" />;
   }
   if (isError)
@@ -248,6 +267,9 @@ function AnimePage() {
       </div>
     );
   if (!data) return <NotFoundAnime />;
+  if (data.isBlocked || isBlockedAdultAnime(data)) {
+    return <BlockedContentNotice variant="page" animeId={data.id} />;
+  }
   if (isTVMode) return <TVAnimeDetailView key={data.id} media={data} />;
   return <AnimeView key={data.id} media={data} />;
 }

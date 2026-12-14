@@ -1,5 +1,10 @@
 import { currentSeason, type HomeData } from "./anilist";
 import { deduplicateOfficialCatalog } from "./catalog-dedup";
+import {
+  BLOCKED_ADULT_ANIME_IDS,
+  filterSafeAnimeList,
+  isBlockedAdultAnime,
+} from "./content-safety";
 import type { AnimeSeoSummary } from "./seo";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
@@ -25,6 +30,7 @@ const ANIME_SEO_QUERY = `
 query ($id: Int) {
   Media(id: $id, type: ANIME) {
     id
+    isAdult
     title { romaji english native }
     description(asHtml: false)
     format
@@ -35,6 +41,7 @@ query ($id: Int) {
     averageScore
     popularity
     genres
+    tags { name isAdult rank }
     studios(isMain: true) { nodes { name } }
     coverImage { extraLarge large }
     bannerImage
@@ -42,8 +49,32 @@ query ($id: Int) {
 }
 `;
 
+function buildBlockedSeoSummary(id: number): AnimeSeoSummary {
+  return {
+    id,
+    isBlocked: true,
+    title: { romaji: null, english: null, native: null },
+    description: null,
+    format: null,
+    status: null,
+    episodes: null,
+    seasonYear: null,
+    startYear: null,
+    averageScore: null,
+    popularity: null,
+    genres: [],
+    studio: null,
+    coverImage: null,
+    bannerImage: null,
+  };
+}
+
 export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary | null> {
   if (!Number.isSafeInteger(id) || id <= 0) return null;
+
+  if (BLOCKED_ADULT_ANIME_IDS.has(id)) {
+    return buildBlockedSeoSummary(id);
+  }
 
   const cached = animeSeoCache.get(id);
   const now = Date.now();
@@ -71,6 +102,7 @@ export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary 
       data?: {
         Media?: {
           id: number;
+          isAdult?: boolean | null;
           title?: { romaji?: string | null; english?: string | null; native?: string | null };
           description?: string | null;
           format?: string | null;
@@ -81,6 +113,11 @@ export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary 
           averageScore?: number | null;
           popularity?: number | null;
           genres?: string[] | null;
+          tags?: Array<{
+            name?: string | null;
+            isAdult?: boolean | null;
+            rank?: number | null;
+          }> | null;
           studios?: { nodes?: Array<{ name?: string | null }> | null } | null;
           coverImage?: { extraLarge?: string | null; large?: string | null } | null;
           bannerImage?: string | null;
@@ -91,6 +128,12 @@ export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary 
     const media = json.data?.Media;
     if (!media) {
       return null;
+    }
+
+    if (isBlockedAdultAnime(media)) {
+      const blockedSummary = buildBlockedSeoSummary(media.id);
+      animeSeoCache.set(id, { summary: blockedSummary, fetchedAt: now });
+      return blockedSummary;
     }
 
     const summary: AnimeSeoSummary = {
@@ -129,6 +172,7 @@ export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary 
 
 const HOME_SSR_MEDIA_FIELDS = `
   id
+  isAdult
   title { romaji english native userPreferred }
   coverImage { extraLarge large color }
   bannerImage
@@ -153,10 +197,10 @@ const HOME_SSR_MEDIA_FIELDS = `
 
 const HOME_SSR_QUERY = `
 query ($season: MediaSeason, $year: Int) {
-  trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
-  season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
-  popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
-  top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
 }
 `;
 
@@ -191,10 +235,26 @@ export async function fetchSsrHomeData(): Promise<HomeData | null> {
     const json = (await res.json()) as { data?: HomeData };
     if (json.data?.trending?.media?.length) {
       const cleaned: HomeData = {
-        trending: { media: deduplicateOfficialCatalog(json.data.trending.media, { limit: 14 }) },
-        season: { media: deduplicateOfficialCatalog(json.data.season.media, { limit: 14 }) },
-        popular: { media: deduplicateOfficialCatalog(json.data.popular.media, { limit: 14 }) },
-        top: { media: deduplicateOfficialCatalog(json.data.top.media, { limit: 14 }) },
+        trending: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.trending.media), {
+            limit: 14,
+          }),
+        },
+        season: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.season.media), {
+            limit: 14,
+          }),
+        },
+        popular: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.popular.media), {
+            limit: 14,
+          }),
+        },
+        top: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.top.media), {
+            limit: 14,
+          }),
+        },
       };
       homeSsrCache = { key, data: cleaned, fetchedAt: now };
       return cleaned;

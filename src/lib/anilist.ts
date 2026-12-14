@@ -1,5 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 import { deduplicateOfficialCatalog } from "./catalog-dedup";
+import {
+  BLOCKED_ADULT_ANIME_IDS,
+  filterSafeAnimeList,
+  isBlockedAdultAnime,
+  isBlockedAdultSearchQuery,
+} from "./content-safety";
 
 const ENDPOINT = "https://graphql.anilist.co";
 
@@ -29,6 +35,9 @@ export interface Media {
   studios: { nodes: { name: string }[] } | null;
   nextAiringEpisode: { episode: number; timeUntilAiring?: number | null } | null;
   isLicensed?: boolean | null;
+  isAdult?: boolean | null;
+  isBlocked?: boolean;
+  tags?: { name: string; isAdult?: boolean | null; rank?: number | null }[] | null;
   source?: string | null;
   duration?: number | null;
   catalogRelations?: {
@@ -105,6 +114,7 @@ export interface PageInfo {
 
 const MEDIA_FIELDS = `
   id
+  isAdult
   title { romaji english native userPreferred }
   coverImage { extraLarge large color }
   bannerImage
@@ -495,8 +505,10 @@ export async function fetchJikanTopAnime(): Promise<Media[]> {
       const trailerObj = item["trailer"] as Record<string, string> | undefined;
       const studiosList = (item["studios"] as Record<string, string>[] | undefined) ?? [];
 
+      const rating = typeof item["rating"] === "string" ? item["rating"].toLowerCase() : "";
       return {
         id: Number(item["mal_id"]) || 1,
+        isAdult: rating.startsWith("rx"),
         title: {
           romaji: String(item["title_romaji"] ?? item["title"] ?? "Sans titre"),
           english: item["title_english"] ? String(item["title_english"]) : null,
@@ -541,7 +553,10 @@ export const homeQuery = (primarySource: string = "anilist") => {
     retry: 1,
     queryFn: async () => {
       if (primarySource === "jikan") {
-        const jikanMedia = deduplicateOfficialCatalog(await fetchJikanTopAnime(), { limit: 14 });
+        const jikanMedia = deduplicateOfficialCatalog(
+          filterSafeAnimeList(await fetchJikanTopAnime()),
+          { limit: 14 },
+        );
         if (jikanMedia.length > 0) {
           return {
             trending: { media: jikanMedia },
@@ -553,18 +568,26 @@ export const homeQuery = (primarySource: string = "anilist") => {
       }
       const raw = await anilist<HomeData>(
         `query ($season: MediaSeason, $year: Int) {
-          trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
-          season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
-          popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
-          top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
+          trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
+          season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
+          popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
+          top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
         }`,
         { season, year },
       );
       return {
-        trending: { media: deduplicateOfficialCatalog(raw.trending.media, { limit: 14 }) },
-        season: { media: deduplicateOfficialCatalog(raw.season.media, { limit: 14 }) },
-        popular: { media: deduplicateOfficialCatalog(raw.popular.media, { limit: 14 }) },
-        top: { media: deduplicateOfficialCatalog(raw.top.media, { limit: 14 }) },
+        trending: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.trending.media), { limit: 14 }),
+        },
+        season: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.season.media), { limit: 14 }),
+        },
+        popular: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.popular.media), { limit: 14 }),
+        },
+        top: {
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.top.media), { limit: 14 }),
+        },
       };
     },
   });
@@ -593,8 +616,15 @@ export const browseQuery = (p: BrowseParams) =>
     retry: 1,
     placeholderData: (prev) => prev,
     queryFn: async () => {
+      if (isBlockedAdultSearchQuery(p.search)) {
+        return {
+          pageInfo: { currentPage: 1, lastPage: 1, hasNextPage: false, total: 0 },
+          media: [] as Media[],
+        };
+      }
       const requestedPerPage = p.perPage ?? 24;
       const fetchPerPage = Math.min(50, Math.max(36, Math.ceil(requestedPerPage * 1.85)));
+      const mergedGenreNotIn = Array.from(new Set(["Hentai", ...(p.genreNotIn ?? [])]));
       const data = await anilist<PageOf>(
         `query ($page: Int, $perPage: Int, $search: String, $genre: String, $year: Int, $season: MediaSeason, $format: MediaFormat, $sort: [MediaSort], $scoreGreater: Int, $genreNotIn: [String], $startDateGreater: FuzzyDateInt, $startDateLesser: FuzzyDateInt, $episodesLesser: Int) {
           Page(page: $page, perPage: $perPage) {
@@ -612,13 +642,14 @@ export const browseQuery = (p: BrowseParams) =>
           format: p.format || undefined,
           sort: [p.sort || (p.search ? "SEARCH_MATCH" : "POPULARITY_DESC")],
           scoreGreater: p.averageScoreGreater,
-          genreNotIn: p.genreNotIn && p.genreNotIn.length > 0 ? p.genreNotIn : undefined,
+          genreNotIn: mergedGenreNotIn,
           startDateGreater: p.startDateGreater,
           startDateLesser: p.startDateLesser,
           episodesLesser: p.episodesLesser,
         },
       );
-      const dedupedMedia = deduplicateOfficialCatalog(data.Page.media, {
+      const safeMedia = filterSafeAnimeList(data.Page.media);
+      const dedupedMedia = deduplicateOfficialCatalog(safeMedia, {
         explicitFormat: p.format,
         limit: requestedPerPage,
       });
@@ -661,7 +692,7 @@ export async function fetchRandomAnimePool(): Promise<Media[]> {
 
   const gql = `query ($page: Int, $perPage: Int, $sort: [MediaSort], $genre: String, $popMin: Int, $scoreMin: Int) {
     Page(page: $page, perPage: $perPage) {
-      media(type: ANIME, isAdult: false, sort: $sort, genre: $genre, popularity_greater: $popMin, averageScore_greater: $scoreMin) {
+      media(type: ANIME, isAdult: false, genre_not_in: ["Hentai"], sort: $sort, genre: $genre, popularity_greater: $popMin, averageScore_greater: $scoreMin) {
         ${CATALOG_MEDIA_FIELDS}
       }
     }
@@ -704,7 +735,7 @@ export async function fetchRandomAnimePool(): Promise<Media[]> {
     }
   }
 
-  return shuffleArray(deduplicateOfficialCatalog(Array.from(map.values())));
+  return shuffleArray(deduplicateOfficialCatalog(filterSafeAnimeList(Array.from(map.values()))));
 }
 
 export const randomGamePoolQuery = (drawKey: number) =>
@@ -731,14 +762,14 @@ export const mediaByIdsQuery = (ids: readonly number[], scope = "batch") => {
         `query ($ids: [Int], $perPage: Int) {
           Page(page: 1, perPage: $perPage) {
             pageInfo { total currentPage lastPage hasNextPage }
-            media(id_in: $ids, type: ANIME, isAdult: false) {
+            media(id_in: $ids, type: ANIME, isAdult: false, genre_not_in: ["Hentai"]) {
               ${MEDIA_FIELDS}
             }
           }
         }`,
         { ids: cleanIds, perPage: cleanIds.length },
       );
-      return data.Page.media;
+      return filterSafeAnimeList(data.Page.media);
     },
   });
 };
@@ -747,16 +778,55 @@ export const searchQuery = (search: string) =>
   queryOptions({
     queryKey: ["anilist", "search", search],
     staleTime: STALE,
-    enabled: search.trim().length > 1,
+    enabled: search.trim().length > 1 && !isBlockedAdultSearchQuery(search),
     placeholderData: (prev) => prev,
     queryFn: async () => {
+      if (isBlockedAdultSearchQuery(search)) return [] as Media[];
       const data = await anilist<PageOf>(
-        `query ($search: String) { Page(perPage: 32) { pageInfo { total currentPage lastPage hasNextPage } media(type: ANIME, isAdult: false, search: $search, sort: SEARCH_MATCH) { ${CATALOG_MEDIA_FIELDS} } } }`,
+        `query ($search: String) { Page(perPage: 32) { pageInfo { total currentPage lastPage hasNextPage } media(type: ANIME, isAdult: false, genre_not_in: ["Hentai"], search: $search, sort: SEARCH_MATCH) { ${CATALOG_MEDIA_FIELDS} } } }`,
         { search },
       );
-      return deduplicateOfficialCatalog(data.Page.media, { limit: 8 });
+      return deduplicateOfficialCatalog(filterSafeAnimeList(data.Page.media), { limit: 8 });
     },
   });
+
+function buildBlockedMediaDetail(id: number): MediaDetail {
+  return {
+    id,
+    isAdult: true,
+    isBlocked: true,
+    title: { romaji: null, english: null, native: null, userPreferred: null },
+    coverImage: { extraLarge: null, large: null, color: null },
+    bannerImage: null,
+    averageScore: null,
+    genres: [],
+    seasonYear: null,
+    startDate: null,
+    season: null,
+    format: null,
+    episodes: null,
+    status: null,
+    description: null,
+    popularity: null,
+    trailer: null,
+    studios: null,
+    nextAiringEpisode: null,
+    duration: null,
+    synonyms: null,
+    characters: { edges: [] },
+    recommendations: { nodes: [] },
+    relations: { edges: [] },
+    streamingEpisodes: [],
+    seriesRoot: {
+      id,
+      title: { romaji: null, english: null, native: null },
+      synonyms: [],
+      year: null,
+      targetSeason: 1,
+      seasons: [],
+    },
+  };
+}
 
 export const animeQuery = (id: number) =>
   queryOptions({
@@ -764,10 +834,14 @@ export const animeQuery = (id: number) =>
     staleTime: STALE,
     retry: 1,
     queryFn: async () => {
+      if (BLOCKED_ADULT_ANIME_IDS.has(id)) {
+        return buildBlockedMediaDetail(id);
+      }
       const data = await anilist<{ Media: Omit<MediaDetail, "seriesRoot"> | null }>(
         `query ($id: Int) {
           Media(id: $id, type: ANIME) {
             ${MEDIA_FIELDS}
+            tags { name isAdult rank }
             duration
             synonyms
             characters(sort: [ROLE, RELEVANCE], perPage: 12) {
@@ -783,9 +857,27 @@ export const animeQuery = (id: number) =>
       const media = data.Media;
       if (!media) return null;
 
-      return {
+      if (isBlockedAdultAnime(media)) {
+        return buildBlockedMediaDetail(media.id);
+      }
+
+      const safeRecommendations = {
+        nodes: (media.recommendations?.nodes ?? []).filter(
+          (n) => !n.mediaRecommendation || !isBlockedAdultAnime(n.mediaRecommendation),
+        ),
+      };
+      const safeRelations = {
+        edges: (media.relations?.edges ?? []).filter((e) => !isBlockedAdultAnime(e.node)),
+      };
+      const safeMedia = {
         ...media,
-        seriesRoot: getAniListSeriesRoot(media),
+        recommendations: safeRecommendations,
+        relations: safeRelations,
+      };
+
+      return {
+        ...safeMedia,
+        seriesRoot: getAniListSeriesRoot(safeMedia),
       } satisfies MediaDetail;
     },
   });
@@ -809,7 +901,6 @@ export interface AnimeBannerPick {
 }
 
 type PageOfCharacters = { Page: { characters: CharacterPick[] } };
-type PageOfAnimeBanners = { Page: { media: AnimeBannerPick[] } };
 
 const DEBOUNCE_MS = 250;
 
@@ -868,13 +959,19 @@ export function searchCharacters(search: string): Promise<CharacterPick[]> {
 
 /** Recherche d'animés AniList pour choisir une bannière de profil. */
 export function searchAnimeBanners(search: string): Promise<AnimeBannerPick[]> {
-  if (!search.trim()) return Promise.resolve([]);
-  return debounced<PageOfAnimeBanners>(
+  if (!search.trim() || isBlockedAdultSearchQuery(search)) return Promise.resolve([]);
+  return debounced<{
+    Page: {
+      media: (AnimeBannerPick & { isAdult?: boolean | null; genres?: string[] | null })[];
+    };
+  }>(
     "nocturia-search-anime-banners",
     `query ($search: String) {
       Page(perPage: 12) {
-        media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
+        media(search: $search, type: ANIME, isAdult: false, genre_not_in: ["Hentai"], sort: POPULARITY_DESC) {
           id
+          isAdult
+          genres
           title { romaji }
           bannerImage
           coverImage { extraLarge }
@@ -883,6 +980,8 @@ export function searchAnimeBanners(search: string): Promise<AnimeBannerPick[]> {
     }`,
     { search },
   ).then((data) =>
-    data.Page.media.slice().sort((a, b) => (b.bannerImage ? 1 : 0) - (a.bannerImage ? 1 : 0)),
+    filterSafeAnimeList(data.Page.media)
+      .slice()
+      .sort((a, b) => (b.bannerImage ? 1 : 0) - (a.bannerImage ? 1 : 0)),
   );
 }

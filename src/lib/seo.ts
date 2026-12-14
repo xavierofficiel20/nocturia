@@ -63,6 +63,7 @@ export interface AnimeSeoSummary {
   studio: string | null;
   coverImage: string | null;
   bannerImage: string | null;
+  isBlocked?: boolean;
 }
 
 export function slugifyAnimeTitle(title: string | null | undefined): string {
@@ -457,6 +458,12 @@ export function buildNoIndexHead(opts: { title: string; description: string }) {
 }
 
 export function buildAnimeDetailHead(id: number, summary: AnimeSeoSummary | null) {
+  if (summary?.isBlocked) {
+    return buildNoIndexHead({
+      title: `Contenu bloqué — ${SITE_NAME}`,
+      description: "Ce contenu n'est pas autorisé sur Nocturia.",
+    });
+  }
   const origin = getCanonicalSiteUrl();
   const primaryTitle =
     summary?.title.english || summary?.title.romaji || summary?.title.native || null;

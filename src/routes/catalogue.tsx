@@ -35,9 +35,11 @@ import {
 } from "@/lib/anilist";
 import { stripHtmlToPlainText } from "@/lib/nocturia-tools";
 import { PageHeader, ErrorNote } from "@/components/nocturia/PageHeader";
+import { BlockedContentNotice } from "@/components/nocturia/BlockedContentNotice";
 import { GlassSelect } from "@/components/nocturia/GlassSelect";
 import { AnimeGrid } from "@/components/nocturia/AnimeCard";
 import { Pagination } from "@/components/nocturia/Pagination";
+import { isBlockedAdultSearchQuery } from "@/lib/content-safety";
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
@@ -490,8 +492,11 @@ function Catalogue() {
     [minScore, decade, shortOnly, excludeGenres],
   );
 
-  const { data, isLoading, isError, error, isFetching } = useQuery(
-    browseQuery({
+  const blockedQueryText = (search.q ?? text.trim()).trim();
+  const isBlockedSearch = isBlockedAdultSearchQuery(search.q) || isBlockedAdultSearchQuery(text);
+
+  const { data, isLoading, isError, error, isFetching } = useQuery({
+    ...browseQuery({
       page,
       ...(search.q ? { search: search.q } : {}),
       ...(search.genre ? { genre: search.genre } : {}),
@@ -501,7 +506,8 @@ function Catalogue() {
       ...(search.sort ? { sort: search.sort } : {}),
       ...serverAdvancedVars,
     }),
-  );
+    enabled: !isBlockedSearch,
+  });
 
   const watchedIds = useMemo(() => new Set(watchList.map((w) => w.animeId)), [watchList]);
   const compareIds = useMemo(
@@ -612,9 +618,11 @@ function Catalogue() {
   return (
     <div className="pb-16">
       <PageHeader eyebrow="Archives" title="Catalogue">
-        {data
-          ? `${data.pageInfo.total.toLocaleString("fr-FR")} animés disponibles — cherche directement ou affine en un clic.`
-          : "Explore l'ensemble du répertoire d'animation."}
+        {isBlockedSearch
+          ? "Ce type de contenu n'est pas autorisé sur Nocturia."
+          : data
+            ? `${data.pageInfo.total.toLocaleString("fr-FR")} animés disponibles — cherche directement ou affine en un clic.`
+            : "Explore l'ensemble du répertoire d'animation."}
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
@@ -1233,7 +1241,13 @@ function Catalogue() {
 
         {/* ——— GRILLE PLEINE LARGEUR ——— */}
         <CinemaReveal immediate delay={0.05}>
-          {isError ? (
+          {isBlockedSearch ? (
+            <BlockedContentNotice
+              variant="inline"
+              query={blockedQueryText}
+              onClear={resetFilters}
+            />
+          ) : isError ? (
             <ErrorNote message={error.message} />
           ) : !isLoading && data && filteredMedia.length === 0 ? (
             <div className="rounded-2xl border border-white/[0.08] bg-surface py-16 text-center text-sm text-muted-foreground">
@@ -1263,7 +1277,7 @@ function Catalogue() {
               )}
             </div>
           )}
-          {data ? (
+          {data && !isBlockedSearch ? (
             <Pagination
               page={page}
               lastPage={data.pageInfo.lastPage}

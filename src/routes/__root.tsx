@@ -16,7 +16,9 @@ const Analytics = () => null;
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { buildRootJsonLd } from "../lib/seo";
-import { formatRemainingTime, parseTimedSuspension } from "../lib/moderation-bot";
+import { parseTimedSuspension } from "../lib/moderation-bot";
+import { useContentSuspension } from "../lib/content-suspension";
+import { AccountSuspendedScreen } from "../components/nocturia/AccountSuspendedScreen";
 import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { MobileTabBar } from "../components/nocturia/MobileTabBar";
@@ -33,7 +35,7 @@ import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
 import { OfflineIndicator } from "../components/nocturia/PWAControls";
 import { TVProvider, useTV } from "../lib/tv-context";
 import { TVShell } from "../components/tv/TVShell";
-import { ShieldAlert, Tv, X } from "lucide-react";
+import { Tv, X } from "lucide-react";
 
 const ChristmasSnow = lazy(() =>
   import("../components/nocturia/ChristmasSnow").then((m) => ({ default: m.ChristmasSnow })),
@@ -235,7 +237,8 @@ function RootContent({ pathname }: { pathname: string }) {
   const isAdminRoute = pathname.startsWith("/admin");
   const immersive =
     pathname.startsWith("/profils") || pathname.startsWith("/connexion") || isAdminRoute;
-  const { user, signOut } = useAuth();
+  const { user, signOut, refreshUser } = useAuth();
+  const { activeSuspension } = useContentSuspension();
   const { siteStatus, siteConfig } = useSiteConfig();
   const {
     isTVMode,
@@ -270,51 +273,32 @@ function RootContent({ pathname }: { pathname: string }) {
   if (user?.isBanned && user.id !== "1409981197043372164") {
     const parsedBan = parseTimedSuspension(user.banReason);
     return (
-      <main className="grid min-h-screen place-items-center bg-background px-5">
-        <section className="max-w-lg rounded-3xl border border-red-500/20 bg-[#111216] p-8 text-center">
-          <ShieldAlert className="mx-auto h-10 w-10 text-red-400" />
-          <h1 className="mt-4 text-3xl font-bold">
-            {parsedBan.expiresAt ? "Compte temporairement suspendu" : "Compte suspendu"}
-          </h1>
-          <p className="mt-3 text-muted-foreground">
-            {parsedBan.cleanReason || "Votre compte a été suspendu."}
-          </p>
-          {parsedBan.expiresAt ? (
-            <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-xs text-amber-200">
-              <p className="font-semibold">
-                Durée estimée : {parsedBan.durationLabel ?? "Temporaire"} · Temps restant :{" "}
-                <span className="font-mono tabular-nums">
-                  {formatRemainingTime(parsedBan.expiresAt)}
-                </span>
-              </p>
-              <p className="mt-1 text-amber-200/80">
-                Fin automatique prévue le {new Date(parsedBan.expiresAt).toLocaleString("fr-FR")}
-              </p>
-            </div>
-          ) : null}
-          {user.bannedAt ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Décision enregistrée le {new Date(user.bannedAt).toLocaleString("fr-FR")}
-            </p>
-          ) : null}
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <a
-              href={siteConfig.contactDiscordUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-full bg-discord px-5 py-2.5 text-sm font-bold text-white"
-            >
-              Contacter sur Discord
-            </a>
-            <button
-              onClick={() => void signOut()}
-              className="rounded-full border border-white/10 px-5 py-2.5 text-sm font-bold"
-            >
-              Se déconnecter
-            </button>
-          </div>
-        </section>
-      </main>
+      <AccountSuspendedScreen
+        reason={parsedBan.cleanReason || "Votre compte a été suspendu."}
+        expiresAt={parsedBan.expiresAt}
+        durationLabel={parsedBan.durationLabel}
+        bannedAt={user.bannedAt}
+        contactDiscordUrl={siteConfig.contactDiscordUrl}
+        isAuthenticated
+        onSignOut={() => void signOut()}
+        onExpired={() => void refreshUser()}
+      />
+    );
+  }
+
+  if (activeSuspension && user?.id !== "1409981197043372164" && user?.role !== "founder") {
+    return (
+      <AccountSuspendedScreen
+        reason={activeSuspension.officialReason}
+        funnyMessage={activeSuspension.funnyMessage}
+        expiresAt={activeSuspension.expiresAt}
+        durationLabel={activeSuspension.durationLabel}
+        bannedAt={activeSuspension.startedAt}
+        contactDiscordUrl={siteConfig.contactDiscordUrl}
+        isAuthenticated={Boolean(user)}
+        onSignOut={user ? () => void signOut() : undefined}
+        onExpired={() => void refreshUser()}
+      />
     );
   }
 

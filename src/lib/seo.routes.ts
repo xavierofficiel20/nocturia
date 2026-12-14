@@ -10,6 +10,7 @@ import {
   resolveCanonicalOrigin,
   type AnimeSitemapEntry,
 } from "./seo";
+import { isBlockedAdultAnime } from "./content-safety";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const SHARD_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -83,6 +84,8 @@ function getStaticAnimeShardXml(shardIndex: number): string | null {
 
 interface AniListSitemapMediaNode {
   id: number;
+  isAdult?: boolean | null;
+  genres?: string[] | null;
   title?: {
     english?: string | null;
     romaji?: string | null;
@@ -105,7 +108,7 @@ function buildShardGraphqlQuery(shardIndex: number): string {
   for (let offset = 0; offset < ANIME_PAGES_PER_SHARD; offset += 1) {
     const page = startPage + offset;
     blocks.push(
-      `p${offset + 1}: Page(page: ${page}, perPage: ${ANIME_PER_PAGE}) { media(type: ANIME, isAdult: false, sort: POPULARITY_DESC) { id title { english romaji native } coverImage { large } updatedAt status } }`,
+      `p${offset + 1}: Page(page: ${page}, perPage: ${ANIME_PER_PAGE}) { media(type: ANIME, isAdult: false, genre_not_in: ["Hentai"], sort: POPULARITY_DESC) { id isAdult genres title { english romaji native } coverImage { large } updatedAt status } }`,
     );
   }
   return `query { ${blocks.join(" ")} }`;
@@ -148,6 +151,7 @@ async function fetchAnimeShardEntries(
         if (!Array.isArray(list)) continue;
         for (const item of list) {
           if (!item || typeof item.id !== "number") continue;
+          if (isBlockedAdultAnime(item)) continue;
           const title =
             item.title?.english || item.title?.romaji || item.title?.native || `Anime ${item.id}`;
           entries.push({

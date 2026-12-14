@@ -21,6 +21,15 @@ import {
 } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { logSiteActivity } from "./site-logger.server";
+import {
+  BLOCKED_ADULT_ANIME_IDS,
+  BLOCKED_CONTENT_COPY,
+  CONTENT_SUSPENSION_DURATION_MS,
+  buildServerContentViolationReason,
+  isBlockedAdultSearchQuery,
+} from "./content-safety";
+import { formatTimedBanReason } from "./moderation-bot";
+import { OWNER_DISCORD_ID } from "./admin-features";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -257,6 +266,113 @@ export async function handleAuthLogout(request?: Request): Promise<Response> {
 }
 
 /* ------------------------------------------------------------------ */
+/*  POST /api/auth/content-violation — Suspension 1h contenu bloqué    */
+/* ------------------------------------------------------------------ */
+
+function isSameOriginOrClientRequest(request: Request): boolean {
+  const customHeader = request.headers.get("x-requested-with");
+  if (customHeader === "Nocturia-Client") return true;
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (origin && host) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function handleContentViolation(request: Request): Promise<Response> {
+  if (!isSameOriginOrClientRequest(request)) {
+    return jsonResponse({ ok: false, error: "Origine non autorisée" }, 403);
+  }
+
+  let body: { query?: unknown; animeId?: unknown } = {};
+  try {
+    body = (await request.json()) as { query?: unknown; animeId?: unknown };
+  } catch {
+    return jsonResponse({ ok: false, error: "Corps JSON invalide" }, 400);
+  }
+
+  const query = typeof body.query === "string" ? body.query.trim().slice(0, 120) : "";
+  const animeId =
+    typeof body.animeId === "number" && Number.isSafeInteger(body.animeId) && body.animeId > 0
+      ? body.animeId
+      : null;
+
+  const isValidViolation =
+    (query.length > 0 && isBlockedAdultSearchQuery(query)) ||
+    (animeId !== null && BLOCKED_ADULT_ANIME_IDS.has(animeId));
+
+  if (!isValidViolation) {
+    return jsonResponse({ ok: false, error: "Aucune infraction de contenu détectée" }, 400);
+  }
+
+  const nowMs = Date.now();
+  const startedAt = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + CONTENT_SUSPENSION_DURATION_MS).toISOString();
+  const banReason = formatTimedBanReason(
+    buildServerContentViolationReason(),
+    CONTENT_SUSPENSION_DURATION_MS,
+    expiresAt,
+  );
+
+  const session = getSessionFromRequest(request);
+  let accountSuspended = false;
+
+  if (session && session.discordId !== OWNER_DISCORD_ID) {
+    const supabase = getOptionalSupabaseServer();
+    if (supabase) {
+      const { error } = await supabase
+        .from("users")
+        .update({
+          is_banned: true,
+          ban_reason: banReason.slice(0, 300),
+          banned_at: startedAt,
+          banned_by: "content-safety-bot",
+          updated_at: startedAt,
+        })
+        .eq("discord_id", session.discordId)
+        .neq("role", "founder");
+      if (!error) {
+        accountSuspended = true;
+      } else {
+        console.error("[Auth Routes] Échec suspension contenu bloqué:", error.message);
+      }
+    }
+    logSiteActivity({
+      category: "security",
+      level: "warning",
+      eventType: "content:adult_suspension",
+      userId: session.discordId,
+      username: session.globalName ?? session.username,
+      path: "/api/auth/content-violation",
+      method: "POST",
+      statusCode: 200,
+      details: `Suspension automatique 1h (${BLOCKED_CONTENT_COPY.suspensionOfficialReason})`,
+    });
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      suspended: true,
+      accountSuspended,
+      startedAt,
+      expiresAt,
+      durationMs: CONTENT_SUSPENSION_DURATION_MS,
+      durationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
+      funnyMessage: BLOCKED_CONTENT_COPY.suspensionFunnyMessage,
+      officialReason: BLOCKED_CONTENT_COPY.suspensionOfficialReason,
+    },
+    200,
+    { "Cache-Control": "no-store" },
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  Router principal pour /api/auth/*                                  */
 /* ------------------------------------------------------------------ */
 
@@ -282,6 +398,9 @@ export async function handleAuthRoutes(request: Request): Promise<Response | nul
         break;
       case "/logout":
         if (request.method === "POST") return handleAuthLogout(request);
+        break;
+      case "/content-violation":
+        if (request.method === "POST") return handleContentViolation(request);
         break;
     }
   } catch (err) {

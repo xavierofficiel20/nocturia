@@ -107,9 +107,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Chargement initial
+  // Chargement initial + synchronisation lors d'une suspension automatique
   useEffect(() => {
-    fetchUser();
+    void fetchUser();
+    const onSuspended = () => {
+      void fetchUser();
+    };
+    window.addEventListener("nocturia:content-suspension-applied", onSuspended);
+    return () => {
+      window.removeEventListener("nocturia:content-suspension-applied", onSuspended);
+    };
   }, [fetchUser]);
 
   const signInWithDiscord = useCallback(() => {

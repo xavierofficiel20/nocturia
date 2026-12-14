@@ -29,6 +29,8 @@ import {
   X,
 } from "lucide-react";
 import { genreLabel, scoreOf, searchQuery, titleOf } from "@/lib/anilist";
+import { BlockedContentNotice } from "@/components/nocturia/BlockedContentNotice";
+import { isBlockedAdultSearchQuery } from "@/lib/content-safety";
 import {
   ECLIPSE_THEME_META,
   GEMINI_THEME_META,
@@ -242,9 +244,12 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
     [onClose],
   );
 
+  const isBlockedSearch =
+    !slashMode && (isBlockedAdultSearchQuery(text) || isBlockedAdultSearchQuery(debounced));
+
   const { data, isFetching, isError } = useQuery({
     ...searchQuery(debounced),
-    enabled: open && !slashMode && debounced.length > 1,
+    enabled: open && !slashMode && !isBlockedSearch && debounced.length > 1,
   });
 
   useEffect(() => {
@@ -474,6 +479,17 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                   })}
                 </>
               )}
+            </div>
+          ) : isBlockedSearch ? (
+            <div className="p-2">
+              <BlockedContentNotice
+                variant="inline"
+                query={text.trim()}
+                onClear={() => {
+                  setText("");
+                  inputRef.current?.focus();
+                }}
+              />
             </div>
           ) : debounced.length < 2 ? (
             <div className="space-y-5 p-1">
