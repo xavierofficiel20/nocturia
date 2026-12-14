@@ -33,6 +33,7 @@ interface AdminSidebarProps {
   usersCount: number;
   moderationUnreadCount: number;
   moderationEnabled: boolean;
+  botsAlertCount?: number;
   modifiedFeaturesCount: number;
   totalFeaturesCount: number;
   auditCount: number;
@@ -65,6 +66,7 @@ export function AdminSidebar({
   usersCount,
   moderationUnreadCount,
   moderationEnabled,
+  botsAlertCount = 0,
   modifiedFeaturesCount,
   totalFeaturesCount,
   auditCount,
@@ -72,21 +74,22 @@ export function AdminSidebar({
   currentUser,
   onSignOut,
 }: AdminSidebarProps) {
+  const combinedBotAlerts = moderationUnreadCount + botsAlertCount;
   const primaryNav: NavItem[] = [
     { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard },
     { id: "analytics", label: "Analytique", icon: BarChart3 },
     { id: "users", label: "Utilisateurs", icon: Users, meta: String(usersCount) },
     {
       id: "moderation",
-      label: "Bot Modération",
+      label: "Centre Bots",
       icon: Bot,
       meta:
-        moderationUnreadCount > 0
-          ? `${moderationUnreadCount} alerte${moderationUnreadCount > 1 ? "s" : ""}`
+        combinedBotAlerts > 0
+          ? `${combinedBotAlerts} alerte${combinedBotAlerts > 1 ? "s" : ""}`
           : moderationEnabled
-            ? "Actif"
+            ? "7 bots"
             : "Pause",
-      alertTone: moderationUnreadCount > 0,
+      alertTone: combinedBotAlerts > 0,
     },
     { id: "health", label: "Santé API", icon: Activity, meta: onlineServicesLabel },
   ];
@@ -138,8 +141,8 @@ export function AdminSidebar({
               <span
                 className={
                   item.alertTone
-                    ? "font-mono text-[11px] font-semibold tabular-nums text-red-400"
-                    : "font-mono text-[11px] tabular-nums text-zinc-500"
+                    ? "shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-red-400"
+                    : "shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-500"
                 }
               >
                 {item.meta}

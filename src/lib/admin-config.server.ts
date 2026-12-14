@@ -21,9 +21,11 @@ export interface AdminConfigStorageStatus {
 }
 
 const MODERATION_STATE_KEY = "__moderation_bot_state";
+const ADMIN_BOTS_STATE_KEY = "__admin_bots_state";
 
 let ADMIN_CONFIG: Record<string, AdminFeatureValue> = getDefaultFeatureValues();
 let MODERATION_BLOB: Record<string, unknown> | null = null;
+let ADMIN_BOTS_BLOB: Record<string, unknown> | null = null;
 let ADMIN_CONFIG_META: AdminConfigMeta = {
   updatedAt: null,
   updatedBy: null,
@@ -39,6 +41,7 @@ let lastStorageStatus: AdminConfigStorageStatus = {
 export function resetAdminConfigStateForTests(): void {
   ADMIN_CONFIG = getDefaultFeatureValues();
   MODERATION_BLOB = null;
+  ADMIN_BOTS_BLOB = null;
   ADMIN_CONFIG_META = {
     updatedAt: null,
     updatedBy: null,
@@ -116,6 +119,10 @@ export async function ensureAdminConfigLoaded(): Promise<void> {
     if (rawModeration && typeof rawModeration === "object" && !Array.isArray(rawModeration)) {
       MODERATION_BLOB = rawModeration as Record<string, unknown>;
     }
+    const rawAdminBots = rawValues[ADMIN_BOTS_STATE_KEY];
+    if (rawAdminBots && typeof rawAdminBots === "object" && !Array.isArray(rawAdminBots)) {
+      ADMIN_BOTS_BLOB = rawAdminBots as Record<string, unknown>;
+    }
     const { validPatch } = validateFeaturePatch(rawValues, true);
     ADMIN_CONFIG = { ...getDefaultFeatureValues(), ...validPatch };
     ADMIN_CONFIG_META = {
@@ -148,6 +155,7 @@ export async function saveAdminConfigToDb(): Promise<AdminConfigStorageStatus> {
   const combinedConfigValues: Record<string, unknown> = {
     ...ADMIN_CONFIG,
     ...(MODERATION_BLOB ? { [MODERATION_STATE_KEY]: MODERATION_BLOB } : {}),
+    ...(ADMIN_BOTS_BLOB ? { [ADMIN_BOTS_STATE_KEY]: ADMIN_BOTS_BLOB } : {}),
   };
 
   try {
@@ -208,6 +216,33 @@ export async function savePersistedModerationBlob(
 ): Promise<AdminConfigStorageStatus> {
   await ensureAdminConfigLoaded();
   MODERATION_BLOB = blob;
+  if (actorName && !ADMIN_CONFIG_META.updatedBy) {
+    ADMIN_CONFIG_META = {
+      ...ADMIN_CONFIG_META,
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return saveAdminConfigToDb();
+}
+
+export async function loadPersistedAdminBotsBlob(): Promise<{
+  blob: Record<string, unknown> | null;
+  storage: "supabase" | "memory";
+}> {
+  await ensureAdminConfigLoaded();
+  return {
+    blob: ADMIN_BOTS_BLOB,
+    storage: lastStorageStatus.persisted ? "supabase" : "memory",
+  };
+}
+
+export async function savePersistedAdminBotsBlob(
+  blob: Record<string, unknown>,
+  actorName?: string,
+): Promise<AdminConfigStorageStatus> {
+  await ensureAdminConfigLoaded();
+  ADMIN_BOTS_BLOB = blob;
   if (actorName && !ADMIN_CONFIG_META.updatedBy) {
     ADMIN_CONFIG_META = {
       ...ADMIN_CONFIG_META,

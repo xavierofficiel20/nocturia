@@ -162,7 +162,7 @@ export function MobileHome({
                       className="absolute inset-y-0 right-0 z-20 w-1/3"
                     />
 
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08080b] via-[#08080b]/45 to-black/30" />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/45 to-black/30" />
 
                     <div className="absolute inset-x-0 bottom-0 z-30 p-5">
                       <p className="font-mono text-[10.5px] tracking-[0.14em] text-primary uppercase tabular-nums">

@@ -67,24 +67,25 @@ test("normal user with routine activity receives score 0 and is not flagged", ()
   assert.equal(result.recommendedDurationMs, null);
 });
 
-test("owner, founder, staff, and whitelisted accounts are strictly protected from auto-suspension", () => {
-  const probeLogs = Array.from({ length: 5 }, (_, idx) =>
-    makeLog({
-      userId: OWNER_DISCORD_ID,
-      category: "admin",
-      level: "warning",
-      path: "/api/admin/users",
-      statusCode: 403,
-      createdAt: new Date(NOW - idx * 10_000).toISOString(),
-    }),
-  );
+test("owner, founder, and whitelisted accounts are strictly protected while staff accounts ARE evaluated and auto-suspendable", () => {
+  const probeLogsFor = (uid: string) =>
+    Array.from({ length: 5 }, (_, idx) =>
+      makeLog({
+        userId: uid,
+        category: "admin",
+        level: "warning",
+        path: "/api/admin/users",
+        statusCode: 403,
+        createdAt: new Date(NOW - idx * 10_000).toISOString(),
+      }),
+    );
 
   const ownerRes = evaluateUserBehavior(
     makeUser({
       discordId: OWNER_DISCORD_ID,
       username: "https://discord.gg/spam",
       role: "user",
-      logs: probeLogs,
+      logs: probeLogsFor(OWNER_DISCORD_ID),
     }),
     DEFAULT_MODERATION_CONFIG,
     NOW,
@@ -93,18 +94,37 @@ test("owner, founder, staff, and whitelisted accounts are strictly protected fro
   assert.equal(ownerRes.shouldSuspend, false);
   assert.equal(ownerRes.riskScore, 0);
 
-  const staffRes = evaluateUserBehavior(
+  const founderRes = evaluateUserBehavior(
     makeUser({
-      discordId: "111111111111111111",
-      username: "nocturia_staff",
-      role: "staff",
-      logs: probeLogs,
+      discordId: "333333333333333333",
+      username: "https://discord.gg/spam",
+      role: "founder",
+      logs: probeLogsFor("333333333333333333"),
     }),
     DEFAULT_MODERATION_CONFIG,
     NOW,
   );
-  assert.equal(staffRes.protectedReason, "staff");
-  assert.equal(staffRes.shouldSuspend, false);
+  assert.equal(founderRes.protectedReason, "founder");
+  assert.equal(founderRes.shouldSuspend, false);
+  assert.equal(founderRes.riskScore, 0);
+
+  // Staff accounts MUST now be analyzed and auto-suspended just like regular members
+  const staffId = "111111111111111111";
+  const staffRes = evaluateUserBehavior(
+    makeUser({
+      discordId: staffId,
+      username: "rogue_staff_member",
+      role: "staff",
+      logs: probeLogsFor(staffId),
+    }),
+    DEFAULT_MODERATION_CONFIG,
+    NOW,
+  );
+  assert.equal(staffRes.protectedReason, null);
+  assert.equal(staffRes.shouldFlag, true);
+  assert.equal(staffRes.shouldSuspend, true);
+  assert.ok(staffRes.riskScore >= 56);
+  assert.ok(staffRes.recommendedDurationMs !== null);
 
   const wlConfig: ModerationBotConfig = {
     ...DEFAULT_MODERATION_CONFIG,

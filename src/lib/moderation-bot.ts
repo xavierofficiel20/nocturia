@@ -54,7 +54,7 @@ export interface ModerationEvaluation {
   username: string;
   avatar: string | null;
   role: AdminRole;
-  protectedReason: "owner" | "founder" | "staff" | "whitelist" | null;
+  protectedReason: "owner" | "founder" | "whitelist" | null;
   riskScore: number;
   severity: ModerationSeverity;
   shouldFlag: boolean;
@@ -184,10 +184,9 @@ export function getProtectedAccountReason(
   discordId: string,
   role: AdminRole,
   whitelistUserIds: string[] = [],
-): "owner" | "founder" | "staff" | "whitelist" | null {
+): "owner" | "founder" | "whitelist" | null {
   if (discordId === OWNER_DISCORD_ID) return "owner";
   if (role === "founder") return "founder";
-  if (role === "staff") return "staff";
   if (whitelistUserIds.includes(discordId)) return "whitelist";
   return null;
 }
@@ -434,7 +433,8 @@ export function evaluateUserBehavior(
   );
   const evaluatedAt = new Date(nowMs).toISOString();
 
-  // Protected accounts (Owner, Founder, Staff, Whitelist) are NEVER flagged or suspended
+  // Protected accounts (Owner, Founder, Whitelist) are NEVER flagged or suspended.
+  // Staff accounts are evaluated and auto-suspendable just like regular members.
   if (protectedReason) {
     return {
       discordId: input.discordId,
@@ -452,7 +452,7 @@ export function evaluateUserBehavior(
       summary:
         protectedReason === "whitelist"
           ? "Compte inscrit sur la liste blanche de modération."
-          : "Compte protégé (Fondateur / Équipe Staff).",
+          : "Compte protégé (Fondateur).",
       evaluatedAt,
       isCurrentlyBanned: Boolean(input.isBanned),
       priorOffenses: Math.max(0, input.priorOffenses ?? 0),

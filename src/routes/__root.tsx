@@ -9,7 +9,7 @@ import {
   useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, type ReactNode } from "react";
 
 const Analytics = () => null;
 
@@ -23,18 +23,27 @@ import { MobileTabBar } from "../components/nocturia/MobileTabBar";
 import { Footer } from "../components/nocturia/Footer";
 import { InfoBannerOverlay } from "../components/nocturia/InfoBannerOverlay";
 import { GlobalAnnouncementBanner } from "../components/nocturia/GlobalAnnouncementBanner";
-import { ChristmasSnow } from "../components/nocturia/ChristmasSnow";
 import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
 import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
-import { EasterEggsStage } from "../components/nocturia/EasterEggsStage";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
-import { AmbientMusic } from "../components/nocturia/AmbientMusic";
-import { AiCompanion } from "../components/nocturia/AiCompanion";
 import { ShieldAlert } from "lucide-react";
+
+const ChristmasSnow = lazy(() =>
+  import("../components/nocturia/ChristmasSnow").then((m) => ({ default: m.ChristmasSnow })),
+);
+const EasterEggsStage = lazy(() =>
+  import("../components/nocturia/EasterEggsStage").then((m) => ({ default: m.EasterEggsStage })),
+);
+const AmbientMusic = lazy(() =>
+  import("../components/nocturia/AmbientMusic").then((m) => ({ default: m.AmbientMusic })),
+);
+const AiCompanion = lazy(() =>
+  import("../components/nocturia/AiCompanion").then((m) => ({ default: m.AiCompanion })),
+);
 
 function NotFoundComponent() {
   return (
@@ -151,7 +160,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "preconnect", href: "https://s4.anilist.co", crossOrigin: "anonymous" },
+      { rel: "preconnect", href: "https://graphql.anilist.co", crossOrigin: "anonymous" },
       { rel: "dns-prefetch", href: "https://s4.anilist.co" },
+      { rel: "dns-prefetch", href: "https://heiwastream.fr" },
+      { rel: "dns-prefetch", href: "https://www.youtube-nocookie.com" },
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap",
@@ -337,14 +349,18 @@ function RootContent({ pathname }: { pathname: string }) {
       {immersive ? null : <Footer />}
       {immersive || !siteConfig.playerMobileGestureBar ? null : <MobileTabBar />}
       <CloudExtrasSync />
-      {isAdminRoute || !siteConfig.enableAmbientMusic ? null : <AmbientMusic pathname={pathname} />}
-      {isAdminRoute || !siteConfig.aiEnabled || !siteConfig.aiCompanionEnabled ? null : (
-        <AiCompanion pathname={pathname} />
-      )}
+      <Suspense fallback={null}>
+        {isAdminRoute || !siteConfig.enableAmbientMusic ? null : (
+          <AmbientMusic pathname={pathname} />
+        )}
+        {isAdminRoute || !siteConfig.aiEnabled || !siteConfig.aiCompanionEnabled ? null : (
+          <AiCompanion pathname={pathname} />
+        )}
+        {immersive ? null : <EasterEggsStage />}
+        {immersive ? null : <ChristmasSnow />}
+      </Suspense>
       {isAdminRoute || !siteConfig.enableInfoBanner ? null : <InfoBannerOverlay />}
       {immersive ? null : <GlobalUtilities />}
-      {immersive ? null : <EasterEggsStage />}
-      {immersive ? null : <ChristmasSnow />}
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { deduplicateOfficialCatalog } from "./catalog-dedup";
 
 const ENDPOINT = "https://graphql.anilist.co";
 
@@ -27,6 +28,12 @@ export interface Media {
   trailer: { id: string; site: string } | null;
   studios: { nodes: { name: string }[] } | null;
   nextAiringEpisode: { episode: number; timeUntilAiring?: number | null } | null;
+  isLicensed?: boolean | null;
+  source?: string | null;
+  duration?: number | null;
+  catalogRelations?: {
+    edges: { relationType: string; node: { id: number; format: string | null } }[];
+  } | null;
 }
 
 export interface MediaDetail extends Media {
@@ -114,6 +121,14 @@ const MEDIA_FIELDS = `
   trailer { id site }
   studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode timeUntilAiring }
+`;
+
+const CATALOG_MEDIA_FIELDS = `
+  ${MEDIA_FIELDS}
+  isLicensed
+  source
+  duration
+  catalogRelations: relations { edges { relationType node { id format } } }
 `;
 
 function relationMediaFields(depth: number): string {
@@ -286,20 +301,63 @@ export async function fetchAniListSeasonChain(anilistId: number): Promise<AniLis
   return seasons;
 }
 
+const ANILIST_MEMORY_CACHE_TTL_MS = 5 * 60 * 1000;
+const ANILIST_MEMORY_CACHE_MAX = 200;
+
+const anilistMemoryCache = new Map<string, { expiresAt: number; data: unknown }>();
+const anilistInFlight = new Map<string, Promise<unknown>>();
+
+function buildAniListCacheKey(query: string, variables: Record<string, unknown>): string {
+  return `${query.replace(/\s+/g, " ").trim()}::${JSON.stringify(variables)}`;
+}
+
 export async function anilist<T>(
   query: string,
   variables: Record<string, unknown> = {},
 ): Promise<T> {
-  const res = await fetch(ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ query, variables }),
-  });
-  const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
-  if (!res.ok || json.errors?.length || !json.data) {
-    throw new Error(json.errors?.[0]?.message ?? `AniList ${res.status}`);
+  const cacheKey = buildAniListCacheKey(query, variables);
+  const now = Date.now();
+  const cached = anilistMemoryCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    // Refresh LRU position
+    anilistMemoryCache.delete(cacheKey);
+    anilistMemoryCache.set(cacheKey, cached);
+    return cached.data as T;
   }
-  return json.data;
+
+  const inflight = anilistInFlight.get(cacheKey);
+  if (inflight) {
+    return inflight as Promise<T>;
+  }
+
+  const promise = (async () => {
+    const res = await fetch(ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
+    if (!res.ok || json.errors?.length || !json.data) {
+      throw new Error(json.errors?.[0]?.message ?? `AniList ${res.status}`);
+    }
+    if (anilistMemoryCache.size >= ANILIST_MEMORY_CACHE_MAX) {
+      const oldestKey = anilistMemoryCache.keys().next().value;
+      if (oldestKey !== undefined) anilistMemoryCache.delete(oldestKey);
+    }
+    anilistMemoryCache.set(cacheKey, {
+      expiresAt: Date.now() + ANILIST_MEMORY_CACHE_TTL_MS,
+      data: json.data,
+    });
+    return json.data;
+  })();
+
+  anilistInFlight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    anilistInFlight.delete(cacheKey);
+  }
 }
 
 /* ---------- helpers ---------- */
@@ -483,7 +541,7 @@ export const homeQuery = (primarySource: string = "anilist") => {
     retry: 1,
     queryFn: async () => {
       if (primarySource === "jikan") {
-        const jikanMedia = await fetchJikanTopAnime();
+        const jikanMedia = deduplicateOfficialCatalog(await fetchJikanTopAnime(), { limit: 14 });
         if (jikanMedia.length > 0) {
           return {
             trending: { media: jikanMedia },
@@ -493,15 +551,21 @@ export const homeQuery = (primarySource: string = "anilist") => {
           };
         }
       }
-      return anilist<HomeData>(
+      const raw = await anilist<HomeData>(
         `query ($season: MediaSeason, $year: Int) {
-          trending: Page(perPage: 14) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
-          season: Page(perPage: 14) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
-          popular: Page(perPage: 14) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
-          top: Page(perPage: 14) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${MEDIA_FIELDS} } }
+          trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
+          season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
+          popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
+          top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${CATALOG_MEDIA_FIELDS} } }
         }`,
         { season, year },
       );
+      return {
+        trending: { media: deduplicateOfficialCatalog(raw.trending.media, { limit: 14 }) },
+        season: { media: deduplicateOfficialCatalog(raw.season.media, { limit: 14 }) },
+        popular: { media: deduplicateOfficialCatalog(raw.popular.media, { limit: 14 }) },
+        top: { media: deduplicateOfficialCatalog(raw.top.media, { limit: 14 }) },
+      };
     },
   });
 };
@@ -524,16 +588,18 @@ export const browseQuery = (p: BrowseParams) =>
     retry: 1,
     placeholderData: (prev) => prev,
     queryFn: async () => {
+      const requestedPerPage = p.perPage ?? 24;
+      const fetchPerPage = Math.min(50, Math.max(36, Math.ceil(requestedPerPage * 1.85)));
       const data = await anilist<PageOf>(
         `query ($page: Int, $perPage: Int, $search: String, $genre: String, $year: Int, $season: MediaSeason, $format: MediaFormat, $sort: [MediaSort]) {
           Page(page: $page, perPage: $perPage) {
             pageInfo { currentPage lastPage hasNextPage total }
-            media(type: ANIME, isAdult: false, search: $search, genre: $genre, seasonYear: $year, season: $season, format: $format, sort: $sort) { ${MEDIA_FIELDS} }
+            media(type: ANIME, isAdult: false, search: $search, genre: $genre, seasonYear: $year, season: $season, format: $format, sort: $sort) { ${CATALOG_MEDIA_FIELDS} }
           }
         }`,
         {
           page: p.page,
-          perPage: p.perPage ?? 24,
+          perPage: fetchPerPage,
           search: p.search || undefined,
           genre: p.genre || undefined,
           year: p.year,
@@ -542,7 +608,18 @@ export const browseQuery = (p: BrowseParams) =>
           sort: [p.sort || (p.search ? "SEARCH_MATCH" : "POPULARITY_DESC")],
         },
       );
-      return data.Page;
+      const dedupedMedia = deduplicateOfficialCatalog(data.Page.media, {
+        explicitFormat: p.format,
+        limit: requestedPerPage,
+      });
+      const adjustedPageInfo =
+        p.page === 1 && !data.Page.pageInfo.hasNextPage
+          ? { ...data.Page.pageInfo, total: dedupedMedia.length }
+          : data.Page.pageInfo;
+      return {
+        pageInfo: adjustedPageInfo,
+        media: dedupedMedia,
+      };
     },
   });
 
@@ -575,7 +652,7 @@ export async function fetchRandomAnimePool(): Promise<Media[]> {
   const gql = `query ($page: Int, $perPage: Int, $sort: [MediaSort], $genre: String, $popMin: Int, $scoreMin: Int) {
     Page(page: $page, perPage: $perPage) {
       media(type: ANIME, isAdult: false, sort: $sort, genre: $genre, popularity_greater: $popMin, averageScore_greater: $scoreMin) {
-        ${MEDIA_FIELDS}
+        ${CATALOG_MEDIA_FIELDS}
       }
     }
   }`;
@@ -617,7 +694,7 @@ export async function fetchRandomAnimePool(): Promise<Media[]> {
     }
   }
 
-  return shuffleArray(Array.from(map.values()));
+  return shuffleArray(deduplicateOfficialCatalog(Array.from(map.values())));
 }
 
 export const randomGamePoolQuery = (drawKey: number) =>
@@ -664,10 +741,10 @@ export const searchQuery = (search: string) =>
     placeholderData: (prev) => prev,
     queryFn: async () => {
       const data = await anilist<PageOf>(
-        `query ($search: String) { Page(perPage: 8) { pageInfo { total currentPage lastPage hasNextPage } media(type: ANIME, isAdult: false, search: $search, sort: SEARCH_MATCH) { ${MEDIA_FIELDS} } } }`,
+        `query ($search: String) { Page(perPage: 32) { pageInfo { total currentPage lastPage hasNextPage } media(type: ANIME, isAdult: false, search: $search, sort: SEARCH_MATCH) { ${CATALOG_MEDIA_FIELDS} } } }`,
         { search },
       );
-      return data.Page.media;
+      return deduplicateOfficialCatalog(data.Page.media, { limit: 8 });
     },
   });
 

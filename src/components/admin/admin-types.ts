@@ -19,11 +19,26 @@ import type {
   ModerationSeverity,
 } from "@/lib/moderation-bot";
 
+import type {
+  AdminBotDefinition,
+  AdminBotFinding,
+  AdminBotId,
+  AdminBotReport,
+  AdminBotsStatePayload,
+  AdminBotStatus,
+} from "@/lib/admin-bots";
+
 export type AdminWorkspaceId =
   "overview" | "analytics" | "users" | "moderation" | "health" | "site" | "features" | "audit";
 
 export type {
   ActiveBotSuspension,
+  AdminBotDefinition,
+  AdminBotFinding,
+  AdminBotId,
+  AdminBotReport,
+  AdminBotsStatePayload,
+  AdminBotStatus,
   ModerationAlert,
   ModerationAlertStatus,
   ModerationBotConfig,
@@ -247,7 +262,7 @@ export const WORKSPACE_LABELS: Record<AdminWorkspaceId, string> = {
   overview: "Vue d'ensemble",
   analytics: "Analytique complète",
   users: "Utilisateurs & RBAC",
-  moderation: "Bot Modération",
+  moderation: "Centre des 7 Bots",
   health: "Santé API & Serveur",
   site: "Site & Annonces",
   features: "Centre 300 Fonctions",

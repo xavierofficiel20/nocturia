@@ -45,6 +45,8 @@ import {
   type ModerationAlertActionKind,
 } from "./moderation-bot.server";
 import type { ModerationBotConfig } from "./moderation-bot";
+import { isValidAdminBotId, type AdminBotId } from "./admin-bots";
+import { getAdminBotsState, resetAdminBotsStateForTests, runAdminBots } from "./admin-bots.server";
 
 export { OWNER_DISCORD_ID, type AdminRole, type AuditSeverity, type ServerAuditEntry };
 
@@ -165,6 +167,7 @@ export function resetAdminRuntimeStateForTests(): void {
   resetAdminConfigStateForTests();
   resetSiteLogsForTests();
   resetModerationBotStateForTests();
+  resetAdminBotsStateForTests();
 }
 
 async function ensureHealthHistoryHydrated(): Promise<void> {
@@ -1884,6 +1887,7 @@ async function handleModerationTimedSuspend(request: Request) {
     reason: body.reason,
     actorId: caller.session?.discordId ?? "unknown",
     actorName: callerActorName(caller),
+    actorRole: caller.role,
   });
   if (!result.ok) {
     return json({ ok: false, error: result.error }, result.status);
@@ -1898,6 +1902,60 @@ async function handleModerationTimedSuspend(request: Request) {
     severity: "error",
   });
   return json({ ok: true, alert: result.alert, ...result.state });
+}
+
+async function handleAdminBotsGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+  const state = await getAdminBotsState();
+  return json({ ok: true, ...state });
+}
+
+async function handleAdminBotsRun(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: { botId?: unknown } = {};
+  try {
+    const text = await request.text();
+    if (text.trim()) body = JSON.parse(text) as { botId?: unknown };
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+
+  const rawBotId = body.botId ?? "all";
+  let target: "all" | AdminBotId;
+  if (rawBotId === "all") {
+    target = "all";
+  } else if (isValidAdminBotId(rawBotId)) {
+    target = rawBotId;
+  } else {
+    return json({ ok: false, error: "Identifiant de bot inconnu" }, 400);
+  }
+
+  const { ranBotIds, state } = await runAdminBots({
+    botId: target,
+    actorName: callerActorName(caller),
+  });
+
+  const criticalBots = ranBotIds.filter(
+    (id) => state.reports[id]?.status === "critical" || state.reports[id]?.status === "error",
+  ).length;
+  const warningBots = ranBotIds.filter((id) => state.reports[id]?.status === "warning").length;
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: target === "all" ? "bots:run_all" : `bots:run_${target}`,
+    target: target === "all" ? "7 bots" : target,
+    details:
+      target === "all"
+        ? `Exécution des 7 bots : ${state.totals.okCount} OK, ${state.totals.warningCount} vigilance(s), ${state.totals.criticalCount} critique(s)`
+        : `Bot ${target} exécuté : ${state.reports[target]?.summary ?? "terminé"}`,
+    severity: criticalBots > 0 ? "error" : warningBots > 0 ? "warning" : "info",
+  });
+
+  return json({ ok: true, ranBotIds, ...state });
 }
 
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
@@ -1940,6 +1998,10 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
       return await handleModerationAlertAction(request);
     if (path === "/api/admin/moderation/suspend" && request.method === "POST")
       return await handleModerationTimedSuspend(request);
+    if (path === "/api/admin/bots" && request.method === "GET")
+      return await handleAdminBotsGet(request);
+    if (path === "/api/admin/bots/run" && request.method === "POST")
+      return await handleAdminBotsRun(request);
     if (path === "/api/admin/bulk" && request.method === "POST")
       return await handleBulkAction(request);
     if (path === "/api/admin/site-status" && request.method === "PUT")

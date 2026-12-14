@@ -178,11 +178,11 @@ export function Hero({
           </div>
         ) : null}
 
-        {/* Scrims optiques de salle de cinéma + vignettage */}
+        {/* Scrims optiques de salle de cinéma + fondu fluide vers le fond du site */}
         <div className="cinema-vignette absolute inset-0 z-10" />
-        <div className="nx-hero-scrim-t absolute inset-0 z-10 bg-gradient-to-t from-[#08080a] via-[#08080a]/50 to-[#08080a]/20" />
-        <div className="nx-hero-scrim-r absolute inset-0 z-10 bg-gradient-to-r from-[#08080a]/92 via-[#08080a]/45 to-transparent" />
-        <div className="nx-hero-scrim-bottom absolute inset-x-0 bottom-0 z-10 h-56 bg-gradient-to-t from-[#08080a] via-[#08080a]/85 to-transparent" />
+        <div className="nx-hero-scrim-t absolute inset-0 z-10" />
+        <div className="nx-hero-scrim-r absolute inset-0 z-10" />
+        <div className="nx-hero-scrim-bottom absolute inset-x-0 bottom-0 z-10 h-72" />
       </div>
 
       {/* Scène principale Desktop : Éditorial gauche + barres blanches épurées en bas à droite */}

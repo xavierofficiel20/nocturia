@@ -51,17 +51,56 @@ export function SiteConfigProvider({
   const [siteConfig, setSiteConfig] = useState<PublicSiteConfig>(DEFAULT_PUBLIC_SITE_CONFIG);
   const [loaded, setLoaded] = useState(false);
   const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const lastFetchAtRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  const refreshSiteConfig = useCallback(async () => {
+  const refreshSiteConfig = useCallback(async (force = false) => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const now = Date.now();
+    if (!force && now - lastFetchAtRef.current < 1500) return;
+    lastFetchAtRef.current = now;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const seq = ++requestSeqRef.current;
-    try {
+
+    const fetchStatus = async () => {
       const response = await fetch("/api/site/status", {
         cache: "no-store",
         credentials: "include",
+        signal: controller.signal,
       });
-      if (!response.ok) return;
-      const data = await response.json();
-      if (seq !== requestSeqRef.current) return;
+      if (!response.ok) return null;
+      return response.json();
+    };
+
+    try {
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = (await fetchStatus()) as Record<string, unknown> | null;
+      } catch (firstError) {
+        if (controller.signal.aborted || !mountedRef.current) return;
+        // Une seule nouvelle tentative après une coupure réseau transitoire (ex: redémarrage serveur)
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        if (controller.signal.aborted || !mountedRef.current || seq !== requestSeqRef.current) {
+          return;
+        }
+        try {
+          data = (await fetchStatus()) as Record<string, unknown> | null;
+        } catch {
+          if (!controller.signal.aborted && mountedRef.current) {
+            console.warn(
+              "[SiteConfig] Configuration distante temporairement indisponible, valeurs par défaut conservées.",
+              firstError instanceof Error ? firstError.message : "",
+            );
+          }
+          return;
+        }
+      }
+
+      if (!data || !mountedRef.current || seq !== requestSeqRef.current) return;
 
       setSiteStatus({
         isLocked: Boolean(data.isLocked),
@@ -82,31 +121,42 @@ export function SiteConfigProvider({
         });
       }
       setLoaded(true);
-    } catch (error) {
-      console.error("[SiteConfig] Impossible de charger la configuration du site:", error);
+    } catch {
+      // Ignorer les annulations lors d'une navigation ou fermeture d'onglet
     }
   }, []);
 
   useEffect(() => {
-    void refreshSiteConfig();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    void refreshSiteConfig(true);
   }, [pathname, refreshSiteConfig]);
 
   useEffect(() => {
     const onConfigUpdated = () => {
-      void refreshSiteConfig();
+      void refreshSiteConfig(true);
     };
-    const onVisibilityOrFocus = () => {
+    const onFocus = () => {
+      void refreshSiteConfig(false);
+    };
+    const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        void refreshSiteConfig();
+        void refreshSiteConfig(false);
       }
     };
     window.addEventListener("nocturia:site-config-updated", onConfigUpdated);
-    window.addEventListener("focus", onConfigUpdated);
-    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("nocturia:site-config-updated", onConfigUpdated);
-      window.removeEventListener("focus", onConfigUpdated);
-      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [refreshSiteConfig]);
 
@@ -115,7 +165,7 @@ export function SiteConfigProvider({
       siteStatus,
       siteConfig,
       loaded,
-      refreshSiteConfig,
+      refreshSiteConfig: () => refreshSiteConfig(true),
     }),
     [loaded, refreshSiteConfig, siteConfig, siteStatus],
   );

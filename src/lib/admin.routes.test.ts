@@ -53,6 +53,8 @@ describe("admin.routes RBAC and new dashboard endpoints", () => {
       ["DELETE", "http://localhost:3000/api/admin/audit"],
       ["GET", "http://localhost:3000/api/admin/logs"],
       ["DELETE", "http://localhost:3000/api/admin/logs"],
+      ["GET", "http://localhost:3000/api/admin/bots"],
+      ["POST", "http://localhost:3000/api/admin/bots/run"],
       ["POST", "http://localhost:3000/api/admin/bulk"],
     ] as const;
 
@@ -235,5 +237,50 @@ describe("admin.routes RBAC and new dashboard endpoints", () => {
       }),
     );
     expect(res?.status).toBe(400);
+  });
+
+  it("exposes all 7 specialized verification bots to founder and runs security_audit + seo_indexer", async () => {
+    const getRes = await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/bots", OWNER_DISCORD_ID),
+    );
+    expect(getRes?.status).toBe(200);
+    const getData = await getRes?.json();
+    expect(getData.ok).toBe(true);
+    expect(getData.definitions).toHaveLength(7);
+    expect(getData.totals.totalBots).toBe(7);
+
+    const invalidRunRes = await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/bots/run", OWNER_DISCORD_ID, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId: "nonexistent_bot" }),
+      }),
+    );
+    expect(invalidRunRes?.status).toBe(400);
+
+    const secRunRes = await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/bots/run", OWNER_DISCORD_ID, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId: "security_audit" }),
+      }),
+    );
+    expect(secRunRes?.status).toBe(200);
+    const secData = await secRunRes?.json();
+    expect(secData.ok).toBe(true);
+    expect(secData.ranBotIds).toEqual(["security_audit"]);
+    expect(secData.reports.security_audit.lastRunAt).toBeTruthy();
+
+    const seoRunRes = await handleAdminRoutes(
+      makeAuthRequest("http://localhost:3000/api/admin/bots/run", OWNER_DISCORD_ID, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId: "seo_indexer" }),
+      }),
+    );
+    expect(seoRunRes?.status).toBe(200);
+    const seoData = await seoRunRes?.json();
+    expect(seoData.ok).toBe(true);
+    expect(seoData.reports.seo_indexer.lastRunAt).toBeTruthy();
   });
 });

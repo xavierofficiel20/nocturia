@@ -25,6 +25,8 @@ import {
 import {
   WORKSPACE_LABELS,
   formatNum,
+  type AdminBotId,
+  type AdminBotsStatePayload,
   type AdminConfigState,
   type AdminRole,
   type AdminUserDetails,
@@ -112,6 +114,8 @@ export function AdminDashboardShell() {
   const [savingSite, setSavingSite] = useState(false);
 
   const [moderation, setModeration] = useState<ModerationBotStatePayload | null>(null);
+  const [botsState, setBotsState] = useState<AdminBotsStatePayload | null>(null);
+  const [runningBotId, setRunningBotId] = useState<null | "all" | AdminBotId>(null);
   const [scanningModeration, setScanningModeration] = useState(false);
   const [busyAlertId, setBusyAlertId] = useState<string | null>(null);
   const [savingModerationConfig, setSavingModerationConfig] = useState(false);
@@ -253,6 +257,70 @@ export function AdminDashboardShell() {
       }
     }
   }, []);
+
+  const fetchAdminBots = useCallback(async () => {
+    const res = await fetch("/api/admin/bots", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as AdminBotsStatePayload & { ok: boolean };
+      if (data.ok) {
+        setBotsState({
+          definitions: data.definitions,
+          reports: data.reports,
+          lastFullRunAt: data.lastFullRunAt,
+          storage: data.storage,
+          totals: data.totals,
+        });
+      }
+    }
+  }, []);
+
+  const runAdminBot = useCallback(
+    async (botId: "all" | AdminBotId) => {
+      setRunningBotId(botId);
+      try {
+        const res = await fetch("/api/admin/bots/run", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ botId }),
+        });
+        const data = (await res.json()) as AdminBotsStatePayload & {
+          ok: boolean;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible d'exécuter le bot de vérification", "error");
+          return;
+        }
+        setBotsState({
+          definitions: data.definitions,
+          reports: data.reports,
+          lastFullRunAt: data.lastFullRunAt,
+          storage: data.storage,
+          totals: data.totals,
+        });
+        if (botId === "all") {
+          notify(
+            `7 bots exécutés : ${data.totals.okCount} OK, ${data.totals.warningCount} vigilance(s), ${data.totals.criticalCount} critique(s).`,
+          );
+        } else {
+          const def = data.definitions.find((d) => d.id === botId);
+          notify(`${def?.shortName ?? botId} : vérification terminée.`);
+        }
+        if (botId === "all" || botId === "moderation") {
+          void fetchModeration();
+          void fetchUsers();
+          void fetchStats();
+        }
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de l'exécution du bot", "error");
+      } finally {
+        setRunningBotId(null);
+      }
+    },
+    [fetchAudit, fetchModeration, fetchStats, fetchUsers, notify],
+  );
 
   const runModerationBotScan = useCallback(
     async (discordId?: string) => {
@@ -499,6 +567,7 @@ export function AdminDashboardShell() {
         fetchConfig(),
         fetchSiteStatus(),
         fetchModeration(),
+        fetchAdminBots(),
       ]);
     } finally {
       setLoadingCore(false);
@@ -513,6 +582,7 @@ export function AdminDashboardShell() {
     fetchConfig,
     fetchSiteStatus,
     fetchModeration,
+    fetchAdminBots,
   ]);
 
   const initializedRef = useRef(false);
@@ -919,6 +989,10 @@ export function AdminDashboardShell() {
         case "run_moderation_scan":
           void runModerationBotScan();
           break;
+        case "run_all_bots":
+          setWorkspace("moderation");
+          void runAdminBot("all");
+          break;
         case "probe_anilist":
           void runHealth("anilist", true);
           setWorkspace("health");
@@ -1163,6 +1237,7 @@ export function AdminDashboardShell() {
       applyPreset,
       saveSiteStatus,
       runModerationBotScan,
+      runAdminBot,
       navigate,
       notify,
     ],
@@ -1237,6 +1312,9 @@ export function AdminDashboardShell() {
         usersCount={stats?.counts.users ?? users.length}
         moderationUnreadCount={moderation?.stats.unreadAlerts ?? 0}
         moderationEnabled={moderation?.config.enabled ?? true}
+        botsAlertCount={
+          (botsState?.totals.criticalCount ?? 0) + (botsState?.totals.warningCount ?? 0)
+        }
         modifiedFeaturesCount={configState.modifiedCount}
         totalFeaturesCount={ADMIN_FEATURES.length}
         auditCount={audit.length}
@@ -1363,6 +1441,7 @@ export function AdminDashboardShell() {
               users={users}
               audit={audit}
               moderation={moderation}
+              botsState={botsState}
               loading={loadingCore}
               featureValues={configState.values}
               modifiedFeaturesCount={configState.modifiedCount}
@@ -1440,12 +1519,15 @@ export function AdminDashboardShell() {
           {workspace === "moderation" ? (
             <AdminModerationSection
               moderation={moderation}
+              botsState={botsState}
+              runningBotId={runningBotId}
               users={users}
               loading={loadingCore}
               scanning={scanningModeration}
               busyAlertId={busyAlertId}
               savingConfig={savingModerationConfig}
               isFounder={isFounder}
+              onRunBot={(botId) => void runAdminBot(botId)}
               onRunScan={(discordId) => void runModerationBotScan(discordId)}
               onMarkAllRead={() => void handleMarkAllModerationRead()}
               onAlertAction={(params) => void handleModerationAlertAction(params)}

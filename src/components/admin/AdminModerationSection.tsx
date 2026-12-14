@@ -1,11 +1,17 @@
 import { useMemo, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   Bot,
+  CalendarClock,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronRight,
   Clock,
   ExternalLink,
+  Globe,
+  Layers,
   Loader2,
   Play,
   Search,
@@ -14,6 +20,7 @@ import {
   ShieldCheck,
   Sliders,
   Trash2,
+  Tv,
   UserCheck,
   UserPlus,
   UserX,
@@ -28,16 +35,32 @@ import {
   type ModerationSensitivity,
   type ModerationSeverity,
 } from "@/lib/moderation-bot";
-import { formatDate, formatNum, formatRelative, roleLabel, type AdminUserRow } from "./admin-types";
+import {
+  ADMIN_BOT_DEFINITIONS,
+  createIdleBotReport,
+  type AdminBotId,
+  type AdminBotStatus,
+} from "@/lib/admin-bots";
+import {
+  formatDate,
+  formatNum,
+  formatRelative,
+  roleLabel,
+  type AdminBotsStatePayload,
+  type AdminUserRow,
+} from "./admin-types";
 
 interface AdminModerationSectionProps {
   moderation: ModerationBotStatePayload | null;
+  botsState: AdminBotsStatePayload | null;
+  runningBotId: null | "all" | AdminBotId;
   users: AdminUserRow[];
   loading: boolean;
   scanning: boolean;
   busyAlertId: string | null;
   savingConfig: boolean;
   isFounder: boolean;
+  onRunBot: (botId: "all" | AdminBotId) => void;
   onRunScan: (discordId?: string) => void;
   onMarkAllRead: () => void;
   onAlertAction: (params: {
@@ -51,7 +74,7 @@ interface AdminModerationSectionProps {
   onInspectUser: (discordId: string) => void;
 }
 
-type ModerationSubTab = "alerts" | "accounts" | "settings";
+type ModerationSubTab = "bots" | "alerts" | "accounts" | "settings";
 type AlertFilter = "all" | "unread" | "suspended" | "resolved";
 type AccountFilter = "all" | "flagged" | "banned" | "protected";
 
@@ -83,8 +106,33 @@ const PROTECTED_REASON_LABEL: Record<
 > = {
   owner: "Fondateur principal",
   founder: "Fondateur",
-  staff: "Équipe Staff",
   whitelist: "Liste blanche",
+};
+
+const BOT_ICONS: Record<AdminBotId, typeof Bot> = {
+  moderation: Bot,
+  security_audit: ShieldAlert,
+  unavailable_anime: Tv,
+  episode_releases: CalendarClock,
+  catalog_integrity: Layers,
+  api_watchdog: Activity,
+  seo_indexer: Globe,
+};
+
+const BOT_STATUS_LABEL: Record<AdminBotStatus, string> = {
+  idle: "En attente",
+  ok: "Sain",
+  warning: "Vigilance",
+  critical: "Critique",
+  error: "Erreur",
+};
+
+const BOT_STATUS_CLASS: Record<AdminBotStatus, string> = {
+  idle: "text-zinc-500",
+  ok: "text-emerald-400",
+  warning: "text-amber-300",
+  critical: "text-red-400",
+  error: "text-red-400",
 };
 
 const SENSITIVITY_OPTIONS: Array<{
@@ -119,12 +167,15 @@ const MAX_AUTO_HOURS_OPTIONS = [
 
 export function AdminModerationSection({
   moderation,
+  botsState,
+  runningBotId,
   users,
   loading,
   scanning,
   busyAlertId,
   savingConfig,
   isFounder,
+  onRunBot,
   onRunScan,
   onMarkAllRead,
   onAlertAction,
@@ -132,7 +183,8 @@ export function AdminModerationSection({
   onUpdateConfig,
   onInspectUser,
 }: AdminModerationSectionProps) {
-  const [subTab, setSubTab] = useState<ModerationSubTab>("alerts");
+  const [subTab, setSubTab] = useState<ModerationSubTab>("bots");
+  const [expandedBots, setExpandedBots] = useState<Record<string, boolean>>({});
   const [alertFilter, setAlertFilter] = useState<AlertFilter>("all");
   const [alertSearch, setAlertSearch] = useState("");
   const [accountFilter, setAccountFilter] = useState<AccountFilter>("all");
@@ -241,7 +293,7 @@ export function AdminModerationSection({
 
   return (
     <div className="space-y-6">
-      {/* En-tête de contrôle du bot */}
+      {/* En-tête du Centre des 7 Bots */}
       <section className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-[#101016] p-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3.5">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
@@ -250,7 +302,7 @@ export function AdminModerationSection({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-base font-semibold tracking-tight text-white">
-                Bot de modération comportementale
+                Centre des 7 Bots de vérification
               </h2>
               <span
                 className={`font-mono text-xs font-medium ${
@@ -259,22 +311,22 @@ export function AdminModerationSection({
               >
                 {config.enabled
                   ? config.autoSuspend
-                    ? "Actif · Suspension automatique"
-                    : "Actif · Mode alertes seules"
-                  : "En pause"}
+                    ? "Modération active (Membres & Staff)"
+                    : "Modération en alertes seules"
+                  : "Modération en pause"}
               </span>
             </div>
             <p className="mt-1 text-xs text-zinc-400">
-              Analyse les comptes Discord, les journaux d&apos;activité, les tentatives d&apos;accès
-              admin et les anomalies de comportement. Les comptes Fondateur et Staff sont toujours
-              protégés.
+              7 bots dédiés : modération comportementale (membres et Staff inclus), repérage de
+              failles, animés indisponibles, sorties d&apos;épisodes 24h, dédoublonnage catalogue,
+              watchdog API et audit SEO. Seuls le Fondateur et la liste blanche sont immunisés.
             </p>
             <p className="mt-1.5 font-mono text-[11px] tabular-nums text-zinc-500">
-              Dernière analyse :{" "}
-              {moderation?.lastScanAt ? formatRelative(moderation.lastScanAt) : "Jamais lancée"} ·
-              Sensibilité :{" "}
-              {SENSITIVITY_OPTIONS.find((s) => s.id === config.sensitivity)?.label ?? "Équilibrée"}{" "}
-              · Stockage : {moderation?.storage === "supabase" ? "Supabase" : "Mémoire"}
+              Dernière ronde complète :{" "}
+              {botsState?.lastFullRunAt ? formatRelative(botsState.lastFullRunAt) : "Jamais lancée"}{" "}
+              · Dernier scan modération :{" "}
+              {moderation?.lastScanAt ? formatRelative(moderation.lastScanAt) : "Jamais lancé"} ·
+              Stockage : {moderation?.storage === "supabase" ? "Supabase" : "Mémoire"}
             </p>
           </div>
         </div>
@@ -293,27 +345,54 @@ export function AdminModerationSection({
 
           <button
             type="button"
-            disabled={scanning}
+            disabled={scanning || runningBotId !== null}
             onClick={() => onRunScan()}
-            className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-white/[0.02] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05] disabled:opacity-50"
           >
             {scanning ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
+              <Shield className="h-3.5 w-3.5" />
+            )}
+            <span>Scan comptes</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={runningBotId !== null}
+            onClick={() => onRunBot("all")}
+            className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {runningBotId === "all" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
               <Play className="h-3.5 w-3.5" />
             )}
-            <span>{scanning ? "Analyse en cours…" : "Lancer une analyse"}</span>
+            <span>{runningBotId === "all" ? "Exécution des 7 bots…" : "Lancer les 7 bots"}</span>
           </button>
         </div>
       </section>
 
       {/* Grille KPI */}
       <section
-        aria-label="Indicateurs de modération"
+        aria-label="Indicateurs de surveillance des bots"
         className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       >
         <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
-          <p className="text-xs font-medium text-zinc-400">Alertes non lues</p>
+          <p className="text-xs font-medium text-zinc-400">Bots opérationnels</p>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-white">
+            {botsState
+              ? `${botsState.totals.okCount}/${botsState.totals.totalBots}`
+              : `0/${ADMIN_BOT_DEFINITIONS.length}`}
+          </p>
+          <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
+            {botsState?.totals.warningCount ?? 0} vigilance(s) ·{" "}
+            {botsState?.totals.criticalCount ?? 0} critique(s)
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
+          <p className="text-xs font-medium text-zinc-400">Alertes modération non lues</p>
           <p
             className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
               stats.unreadAlerts > 0 ? "text-red-400" : "text-white"
@@ -335,26 +414,16 @@ export function AdminModerationSection({
           >
             {loading && !moderation ? "…" : formatNum(stats.activeSuspensions)}
           </p>
-          <p className="mt-1 text-[11px] text-zinc-500">Levée automatique à l&apos;échéance</p>
+          <p className="mt-1 text-[11px] text-zinc-500">Membres &amp; Staff · levée automatique</p>
         </div>
 
         <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
-          <p className="text-xs font-medium text-zinc-400">Comptes à surveiller</p>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-white">
-            {loading && !moderation ? "…" : formatNum(stats.flaggedAccounts)}
+          <p className="text-xs font-medium text-zinc-400">Anomalies &amp; constats bots</p>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-emerald-400">
+            {formatNum(botsState?.totals.totalFindings ?? 0)}
           </p>
           <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
             sur {formatNum(stats.analyzedAccounts)} compte(s) évalué(s)
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
-          <p className="text-xs font-medium text-zinc-400">Faux positifs corrigés</p>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-emerald-400">
-            {loading && !moderation ? "…" : formatNum(stats.falsePositives)}
-          </p>
-          <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
-            {config.whitelistUserIds.length} compte(s) en liste blanche
           </p>
         </div>
       </section>
@@ -362,11 +431,18 @@ export function AdminModerationSection({
       {/* Navigation sous-onglets */}
       <div
         role="tablist"
-        aria-label="Sections du bot de modération"
+        aria-label="Sections du centre des bots"
         className="flex flex-wrap items-center gap-1 border-b border-white/[0.08]"
       >
         {(
           [
+            {
+              id: "bots" as const,
+              label: "7 Bots de vérification",
+              count: botsState
+                ? `${botsState.totals.okCount}/${botsState.totals.totalBots} OK`
+                : "7",
+            },
             {
               id: "alerts" as const,
               label: "Alertes & suspensions",
@@ -380,7 +456,7 @@ export function AdminModerationSection({
             },
             {
               id: "settings" as const,
-              label: "Paramètres du bot",
+              label: "Paramètres modération",
               count: config.enabled ? "Actif" : "Pause",
             },
           ] as const
@@ -411,6 +487,146 @@ export function AdminModerationSection({
           );
         })}
       </div>
+
+      {/* ONGLET 0 : LES 7 BOTS SPÉCIALISÉS */}
+      {subTab === "bots" ? (
+        <section aria-label="Liste des 7 bots spécialisés" className="space-y-3">
+          <div className="divide-y divide-white/[0.07] overflow-hidden rounded-xl border border-white/[0.08] bg-[#101016]">
+            {(botsState?.definitions ?? ADMIN_BOT_DEFINITIONS).map((def, index) => {
+              const Icon = BOT_ICONS[def.id];
+              const report = botsState?.reports[def.id] ?? createIdleBotReport(def.id);
+              const isRunning = runningBotId === "all" || runningBotId === def.id;
+              const hasFindings = report.findings.length > 0;
+              const isExpanded =
+                expandedBots[def.id] ??
+                (report.status === "critical" || report.status === "warning");
+              const metricEntries = Object.entries(report.metrics);
+
+              return (
+                <article key={def.id} className="p-4 sm:p-5">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-zinc-200">
+                        <Icon className="h-4 w-4 text-primary" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                            0{index + 1}
+                          </span>
+                          <h3 className="text-sm font-semibold text-white">{def.name}</h3>
+                          <span className="text-zinc-700">·</span>
+                          <span className="text-[11px] text-zinc-400">{def.category}</span>
+                          <span className="text-zinc-700">·</span>
+                          <span
+                            className={`font-mono text-[11px] font-semibold ${BOT_STATUS_CLASS[report.status]}`}
+                          >
+                            {BOT_STATUS_LABEL[report.status]}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-400">{def.description}</p>
+                        <p className="mt-2 text-xs font-medium text-zinc-200">{report.summary}</p>
+
+                        {metricEntries.length > 0 ? (
+                          <dl className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-white/[0.05] pt-2.5 text-[11px]">
+                            {metricEntries.map(([label, val]) => (
+                              <div key={label} className="flex items-center gap-1.5">
+                                <dt className="text-zinc-500">{label} :</dt>
+                                <dd className="font-mono font-medium tabular-nums text-zinc-200">
+                                  {String(val)}
+                                </dd>
+                              </div>
+                            ))}
+                            {report.lastRunAt ? (
+                              <div className="flex items-center gap-1.5">
+                                <dt className="text-zinc-500">Exécuté :</dt>
+                                <dd className="font-mono tabular-nums text-zinc-400">
+                                  {formatRelative(report.lastRunAt)} ({report.durationMs} ms)
+                                </dd>
+                              </div>
+                            ) : null}
+                          </dl>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2 lg:pl-4">
+                      {hasFindings ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedBots((prev) => ({ ...prev, [def.id]: !isExpanded }))
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.09] px-2.5 text-xs text-zinc-300 transition-colors hover:border-white/20 hover:text-white"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {report.findings.length} constat{report.findings.length > 1 ? "s" : ""}
+                          </span>
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        disabled={runningBotId !== null}
+                        onClick={() => onRunBot(def.id)}
+                        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 text-xs font-medium text-zinc-100 transition-colors hover:border-primary/50 hover:bg-primary/10 disabled:opacity-50"
+                      >
+                        {isRunning ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5 text-primary" />
+                        )}
+                        <span>{isRunning ? "Analyse…" : "Lancer"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {hasFindings && isExpanded ? (
+                    <ul className="mt-3 space-y-1.5 border-t border-white/[0.06] pt-3 pl-0 sm:pl-12">
+                      {report.findings.map((finding) => (
+                        <li
+                          key={finding.id}
+                          className="flex flex-col justify-between gap-1 text-xs sm:flex-row sm:items-baseline sm:gap-4"
+                        >
+                          <div className="min-w-0">
+                            <span
+                              className={`mr-2 font-mono text-[10px] font-semibold uppercase ${
+                                finding.severity === "critical"
+                                  ? "text-red-400"
+                                  : finding.severity === "warning"
+                                    ? "text-amber-300"
+                                    : "text-sky-400"
+                              }`}
+                            >
+                              {finding.severity === "critical"
+                                ? "Critique"
+                                : finding.severity === "warning"
+                                  ? "Vigilance"
+                                  : "Info"}
+                            </span>
+                            <span className="font-medium text-zinc-200">{finding.title}</span>
+                            <span className="text-zinc-500"> — {finding.detail}</span>
+                          </div>
+                          {finding.target ? (
+                            <span className="shrink-0 font-mono text-[11px] text-zinc-500">
+                              {finding.target}
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {/* ONGLET 1 : ALERTES & SUSPENSIONS */}
       {subTab === "alerts" ? (
@@ -987,8 +1203,9 @@ export function AdminModerationSection({
                 <span>Comptes protégés &amp; liste blanche</span>
               </h3>
               <p className="mt-1 text-xs text-zinc-400">
-                Le Fondateur principal et tous les membres Staff sont immunisés par sécurité côté
-                serveur. Ajoutez ici des identifiants Discord de confiance à ignorer.
+                Seul le Fondateur est immunisé automatiquement : les comptes Staff sont analysés et
+                suspendables comme les membres classiques. Ajoutez ici des identifiants Discord de
+                confiance à ignorer.
               </p>
             </div>
 

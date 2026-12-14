@@ -164,7 +164,7 @@ async function applyUserBanInDb(params: {
       updated_at: nowIso,
     })
     .eq("discord_id", params.discordId)
-    .eq("role", "user");
+    .neq("role", "founder");
   if (error) {
     console.error("[Moderation Bot] Échec suspension utilisateur:", error.message);
     return false;
@@ -746,6 +746,7 @@ export async function manualTimedSuspendFromBot(params: {
   reason?: string;
   actorId: string;
   actorName: string;
+  actorRole?: AdminRole;
 }): Promise<
   | { ok: true; alert: ModerationAlert; state: ModerationBotStatePayload }
   | { ok: false; error: string; status: number }
@@ -773,10 +774,17 @@ export async function manualTimedSuspendFromBot(params: {
       return { ok: false, error: "Compte introuvable", status: 404 };
     }
     role = resolveRole(target.discord_id, target.role);
-    if (role !== "user") {
+    if (role === "founder") {
       return {
         ok: false,
-        error: "Impossible de suspendre un compte Fondateur ou Staff via le bot",
+        error: "Impossible de suspendre un compte Fondateur via le bot",
+        status: 403,
+      };
+    }
+    if (role === "staff" && params.actorRole && params.actorRole !== "founder") {
+      return {
+        ok: false,
+        error: "Seul un Fondateur ou le bot automatique peut suspendre un compte Staff",
         status: 403,
       };
     }
@@ -785,8 +793,15 @@ export async function manualTimedSuspendFromBot(params: {
   } else {
     const cached = lastEvaluationsCache.find((e) => e.discordId === params.discordId);
     if (cached) {
-      if (cached.role !== "user") {
-        return { ok: false, error: "Compte Staff/Fondateur protégé", status: 403 };
+      if (cached.role === "founder") {
+        return { ok: false, error: "Compte Fondateur protégé", status: 403 };
+      }
+      if (cached.role === "staff" && params.actorRole && params.actorRole !== "founder") {
+        return {
+          ok: false,
+          error: "Seul un Fondateur ou le bot automatique peut suspendre un compte Staff",
+          status: 403,
+        };
       }
       username = cached.username;
       avatar = cached.avatar;

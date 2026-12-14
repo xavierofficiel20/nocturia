@@ -26,6 +26,7 @@ import {
   formatRelative,
   formatUptime,
   roleLabel,
+  type AdminBotsStatePayload,
   type AdminUserRow,
   type AdminWorkspaceId,
   type AnalyticsPayload,
@@ -43,6 +44,7 @@ interface AdminOverviewSectionProps {
   users: AdminUserRow[];
   audit: AuditEntry[];
   moderation: ModerationBotStatePayload | null;
+  botsState: AdminBotsStatePayload | null;
   loading: boolean;
   featureValues: Record<string, AdminFeatureValue>;
   modifiedFeaturesCount: number;
@@ -59,6 +61,7 @@ export function AdminOverviewSection({
   users,
   audit,
   moderation,
+  botsState,
   loading,
   featureValues,
   modifiedFeaturesCount,
@@ -388,7 +391,7 @@ export function AdminOverviewSection({
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
                 <Bot className="h-4 w-4 text-primary" />
-                <span>Bot de modération</span>
+                <span>Centre des 7 Bots</span>
               </h2>
               <button
                 type="button"
@@ -398,13 +401,11 @@ export function AdminOverviewSection({
                 Ouvrir →
               </button>
             </div>
-            <div className="mt-3 flex items-center justify-between border-b border-white/[0.06] pb-3 text-xs">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3 text-xs">
               <span className="text-zinc-400">
-                {moderation?.config.enabled
-                  ? moderation.config.autoSuspend
-                    ? "Suspension auto active"
-                    : "Mode alertes seules"
-                  : "Bot en pause"}
+                {botsState
+                  ? `${botsState.totals.okCount} OK · ${botsState.totals.warningCount} vigilance · ${botsState.totals.criticalCount} critique`
+                  : "7 bots de vérification prêts"}
               </span>
               <span
                 className={`font-mono tabular-nums ${
@@ -448,7 +449,8 @@ export function AdminOverviewSection({
               </ul>
             ) : (
               <p className="mt-3 text-xs text-zinc-500">
-                Aucune alerte récente. Lancez une analyse pour inspecter les comptes.
+                Modération (membres + Staff), Failles, Animés indisponibles, Sorties 24h, Catalogue,
+                Watchdog API et SEO.
               </p>
             )}
           </section>
@@ -458,11 +460,11 @@ export function AdminOverviewSection({
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => onRunAction("run_moderation_scan", "Analyse Bot Modération")}
+                onClick={() => onRunAction("run_all_bots", "Exécution des 7 bots")}
                 className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
               >
                 <Bot className="h-3.5 w-3.5 text-primary" />
-                <span>Analyser comptes</span>
+                <span>Lancer les 7 bots</span>
               </button>
               <button
                 type="button"

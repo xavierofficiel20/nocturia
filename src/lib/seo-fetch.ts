@@ -1,4 +1,5 @@
 import { currentSeason, type HomeData } from "./anilist";
+import { deduplicateOfficialCatalog } from "./catalog-dedup";
 import type { AnimeSeoSummary } from "./seo";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
@@ -144,14 +145,18 @@ const HOME_SSR_MEDIA_FIELDS = `
   trailer { id site }
   studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode timeUntilAiring }
+  isLicensed
+  source
+  duration
+  catalogRelations: relations { edges { relationType node { id format } } }
 `;
 
 const HOME_SSR_QUERY = `
 query ($season: MediaSeason, $year: Int) {
-  trending: Page(perPage: 14) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
-  season: Page(perPage: 14) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
-  popular: Page(perPage: 14) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
-  top: Page(perPage: 14) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
 }
 `;
 
@@ -169,7 +174,7 @@ export async function fetchSsrHomeData(): Promise<HomeData | null> {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3000);
+  const timeout = setTimeout(() => controller.abort(), 3500);
 
   try {
     const res = await fetch(ANILIST_ENDPOINT, {
@@ -185,8 +190,14 @@ export async function fetchSsrHomeData(): Promise<HomeData | null> {
 
     const json = (await res.json()) as { data?: HomeData };
     if (json.data?.trending?.media?.length) {
-      homeSsrCache = { key, data: json.data, fetchedAt: now };
-      return json.data;
+      const cleaned: HomeData = {
+        trending: { media: deduplicateOfficialCatalog(json.data.trending.media, { limit: 14 }) },
+        season: { media: deduplicateOfficialCatalog(json.data.season.media, { limit: 14 }) },
+        popular: { media: deduplicateOfficialCatalog(json.data.popular.media, { limit: 14 }) },
+        top: { media: deduplicateOfficialCatalog(json.data.top.media, { limit: 14 }) },
+      };
+      homeSsrCache = { key, data: cleaned, fetchedAt: now };
+      return cleaned;
     }
     return homeSsrCache?.data ?? null;
   } catch {

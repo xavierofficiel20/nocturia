@@ -277,7 +277,38 @@ html[data-film-grain="false"] .cinema-grain {
   background: radial-gradient(
     ellipse 85% 75% at 50% 45%,
     transparent 52%,
-    rgba(4, 4, 6, 0.65) 100%
+    color-mix(in srgb, var(--background) 62%, transparent) 100%
+  );
+}
+
+.nx-hero-scrim-t {
+  background-image: linear-gradient(
+    to top,
+    var(--background) 0%,
+    color-mix(in srgb, var(--background) 78%, transparent) 22%,
+    color-mix(in srgb, var(--background) 42%, transparent) 52%,
+    color-mix(in srgb, var(--background) 16%, transparent) 100%
+  );
+}
+
+.nx-hero-scrim-r {
+  background-image: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--background) 92%, transparent) 0%,
+    color-mix(in srgb, var(--background) 48%, transparent) 46%,
+    transparent 100%
+  );
+}
+
+.nx-hero-scrim-bottom {
+  background-image: linear-gradient(
+    to top,
+    var(--background) 0%,
+    var(--background) 16%,
+    color-mix(in srgb, var(--background) 92%, transparent) 34%,
+    color-mix(in srgb, var(--background) 68%, transparent) 54%,
+    color-mix(in srgb, var(--background) 34%, transparent) 76%,
+    transparent 100%
   );
 }
 
