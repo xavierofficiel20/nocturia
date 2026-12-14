@@ -1,0 +1,870 @@
+import { OWNER_DISCORD_ID, type AdminRole, type SiteActivityLogEntry } from "./admin-features";
+import { loadPersistedModerationBlob, savePersistedModerationBlob } from "./admin-config.server";
+import { buildDiscordAvatarUrl } from "./discord-avatar";
+import {
+  DEFAULT_MODERATION_CONFIG,
+  HOUR_MS,
+  evaluateUserBehavior,
+  formatDurationLabel,
+  formatTimedBanReason,
+  getProtectedAccountReason,
+  isTimedSuspensionExpired,
+  parseTimedSuspension,
+  sanitizeModerationConfig,
+  type ActiveBotSuspension,
+  type ModerationAlert,
+  type ModerationBotConfig,
+  type ModerationBotStatePayload,
+  type ModerationEvaluation,
+  type ModerationUserInput,
+} from "./moderation-bot";
+import { logSiteActivity, readSiteActivityLogs } from "./site-logger.server";
+import { getOptionalSupabaseServer } from "./supabase.server";
+
+interface ModerationPersistedStore {
+  config: ModerationBotConfig;
+  alerts: ModerationAlert[];
+  activeSuspensions: ActiveBotSuspension[];
+  offenseCounts: Record<string, number>;
+  lastScanAt: string | null;
+  lastScanTrigger: "manual" | "auto" | "single" | null;
+}
+
+const MAX_STORED_ALERTS = 150;
+const PASSIVE_SCAN_COOLDOWN_MS = 15_000;
+const DISCORD_EPOCH = 1420070400000n;
+
+let hydrated = false;
+let storageMode: "supabase" | "memory" = "memory";
+let store: ModerationPersistedStore = createEmptyStore();
+let lastEvaluationsCache: ModerationEvaluation[] = [];
+const passiveCooldownByUser = new Map<string, number>();
+
+function createEmptyStore(): ModerationPersistedStore {
+  return {
+    config: { ...DEFAULT_MODERATION_CONFIG, whitelistUserIds: [] },
+    alerts: [],
+    activeSuspensions: [],
+    offenseCounts: {},
+    lastScanAt: null,
+    lastScanTrigger: null,
+  };
+}
+
+export function resetModerationBotStateForTests(): void {
+  hydrated = false;
+  storageMode = "memory";
+  store = createEmptyStore();
+  lastEvaluationsCache = [];
+  passiveCooldownByUser.clear();
+}
+
+function getDiscordCreatedAtIso(discordId: string): string | null {
+  try {
+    if (!/^\d{5,30}$/.test(discordId)) return null;
+    const ms = Number((BigInt(discordId) >> 22n) + DISCORD_EPOCH);
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return new Date(ms).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+function resolveRole(discordId: string, rawRole: unknown): AdminRole {
+  if (discordId === OWNER_DISCORD_ID) return "founder";
+  if (rawRole === "founder" || rawRole === "staff") return rawRole;
+  return "user";
+}
+
+function hydrateFromBlob(blob: Record<string, unknown> | null): void {
+  if (!blob) return;
+  const config = sanitizeModerationConfig(
+    blob["config"] as Partial<ModerationBotConfig> | undefined,
+  );
+  const alerts = Array.isArray(blob["alerts"])
+    ? (blob["alerts"] as ModerationAlert[]).slice(0, MAX_STORED_ALERTS)
+    : [];
+  const activeSuspensions = Array.isArray(blob["activeSuspensions"])
+    ? (blob["activeSuspensions"] as ActiveBotSuspension[]).slice(0, 200)
+    : [];
+  const rawOffenses =
+    blob["offenseCounts"] &&
+    typeof blob["offenseCounts"] === "object" &&
+    !Array.isArray(blob["offenseCounts"])
+      ? (blob["offenseCounts"] as Record<string, unknown>)
+      : {};
+  const offenseCounts: Record<string, number> = {};
+  for (const [key, value] of Object.entries(rawOffenses)) {
+    if (
+      /^\d{5,30}$/.test(key) &&
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0
+    ) {
+      offenseCounts[key] = Math.min(100, Math.floor(value));
+    }
+  }
+  const lastScanAt = typeof blob["lastScanAt"] === "string" ? blob["lastScanAt"] : null;
+  const rawTrigger = blob["lastScanTrigger"];
+  const lastScanTrigger =
+    rawTrigger === "manual" || rawTrigger === "auto" || rawTrigger === "single" ? rawTrigger : null;
+
+  store = {
+    config,
+    alerts,
+    activeSuspensions,
+    offenseCounts,
+    lastScanAt,
+    lastScanTrigger,
+  };
+}
+
+async function ensureHydrated(): Promise<void> {
+  if (hydrated) return;
+  const { blob, storage } = await loadPersistedModerationBlob();
+  storageMode = storage;
+  if (blob) {
+    hydrateFromBlob(blob);
+  }
+  hydrated = true;
+}
+
+async function persistStore(actorName?: string): Promise<void> {
+  const status = await savePersistedModerationBlob(
+    {
+      config: store.config,
+      alerts: store.alerts.slice(0, MAX_STORED_ALERTS),
+      activeSuspensions: store.activeSuspensions.slice(0, 200),
+      offenseCounts: store.offenseCounts,
+      lastScanAt: store.lastScanAt,
+      lastScanTrigger: store.lastScanTrigger,
+    },
+    actorName,
+  );
+  storageMode = status.persisted ? "supabase" : "memory";
+}
+
+async function applyUserBanInDb(params: {
+  discordId: string;
+  reason: string;
+  actorId: string;
+}): Promise<boolean> {
+  if (params.discordId === OWNER_DISCORD_ID) return false;
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return true;
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase
+    .from("users")
+    .update({
+      is_banned: true,
+      ban_reason: params.reason.slice(0, 300),
+      banned_at: nowIso,
+      banned_by: params.actorId,
+      force_logout_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("discord_id", params.discordId)
+    .eq("role", "user");
+  if (error) {
+    console.error("[Moderation Bot] Échec suspension utilisateur:", error.message);
+    return false;
+  }
+  return true;
+}
+
+async function liftUserBanInDb(discordId: string): Promise<boolean> {
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return true;
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase
+    .from("users")
+    .update({
+      is_banned: false,
+      ban_reason: null,
+      banned_at: null,
+      banned_by: null,
+      updated_at: nowIso,
+    })
+    .eq("discord_id", discordId);
+  if (error) {
+    console.error("[Moderation Bot] Échec levée suspension:", error.message);
+    return false;
+  }
+  return true;
+}
+
+export async function sweepExpiredBotSuspensions(): Promise<number> {
+  await ensureHydrated();
+  const nowMs = Date.now();
+  let liftedCount = 0;
+
+  const remaining: ActiveBotSuspension[] = [];
+  for (const item of store.activeSuspensions) {
+    if (
+      item.expiresAt &&
+      Number.isFinite(Date.parse(item.expiresAt)) &&
+      nowMs >= Date.parse(item.expiresAt)
+    ) {
+      await liftUserBanInDb(item.discordId);
+      liftedCount += 1;
+      const matchingAlert = store.alerts.find((a) => a.id === item.alertId);
+      if (matchingAlert && matchingAlert.status !== "false_positive") {
+        matchingAlert.status = "expired";
+        matchingAlert.updatedAt = new Date(nowMs).toISOString();
+      }
+      logSiteActivity({
+        category: "admin",
+        level: "info",
+        eventType: "moderation:auto_unban",
+        userId: item.discordId,
+        username: item.username,
+        path: "/api/admin/moderation",
+        method: "SYSTEM",
+        statusCode: 200,
+        details: `Fin automatique de la suspension (${item.durationLabel}) pour ${item.username}`,
+      });
+    } else {
+      remaining.push(item);
+    }
+  }
+  store.activeSuspensions = remaining;
+
+  // Also check Supabase directly in case a cold start missed an activeSuspension record
+  const supabase = getOptionalSupabaseServer();
+  if (supabase) {
+    try {
+      const { data: bannedUsers } = await supabase
+        .from("users")
+        .select("discord_id, username, ban_reason")
+        .eq("is_banned", true)
+        .limit(200);
+      for (const row of bannedUsers ?? []) {
+        if (isTimedSuspensionExpired(row.ban_reason, nowMs)) {
+          await liftUserBanInDb(row.discord_id);
+          liftedCount += 1;
+          logSiteActivity({
+            category: "admin",
+            level: "info",
+            eventType: "moderation:auto_unban",
+            userId: row.discord_id,
+            username: row.username,
+            path: "/api/admin/moderation",
+            method: "SYSTEM",
+            statusCode: 200,
+            details: `Suspension temporaire expirée levée automatiquement pour ${row.username ?? row.discord_id}`,
+          });
+        }
+      }
+    } catch {
+      /* Ignorer si indisponible */
+    }
+  }
+
+  if (liftedCount > 0) {
+    await persistStore("Bot Modération");
+  }
+  return liftedCount;
+}
+
+async function fetchUsersForAnalysis(
+  logs: SiteActivityLogEntry[],
+  singleDiscordId?: string,
+): Promise<ModerationUserInput[]> {
+  const supabase = getOptionalSupabaseServer();
+  const activeSuspendedIds = new Set(store.activeSuspensions.map((s) => s.discordId));
+
+  if (supabase) {
+    let query = supabase
+      .from("users")
+      .select(
+        "discord_id, username, avatar, role, created_at, last_login_at, is_banned, ban_reason",
+      )
+      .limit(300);
+    if (singleDiscordId) {
+      query = query.eq("discord_id", singleDiscordId);
+    }
+    const { data: usersRows, error } = await query;
+    if (!error && Array.isArray(usersRows)) {
+      const userIds = usersRows.map((u) => u.discord_id);
+      const profileCounts = new Map<string, number>();
+
+      if (userIds.length > 0) {
+        const { data: profilesRows } = await supabase
+          .from("profiles")
+          .select("user_id")
+          .in("user_id", userIds)
+          .limit(2000);
+        for (const p of profilesRows ?? []) {
+          const uid = String(p.user_id ?? "");
+          if (uid) profileCounts.set(uid, (profileCounts.get(uid) ?? 0) + 1);
+        }
+      }
+
+      return usersRows.map((row) => ({
+        discordId: row.discord_id,
+        username: row.username ?? row.discord_id,
+        avatar: buildDiscordAvatarUrl(row.discord_id, row.avatar, 128),
+        role: resolveRole(row.discord_id, row.role),
+        discordCreatedAt: getDiscordCreatedAtIso(row.discord_id),
+        createdAt: row.created_at ?? null,
+        lastLoginAt: row.last_login_at ?? null,
+        isBanned: Boolean(row.is_banned) || activeSuspendedIds.has(row.discord_id),
+        banReason: row.ban_reason ?? null,
+        profilesCount: profileCounts.get(row.discord_id) ?? 0,
+        priorOffenses: store.offenseCounts[row.discord_id] ?? 0,
+        logs,
+      }));
+    }
+  }
+
+  // Fallback when Supabase isn't configured: synthesize candidate users from recent site logs
+  const byId = new Map<string, ModerationUserInput>();
+  for (const log of logs) {
+    if (!log.userId || !/^\d{5,30}$/.test(log.userId)) continue;
+    if (singleDiscordId && log.userId !== singleDiscordId) continue;
+    if (!byId.has(log.userId)) {
+      byId.set(log.userId, {
+        discordId: log.userId,
+        username: log.username ?? `Utilisateur ${log.userId.slice(-4)}`,
+        avatar: null,
+        role: resolveRole(log.userId, "user"),
+        discordCreatedAt: getDiscordCreatedAtIso(log.userId),
+        createdAt: log.createdAt,
+        lastLoginAt: log.createdAt,
+        isBanned: activeSuspendedIds.has(log.userId),
+        banReason: store.activeSuspensions.find((s) => s.discordId === log.userId)?.reason ?? null,
+        profilesCount: 1,
+        priorOffenses: store.offenseCounts[log.userId] ?? 0,
+        logs,
+      });
+    }
+  }
+
+  return [...byId.values()];
+}
+
+export function buildModerationStatePayload(): ModerationBotStatePayload {
+  const unreadAlerts = store.alerts.filter((a) => !a.read).length;
+  const flaggedAccounts = lastEvaluationsCache.filter(
+    (e) => e.shouldFlag || e.riskScore >= 30,
+  ).length;
+  const falsePositives = store.alerts.filter((a) => a.status === "false_positive").length;
+
+  return {
+    config: store.config,
+    alerts: store.alerts,
+    activeSuspensions: store.activeSuspensions,
+    evaluations: lastEvaluationsCache,
+    lastScanAt: store.lastScanAt,
+    lastScanTrigger: store.lastScanTrigger,
+    stats: {
+      unreadAlerts,
+      activeSuspensions: store.activeSuspensions.length,
+      totalAlerts: store.alerts.length,
+      flaggedAccounts,
+      analyzedAccounts: lastEvaluationsCache.length,
+      falsePositives,
+    },
+    storage: storageMode,
+  };
+}
+
+export async function getModerationBotState(): Promise<ModerationBotStatePayload> {
+  await ensureHydrated();
+  await sweepExpiredBotSuspensions();
+
+  // If no evaluations cached yet in this process, compute a read-only snapshot without mutating bans
+  if (lastEvaluationsCache.length === 0) {
+    const { logs } = await readSiteActivityLogs({ limit: 500 });
+    const candidates = await fetchUsersForAnalysis(logs);
+    lastEvaluationsCache = candidates
+      .map((u) => evaluateUserBehavior(u, store.config))
+      .sort((a, b) => b.riskScore - a.riskScore);
+  }
+
+  return buildModerationStatePayload();
+}
+
+export interface ModerationScanSummary {
+  scannedCount: number;
+  flaggedCount: number;
+  suspendedCount: number;
+  newAlertsCount: number;
+  expiredLiftedCount: number;
+}
+
+export async function runModerationScan(options: {
+  trigger: "manual" | "auto" | "single";
+  discordId?: string;
+  actorName?: string;
+}): Promise<{ summary: ModerationScanSummary; state: ModerationBotStatePayload }> {
+  await ensureHydrated();
+  const expiredLiftedCount = await sweepExpiredBotSuspensions();
+
+  const { logs } = await readSiteActivityLogs({ limit: 500 });
+  const candidates = await fetchUsersForAnalysis(logs, options.discordId);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  let flaggedCount = 0;
+  let suspendedCount = 0;
+  let newAlertsCount = 0;
+  const evaluations: ModerationEvaluation[] = [];
+
+  for (const candidate of candidates) {
+    const evaluation = evaluateUserBehavior(candidate, store.config, nowMs);
+    evaluations.push(evaluation);
+
+    if (!evaluation.shouldFlag) continue;
+    flaggedCount += 1;
+
+    // Avoid duplicate spam alerts for the same user within 30 min unless escalation occurred
+    const recentAlert = store.alerts.find(
+      (a) =>
+        a.discordId === evaluation.discordId &&
+        a.status === "active" &&
+        nowMs - Date.parse(a.createdAt) < 30 * 60 * 1000,
+    );
+
+    const needsAction =
+      !recentAlert ||
+      (evaluation.shouldSuspend && recentAlert.actionTaken === "alert_only") ||
+      evaluation.riskScore >= recentAlert.riskScore + 18;
+
+    if (!needsAction) continue;
+
+    let actionTaken: "suspended" | "alert_only" = "alert_only";
+    let durationMs: number | null = evaluation.recommendedDurationMs;
+    let suspendedUntil: string | null = null;
+
+    const protectedReason = getProtectedAccountReason(
+      candidate.discordId,
+      candidate.role,
+      store.config.whitelistUserIds,
+    );
+
+    if (evaluation.shouldSuspend && !protectedReason && !candidate.isBanned) {
+      const effectiveDuration = durationMs ?? 6 * HOUR_MS;
+      durationMs = effectiveDuration;
+      suspendedUntil =
+        effectiveDuration > 0 ? new Date(nowMs + effectiveDuration).toISOString() : null;
+      const formattedReason = formatTimedBanReason(
+        evaluation.summary,
+        effectiveDuration,
+        suspendedUntil,
+      );
+      const banned = await applyUserBanInDb({
+        discordId: candidate.discordId,
+        reason: formattedReason,
+        actorId: "nocturia_mod_bot",
+      });
+      if (banned) {
+        actionTaken = "suspended";
+        suspendedCount += 1;
+        store.offenseCounts[candidate.discordId] =
+          (store.offenseCounts[candidate.discordId] ?? 0) + 1;
+        evaluation.isCurrentlyBanned = true;
+      }
+    }
+
+    const alertId = `mod_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+    const durationLabel = formatDurationLabel(durationMs);
+
+    const alert: ModerationAlert = {
+      id: alertId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      discordId: candidate.discordId,
+      username: candidate.username,
+      avatar: candidate.avatar ?? null,
+      severity: evaluation.severity,
+      riskScore: evaluation.riskScore,
+      signals: evaluation.signals,
+      summary: evaluation.summary,
+      actionTaken,
+      durationMs,
+      durationLabel,
+      suspendedUntil,
+      status: "active",
+      read: false,
+      resolvedBy: null,
+      resolvedAt: null,
+      resolutionNote: null,
+    };
+
+    store.alerts.unshift(alert);
+    if (store.alerts.length > MAX_STORED_ALERTS) {
+      store.alerts.length = MAX_STORED_ALERTS;
+    }
+    newAlertsCount += 1;
+
+    if (actionTaken === "suspended") {
+      store.activeSuspensions = store.activeSuspensions.filter(
+        (s) => s.discordId !== candidate.discordId,
+      );
+      store.activeSuspensions.unshift({
+        discordId: candidate.discordId,
+        username: candidate.username,
+        alertId,
+        startedAt: nowIso,
+        expiresAt: suspendedUntil,
+        durationMs,
+        durationLabel,
+        reason: evaluation.summary,
+      });
+    }
+
+    logSiteActivity({
+      category: "admin",
+      level: actionTaken === "suspended" ? "error" : "warning",
+      eventType: actionTaken === "suspended" ? "moderation:bot_suspend" : "moderation:bot_alert",
+      userId: candidate.discordId,
+      username: candidate.username,
+      path: "/api/admin/moderation/scan",
+      method: "POST",
+      statusCode: 200,
+      details:
+        actionTaken === "suspended"
+          ? `Bot Modération : ${candidate.username} suspendu (${durationLabel}, score ${evaluation.riskScore}/100) — ${evaluation.summary}`
+          : `Bot Modération : alerte sur ${candidate.username} (score ${evaluation.riskScore}/100) — ${evaluation.summary}`,
+      metadata: {
+        riskScore: evaluation.riskScore,
+        severity: evaluation.severity,
+        durationLabel,
+      },
+    });
+  }
+
+  evaluations.sort((a, b) => b.riskScore - a.riskScore);
+
+  if (options.discordId) {
+    const merged = lastEvaluationsCache.filter((item) => item.discordId !== options.discordId);
+    lastEvaluationsCache = [...evaluations, ...merged].sort((a, b) => b.riskScore - a.riskScore);
+  } else {
+    lastEvaluationsCache = evaluations;
+  }
+
+  store.lastScanAt = nowIso;
+  store.lastScanTrigger = options.trigger;
+  await persistStore(options.actorName ?? "Bot Modération");
+
+  return {
+    summary: {
+      scannedCount: candidates.length,
+      flaggedCount,
+      suspendedCount,
+      newAlertsCount,
+      expiredLiftedCount,
+    },
+    state: buildModerationStatePayload(),
+  };
+}
+
+/**
+ * Passive, throttled real-time hook triggered on suspicious events (e.g., 403 admin probes).
+ * Never throws and never blocks the caller response.
+ */
+export function triggerPassiveModerationCheck(discordId: string | null | undefined): void {
+  if (!discordId || !/^\d{5,30}$/.test(discordId) || discordId === OWNER_DISCORD_ID) return;
+  const now = Date.now();
+  const last = passiveCooldownByUser.get(discordId) ?? 0;
+  if (now - last < PASSIVE_SCAN_COOLDOWN_MS) return;
+  passiveCooldownByUser.set(discordId, now);
+
+  void (async () => {
+    try {
+      await ensureHydrated();
+      if (!store.config.enabled) return;
+      await runModerationScan({
+        trigger: "auto",
+        discordId,
+        actorName: "Bot Modération (temps réel)",
+      });
+    } catch {
+      /* Ne jamais faire échouer le flux principal */
+    }
+  })();
+}
+
+export async function updateModerationBotConfig(
+  patch: Partial<ModerationBotConfig>,
+  actorName: string,
+): Promise<ModerationBotStatePayload> {
+  await ensureHydrated();
+  store.config = sanitizeModerationConfig({
+    ...store.config,
+    ...patch,
+  });
+
+  // Recompute cached evaluations immediately so UI reflects the new sensitivity / whitelist
+  if (lastEvaluationsCache.length > 0) {
+    const { logs } = await readSiteActivityLogs({ limit: 500 });
+    const candidates = await fetchUsersForAnalysis(logs);
+    lastEvaluationsCache = candidates
+      .map((u) => evaluateUserBehavior(u, store.config))
+      .sort((a, b) => b.riskScore - a.riskScore);
+  }
+
+  await persistStore(actorName);
+  return buildModerationStatePayload();
+}
+
+export async function markAllModerationAlertsRead(
+  actorName: string,
+): Promise<{ updated: number; state: ModerationBotStatePayload }> {
+  await ensureHydrated();
+  let updated = 0;
+  for (const alert of store.alerts) {
+    if (!alert.read) {
+      alert.read = true;
+      updated += 1;
+    }
+  }
+  if (updated > 0) {
+    await persistStore(actorName);
+  }
+  return { updated, state: buildModerationStatePayload() };
+}
+
+export type ModerationAlertActionKind =
+  "acknowledge" | "resolve" | "unsuspend" | "false_positive" | "extend";
+
+export async function applyModerationAlertAction(params: {
+  alertId: string;
+  action: ModerationAlertActionKind;
+  actorName: string;
+  actorId: string;
+  durationMs?: number;
+  note?: string;
+  addToWhitelist?: boolean;
+}): Promise<
+  | { ok: true; alert: ModerationAlert; state: ModerationBotStatePayload }
+  | { ok: false; error: string; status: number }
+> {
+  await ensureHydrated();
+  const alert = store.alerts.find((item) => item.id === params.alertId);
+  if (!alert) {
+    return { ok: false, error: "Alerte introuvable", status: 404 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const safeNote = (params.note ?? "").trim().slice(0, 240) || null;
+
+  if (params.action === "acknowledge") {
+    alert.read = true;
+    if (alert.status === "active") alert.status = "acknowledged";
+    alert.updatedAt = nowIso;
+  } else if (params.action === "resolve") {
+    alert.read = true;
+    alert.status = "resolved";
+    alert.resolvedBy = params.actorName;
+    alert.resolvedAt = nowIso;
+    alert.resolutionNote = safeNote;
+    alert.updatedAt = nowIso;
+  } else if (params.action === "unsuspend" || params.action === "false_positive") {
+    await liftUserBanInDb(alert.discordId);
+    store.activeSuspensions = store.activeSuspensions.filter(
+      (item) => item.discordId !== alert.discordId,
+    );
+    alert.read = true;
+    alert.status = params.action === "false_positive" ? "false_positive" : "resolved";
+    alert.resolvedBy = params.actorName;
+    alert.resolvedAt = nowIso;
+    alert.resolutionNote =
+      safeNote ??
+      (params.action === "false_positive"
+        ? "Marqué comme faux positif par l'équipe"
+        : "Suspension levée manuellement");
+    alert.updatedAt = nowIso;
+
+    if (params.action === "false_positive") {
+      const currentOffenses = store.offenseCounts[alert.discordId] ?? 0;
+      store.offenseCounts[alert.discordId] = Math.max(0, currentOffenses - 1);
+      if (params.addToWhitelist && !store.config.whitelistUserIds.includes(alert.discordId)) {
+        store.config = sanitizeModerationConfig({
+          ...store.config,
+          whitelistUserIds: [...store.config.whitelistUserIds, alert.discordId],
+        });
+      }
+    }
+
+    const cachedEval = lastEvaluationsCache.find((e) => e.discordId === alert.discordId);
+    if (cachedEval) cachedEval.isCurrentlyBanned = false;
+  } else if (params.action === "extend") {
+    if (alert.discordId === OWNER_DISCORD_ID) {
+      return { ok: false, error: "Compte Propriétaire protégé", status: 403 };
+    }
+    const durationMs =
+      typeof params.durationMs === "number" &&
+      Number.isFinite(params.durationMs) &&
+      params.durationMs >= 0
+        ? Math.min(365 * 24 * HOUR_MS, Math.round(params.durationMs))
+        : 24 * HOUR_MS;
+    const expiresAt = durationMs > 0 ? new Date(Date.now() + durationMs).toISOString() : null;
+    const label = formatDurationLabel(durationMs);
+    const formattedReason = formatTimedBanReason(alert.summary, durationMs, expiresAt);
+
+    const applied = await applyUserBanInDb({
+      discordId: alert.discordId,
+      reason: formattedReason,
+      actorId: params.actorId,
+    });
+    if (!applied) {
+      return { ok: false, error: "Impossible de mettre à jour la suspension en base", status: 500 };
+    }
+
+    alert.actionTaken = "suspended";
+    alert.durationMs = durationMs;
+    alert.durationLabel = label;
+    alert.suspendedUntil = expiresAt;
+    alert.status = "active";
+    alert.read = true;
+    alert.updatedAt = nowIso;
+
+    store.activeSuspensions = store.activeSuspensions.filter(
+      (item) => item.discordId !== alert.discordId,
+    );
+    store.activeSuspensions.unshift({
+      discordId: alert.discordId,
+      username: alert.username,
+      alertId: alert.id,
+      startedAt: nowIso,
+      expiresAt,
+      durationMs,
+      durationLabel: label,
+      reason: alert.summary,
+    });
+  }
+
+  await persistStore(params.actorName);
+  return { ok: true, alert, state: buildModerationStatePayload() };
+}
+
+export async function manualTimedSuspendFromBot(params: {
+  discordId: string;
+  durationMs: number;
+  reason?: string;
+  actorId: string;
+  actorName: string;
+}): Promise<
+  | { ok: true; alert: ModerationAlert; state: ModerationBotStatePayload }
+  | { ok: false; error: string; status: number }
+> {
+  await ensureHydrated();
+  if (!/^\d{5,30}$/.test(params.discordId)) {
+    return { ok: false, error: "discordId invalide", status: 400 };
+  }
+  if (params.discordId === OWNER_DISCORD_ID || params.discordId === params.actorId) {
+    return { ok: false, error: "Ce compte ne peut pas être suspendu", status: 403 };
+  }
+
+  let username = params.discordId;
+  let avatar: string | null = null;
+  let role: AdminRole = "user";
+
+  const supabase = getOptionalSupabaseServer();
+  if (supabase) {
+    const { data: target } = await supabase
+      .from("users")
+      .select("discord_id, username, avatar, role")
+      .eq("discord_id", params.discordId)
+      .maybeSingle();
+    if (!target) {
+      return { ok: false, error: "Compte introuvable", status: 404 };
+    }
+    role = resolveRole(target.discord_id, target.role);
+    if (role !== "user") {
+      return {
+        ok: false,
+        error: "Impossible de suspendre un compte Fondateur ou Staff via le bot",
+        status: 403,
+      };
+    }
+    username = target.username ?? target.discord_id;
+    avatar = buildDiscordAvatarUrl(target.discord_id, target.avatar, 128);
+  } else {
+    const cached = lastEvaluationsCache.find((e) => e.discordId === params.discordId);
+    if (cached) {
+      if (cached.role !== "user") {
+        return { ok: false, error: "Compte Staff/Fondateur protégé", status: 403 };
+      }
+      username = cached.username;
+      avatar = cached.avatar;
+    }
+  }
+
+  const durationMs =
+    Number.isFinite(params.durationMs) && params.durationMs >= 0
+      ? Math.min(365 * 24 * HOUR_MS, Math.round(params.durationMs))
+      : 24 * HOUR_MS;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresAt = durationMs > 0 ? new Date(nowMs + durationMs).toISOString() : null;
+  const durationLabel = formatDurationLabel(durationMs);
+  const summary =
+    (params.reason ?? "").trim().slice(0, 200) ||
+    "Suspension temporaire décidée depuis le centre de modération.";
+  const formattedReason = formatTimedBanReason(summary, durationMs, expiresAt);
+
+  const applied = await applyUserBanInDb({
+    discordId: params.discordId,
+    reason: formattedReason,
+    actorId: params.actorId,
+  });
+  if (!applied) {
+    return { ok: false, error: "Échec de la suspension en base de données", status: 500 };
+  }
+
+  const alertId = `mod_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+  const cachedEval = lastEvaluationsCache.find((e) => e.discordId === params.discordId);
+  const alert: ModerationAlert = {
+    id: alertId,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    discordId: params.discordId,
+    username,
+    avatar,
+    severity: cachedEval?.severity ?? "high",
+    riskScore: cachedEval?.riskScore ?? 65,
+    signals: cachedEval?.signals ?? [],
+    summary,
+    actionTaken: "suspended",
+    durationMs,
+    durationLabel,
+    suspendedUntil: expiresAt,
+    status: "active",
+    read: true,
+    resolvedBy: null,
+    resolvedAt: null,
+    resolutionNote: `Appliquée manuellement par ${params.actorName}`,
+  };
+
+  store.alerts.unshift(alert);
+  if (store.alerts.length > MAX_STORED_ALERTS) {
+    store.alerts.length = MAX_STORED_ALERTS;
+  }
+  store.offenseCounts[params.discordId] = (store.offenseCounts[params.discordId] ?? 0) + 1;
+  store.activeSuspensions = store.activeSuspensions.filter(
+    (item) => item.discordId !== params.discordId,
+  );
+  store.activeSuspensions.unshift({
+    discordId: params.discordId,
+    username,
+    alertId,
+    startedAt: nowIso,
+    expiresAt,
+    durationMs,
+    durationLabel,
+    reason: summary,
+  });
+
+  if (cachedEval) {
+    cachedEval.isCurrentlyBanned = true;
+    cachedEval.priorOffenses = store.offenseCounts[params.discordId] ?? cachedEval.priorOffenses;
+  }
+
+  await persistStore(params.actorName);
+  return { ok: true, alert, state: buildModerationStatePayload() };
+}
+
+export { parseTimedSuspension };

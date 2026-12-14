@@ -10,6 +10,7 @@ import {
 import {
   Activity,
   ArrowUpRight,
+  Bot,
   Copy,
   Database,
   Download,
@@ -30,6 +31,7 @@ import {
   type AnalyticsPayload,
   type AuditEntry,
   type HealthPayload,
+  type ModerationBotStatePayload,
   type StatsPayload,
 } from "./admin-types";
 import type { AdminFeatureValue } from "@/lib/admin-features";
@@ -40,6 +42,7 @@ interface AdminOverviewSectionProps {
   health: HealthPayload | null;
   users: AdminUserRow[];
   audit: AuditEntry[];
+  moderation: ModerationBotStatePayload | null;
   loading: boolean;
   featureValues: Record<string, AdminFeatureValue>;
   modifiedFeaturesCount: number;
@@ -55,6 +58,7 @@ export function AdminOverviewSection({
   health,
   users,
   audit,
+  moderation,
   loading,
   featureValues,
   modifiedFeaturesCount,
@@ -381,8 +385,85 @@ export function AdminOverviewSection({
           ) : null}
 
           <section className="rounded-xl border border-white/[0.08] bg-[#101016] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Bot className="h-4 w-4 text-primary" />
+                <span>Bot de modération</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate("moderation")}
+                className="text-xs text-primary hover:underline"
+              >
+                Ouvrir →
+              </button>
+            </div>
+            <div className="mt-3 flex items-center justify-between border-b border-white/[0.06] pb-3 text-xs">
+              <span className="text-zinc-400">
+                {moderation?.config.enabled
+                  ? moderation.config.autoSuspend
+                    ? "Suspension auto active"
+                    : "Mode alertes seules"
+                  : "Bot en pause"}
+              </span>
+              <span
+                className={`font-mono tabular-nums ${
+                  (moderation?.stats.unreadAlerts ?? 0) > 0
+                    ? "font-semibold text-red-400"
+                    : "text-emerald-400"
+                }`}
+              >
+                {moderation?.stats.unreadAlerts ?? 0} alerte(s) ·{" "}
+                {moderation?.stats.activeSuspensions ?? 0} suspension(s)
+              </span>
+            </div>
+            {moderation && moderation.alerts.length > 0 ? (
+              <ul className="mt-2 divide-y divide-white/[0.06]">
+                {moderation.alerts.slice(0, 3).map((alert) => (
+                  <li key={alert.id} className="py-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("moderation")}
+                      className="flex w-full items-center justify-between gap-2 text-left hover:text-white"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-zinc-200">
+                          {alert.username}{" "}
+                          <span className="font-mono text-[11px] text-zinc-500">
+                            ({alert.riskScore}/100)
+                          </span>
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-500">{alert.summary}</p>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono text-[11px] ${
+                          alert.actionTaken === "suspended" ? "text-red-400" : "text-amber-300"
+                        }`}
+                      >
+                        {alert.actionTaken === "suspended" ? alert.durationLabel : "Alerte"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-xs text-zinc-500">
+                Aucune alerte récente. Lancez une analyse pour inspecter les comptes.
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-white/[0.08] bg-[#101016] p-5">
             <h2 className="text-sm font-semibold text-white">Actions rapides</h2>
             <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onRunAction("run_moderation_scan", "Analyse Bot Modération")}
+                className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
+              >
+                <Bot className="h-3.5 w-3.5 text-primary" />
+                <span>Analyser comptes</span>
+              </button>
               <button
                 type="button"
                 onClick={() => onRunAction("run_health", "Diagnostic API")}
@@ -404,16 +485,16 @@ export function AdminOverviewSection({
                 onClick={() => onRunAction("export_full_bundle", "Export diagnostic JSON")}
                 className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
               >
-                <Download className="h-3.5 w-3.5 text-primary" />
+                <Download className="h-3.5 w-3.5 text-amber-300" />
                 <span>Pack JSON</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate("features")}
-                className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
+                className="col-span-2 flex items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
               >
-                <Sliders className="h-3.5 w-3.5 text-amber-300" />
-                <span>300 fonctions</span>
+                <Sliders className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Centre 300 fonctions</span>
               </button>
             </div>
           </section>

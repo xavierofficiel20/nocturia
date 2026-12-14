@@ -33,6 +33,18 @@ import {
   readSiteActivityLogs,
   resetSiteLogsForTests,
 } from "./site-logger.server";
+import {
+  applyModerationAlertAction,
+  getModerationBotState,
+  manualTimedSuspendFromBot,
+  markAllModerationAlertsRead,
+  resetModerationBotStateForTests,
+  runModerationScan,
+  triggerPassiveModerationCheck,
+  updateModerationBotConfig,
+  type ModerationAlertActionKind,
+} from "./moderation-bot.server";
+import type { ModerationBotConfig } from "./moderation-bot";
 
 export { OWNER_DISCORD_ID, type AdminRole, type AuditSeverity, type ServerAuditEntry };
 
@@ -95,6 +107,19 @@ async function requireAdmin(request: Request) {
     return { caller, response: forbidden("Compte suspendu") };
   }
   if (caller.role !== "founder" && caller.role !== "staff") {
+    const pathname = new URL(request.url).pathname;
+    logSiteActivity({
+      category: "admin",
+      level: "warning",
+      eventType: "admin:unauthorized_probe",
+      userId: caller.session.discordId,
+      username: caller.session.globalName ?? caller.session.username,
+      path: pathname,
+      method: request.method,
+      statusCode: 403,
+      details: `Tentative d'accès admin refusée sur ${pathname}`,
+    });
+    triggerPassiveModerationCheck(caller.session.discordId);
     return { caller, response: forbidden("Accès administrateur requis") };
   }
   return { caller, response: null };
@@ -139,6 +164,7 @@ export function resetAdminRuntimeStateForTests(): void {
   };
   resetAdminConfigStateForTests();
   resetSiteLogsForTests();
+  resetModerationBotStateForTests();
 }
 
 async function ensureHealthHistoryHydrated(): Promise<void> {
@@ -1718,6 +1744,162 @@ async function handleSiteStatusUpdate(request: Request) {
   });
 }
 
+async function handleModerationGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+  const state = await getModerationBotState();
+  return json({ ok: true, ...state });
+}
+
+async function handleModerationScan(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: { discordId?: string } = {};
+  try {
+    const text = await request.text();
+    if (text.trim()) body = JSON.parse(text) as { discordId?: string };
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  const singleId = body.discordId ? String(body.discordId).trim() : undefined;
+  if (singleId && !/^\d{5,30}$/.test(singleId)) {
+    return json({ ok: false, error: "discordId invalide" }, 400);
+  }
+  const { summary, state } = await runModerationScan({
+    trigger: singleId ? "single" : "manual",
+    discordId: singleId,
+    actorName: callerActorName(caller),
+  });
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: singleId ? "moderation:scan_user" : "moderation:scan_all",
+    target: singleId ?? `${summary.scannedCount} comptes`,
+    details: `Analyse bot : ${summary.scannedCount} compte(s) inspecté(s), ${summary.flaggedCount} signalement(s), ${summary.suspendedCount} suspension(s) auto`,
+    severity: summary.suspendedCount > 0 ? "warning" : "info",
+  });
+  return json({ ok: true, summary, ...state });
+}
+
+async function handleModerationConfigPatch(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  if (caller.role !== "founder") {
+    return forbidden("Seul le Fondateur peut modifier la politique du bot de modération");
+  }
+  let body: Partial<ModerationBotConfig>;
+  try {
+    body = (await request.json()) as Partial<ModerationBotConfig>;
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ ok: false, error: "Payload de configuration invalide" }, 400);
+  }
+  const state = await updateModerationBotConfig(body, callerActorName(caller));
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "moderation:config",
+    target: "moderation_bot",
+    details: `Bot ${state.config.enabled ? "activé" : "désactivé"} · Suspension auto ${state.config.autoSuspend ? "ON" : "OFF"} · Sensibilité ${state.config.sensitivity}`,
+    severity: "info",
+  });
+  return json({ ok: true, ...state });
+}
+
+async function handleModerationAlertsReadAll(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  const { updated, state } = await markAllModerationAlertsRead(callerActorName(caller));
+  return json({ ok: true, updated, ...state });
+}
+
+async function handleModerationAlertAction(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: {
+    alertId?: string;
+    action?: ModerationAlertActionKind;
+    durationMs?: number;
+    note?: string;
+    addToWhitelist?: boolean;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  const allowedActions: ModerationAlertActionKind[] = [
+    "acknowledge",
+    "resolve",
+    "unsuspend",
+    "false_positive",
+    "extend",
+  ];
+  if (!body.alertId || !body.action || !allowedActions.includes(body.action)) {
+    return json({ ok: false, error: "Paramètres d'action d'alerte invalides" }, 400);
+  }
+  const result = await applyModerationAlertAction({
+    alertId: String(body.alertId),
+    action: body.action,
+    actorName: callerActorName(caller),
+    actorId: caller.session?.discordId ?? "unknown",
+    durationMs: body.durationMs,
+    note: body.note,
+    addToWhitelist: body.addToWhitelist === true && caller.role === "founder",
+  });
+  if (!result.ok) {
+    return json({ ok: false, error: result.error }, result.status);
+  }
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: `moderation:alert_${body.action}`,
+    target: result.alert.discordId,
+    details: `Alerte ${result.alert.username} : ${body.action}${body.action === "extend" ? ` (${result.alert.durationLabel})` : ""}`,
+    severity: body.action === "extend" ? "warning" : "success",
+  });
+  return json({ ok: true, alert: result.alert, ...result.state });
+}
+
+async function handleModerationTimedSuspend(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: { discordId?: string; durationMs?: number; reason?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body.discordId || typeof body.durationMs !== "number") {
+    return json({ ok: false, error: "discordId et durationMs requis" }, 400);
+  }
+  const result = await manualTimedSuspendFromBot({
+    discordId: String(body.discordId).trim(),
+    durationMs: body.durationMs,
+    reason: body.reason,
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+  });
+  if (!result.ok) {
+    return json({ ok: false, error: result.error }, result.status);
+  }
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "moderation:timed_suspend",
+    target: result.alert.discordId,
+    details: `Suspension temporaire (${result.alert.durationLabel}) sur ${result.alert.username} — ${result.alert.summary}`,
+    severity: "error",
+  });
+  return json({ ok: true, alert: result.alert, ...result.state });
+}
+
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path !== "/api/site/status" && path !== "/api/site/config" && !path.startsWith("/api/admin/"))
@@ -1746,6 +1928,18 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
       if (request.method === "GET") return await handleSiteLogsGet(request);
       if (request.method === "DELETE") return await handleSiteLogsClear(request);
     }
+    if (path === "/api/admin/moderation" && request.method === "GET")
+      return await handleModerationGet(request);
+    if (path === "/api/admin/moderation/scan" && request.method === "POST")
+      return await handleModerationScan(request);
+    if (path === "/api/admin/moderation/config" && request.method === "PATCH")
+      return await handleModerationConfigPatch(request);
+    if (path === "/api/admin/moderation/alerts/read-all" && request.method === "POST")
+      return await handleModerationAlertsReadAll(request);
+    if (path === "/api/admin/moderation/alerts/action" && request.method === "POST")
+      return await handleModerationAlertAction(request);
+    if (path === "/api/admin/moderation/suspend" && request.method === "POST")
+      return await handleModerationTimedSuspend(request);
     if (path === "/api/admin/bulk" && request.method === "POST")
       return await handleBulkAction(request);
     if (path === "/api/admin/site-status" && request.method === "PUT")

@@ -16,6 +16,7 @@ const Analytics = () => null;
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { buildRootJsonLd } from "../lib/seo";
+import { formatRemainingTime, parseTimedSuspension } from "../lib/moderation-bot";
 import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { MobileTabBar } from "../components/nocturia/MobileTabBar";
@@ -219,17 +220,33 @@ function RootContent({ pathname }: { pathname: string }) {
   const { siteStatus, siteConfig } = useSiteConfig();
 
   if (user?.isBanned && user.id !== "1409981197043372164") {
+    const parsedBan = parseTimedSuspension(user.banReason);
     return (
       <main className="grid min-h-screen place-items-center bg-background px-5">
         <section className="max-w-lg rounded-3xl border border-red-500/20 bg-[#111216] p-8 text-center">
           <ShieldAlert className="mx-auto h-10 w-10 text-red-400" />
-          <h1 className="mt-4 text-3xl font-bold">Compte suspendu</h1>
+          <h1 className="mt-4 text-3xl font-bold">
+            {parsedBan.expiresAt ? "Compte temporairement suspendu" : "Compte suspendu"}
+          </h1>
           <p className="mt-3 text-muted-foreground">
-            {user.banReason ?? "Votre compte a été suspendu."}
+            {parsedBan.cleanReason || "Votre compte a été suspendu."}
           </p>
+          {parsedBan.expiresAt ? (
+            <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-xs text-amber-200">
+              <p className="font-semibold">
+                Durée estimée : {parsedBan.durationLabel ?? "Temporaire"} · Temps restant :{" "}
+                <span className="font-mono tabular-nums">
+                  {formatRemainingTime(parsedBan.expiresAt)}
+                </span>
+              </p>
+              <p className="mt-1 text-amber-200/80">
+                Fin automatique prévue le {new Date(parsedBan.expiresAt).toLocaleString("fr-FR")}
+              </p>
+            </div>
+          ) : null}
           {user.bannedAt ? (
             <p className="mt-2 text-xs text-muted-foreground">
-              {new Date(user.bannedAt).toLocaleString("fr-FR")}
+              Décision enregistrée le {new Date(user.bannedAt).toLocaleString("fr-FR")}
             </p>
           ) : null}
           <div className="mt-6 flex flex-wrap justify-center gap-3">

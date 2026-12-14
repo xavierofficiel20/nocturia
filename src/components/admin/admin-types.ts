@@ -8,8 +8,30 @@ import type {
   SiteLogLevel,
 } from "@/lib/admin-features";
 
+import type {
+  ActiveBotSuspension,
+  ModerationAlert,
+  ModerationAlertStatus,
+  ModerationBotConfig,
+  ModerationBotStatePayload,
+  ModerationEvaluation,
+  ModerationSensitivity,
+  ModerationSeverity,
+} from "@/lib/moderation-bot";
+
 export type AdminWorkspaceId =
-  "overview" | "analytics" | "users" | "health" | "site" | "features" | "audit";
+  "overview" | "analytics" | "users" | "moderation" | "health" | "site" | "features" | "audit";
+
+export type {
+  ActiveBotSuspension,
+  ModerationAlert,
+  ModerationAlertStatus,
+  ModerationBotConfig,
+  ModerationBotStatePayload,
+  ModerationEvaluation,
+  ModerationSensitivity,
+  ModerationSeverity,
+};
 
 export type ReasonType = "maintenance" | "technical_issue" | "update" | "security" | "custom";
 
@@ -225,6 +247,7 @@ export const WORKSPACE_LABELS: Record<AdminWorkspaceId, string> = {
   overview: "Vue d'ensemble",
   analytics: "Analytique complète",
   users: "Utilisateurs & RBAC",
+  moderation: "Bot Modération",
   health: "Santé API & Serveur",
   site: "Site & Annonces",
   features: "Centre 300 Fonctions",

@@ -20,7 +20,10 @@ export interface AdminConfigStorageStatus {
   error: string | null;
 }
 
+const MODERATION_STATE_KEY = "__moderation_bot_state";
+
 let ADMIN_CONFIG: Record<string, AdminFeatureValue> = getDefaultFeatureValues();
+let MODERATION_BLOB: Record<string, unknown> | null = null;
 let ADMIN_CONFIG_META: AdminConfigMeta = {
   updatedAt: null,
   updatedBy: null,
@@ -35,6 +38,7 @@ let lastStorageStatus: AdminConfigStorageStatus = {
 
 export function resetAdminConfigStateForTests(): void {
   ADMIN_CONFIG = getDefaultFeatureValues();
+  MODERATION_BLOB = null;
   ADMIN_CONFIG_META = {
     updatedAt: null,
     updatedBy: null,
@@ -108,6 +112,10 @@ export async function ensureAdminConfigLoaded(): Promise<void> {
       !Array.isArray(data.config_values)
         ? (data.config_values as Record<string, unknown>)
         : {};
+    const rawModeration = rawValues[MODERATION_STATE_KEY];
+    if (rawModeration && typeof rawModeration === "object" && !Array.isArray(rawModeration)) {
+      MODERATION_BLOB = rawModeration as Record<string, unknown>;
+    }
     const { validPatch } = validateFeaturePatch(rawValues, true);
     ADMIN_CONFIG = { ...getDefaultFeatureValues(), ...validPatch };
     ADMIN_CONFIG_META = {
@@ -137,11 +145,16 @@ export async function saveAdminConfigToDb(): Promise<AdminConfigStorageStatus> {
     return lastStorageStatus;
   }
 
+  const combinedConfigValues: Record<string, unknown> = {
+    ...ADMIN_CONFIG,
+    ...(MODERATION_BLOB ? { [MODERATION_STATE_KEY]: MODERATION_BLOB } : {}),
+  };
+
   try {
     const { error } = await supabase.from("admin_config").upsert(
       {
         id: 1,
-        config_values: ADMIN_CONFIG,
+        config_values: combinedConfigValues,
         preset: ADMIN_CONFIG_META.preset,
         updated_at: ADMIN_CONFIG_META.updatedAt ?? new Date().toISOString(),
         updated_by: ADMIN_CONFIG_META.updatedBy,
@@ -176,6 +189,33 @@ export async function saveAdminConfigToDb(): Promise<AdminConfigStorageStatus> {
     };
     return lastStorageStatus;
   }
+}
+
+export async function loadPersistedModerationBlob(): Promise<{
+  blob: Record<string, unknown> | null;
+  storage: "supabase" | "memory";
+}> {
+  await ensureAdminConfigLoaded();
+  return {
+    blob: MODERATION_BLOB,
+    storage: lastStorageStatus.persisted ? "supabase" : "memory",
+  };
+}
+
+export async function savePersistedModerationBlob(
+  blob: Record<string, unknown>,
+  actorName?: string,
+): Promise<AdminConfigStorageStatus> {
+  await ensureAdminConfigLoaded();
+  MODERATION_BLOB = blob;
+  if (actorName && !ADMIN_CONFIG_META.updatedBy) {
+    ADMIN_CONFIG_META = {
+      ...ADMIN_CONFIG_META,
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return saveAdminConfigToDb();
 }
 
 export async function applyConfigPatchToStore(

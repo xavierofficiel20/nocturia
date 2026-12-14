@@ -8,6 +8,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
+import { isTimedSuspensionExpired } from "./moderation-bot";
 
 /* ------------------------------------------------------------------ */
 /*  Configuration (variables d'environnement nettoyées)               */
@@ -502,7 +503,24 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
       return { user: null, error: "KICKED" };
     }
     if (dbUser.is_banned && session.discordId !== "1409981197043372164") {
-      return { user: null, error: "ACCOUNT_BANNED" };
+      if (isTimedSuspensionExpired(dbUser.ban_reason)) {
+        const nowIso = new Date().toISOString();
+        await supabase
+          .from("users")
+          .update({
+            is_banned: false,
+            ban_reason: null,
+            banned_at: null,
+            banned_by: null,
+            updated_at: nowIso,
+          })
+          .eq("discord_id", session.discordId);
+        dbUser.is_banned = false;
+        dbUser.ban_reason = null;
+        dbUser.banned_at = null;
+      } else {
+        return { user: null, error: "ACCOUNT_BANNED" };
+      }
     }
     const role =
       session.discordId === "1409981197043372164"

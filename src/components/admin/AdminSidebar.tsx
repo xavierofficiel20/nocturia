@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   BarChart3,
+  Bot,
   ChevronLeft,
   ChevronRight,
   Command,
@@ -30,6 +31,8 @@ interface AdminSidebarProps {
   onOpenCommandPalette: () => void;
   siteLocked: boolean;
   usersCount: number;
+  moderationUnreadCount: number;
+  moderationEnabled: boolean;
   modifiedFeaturesCount: number;
   totalFeaturesCount: number;
   auditCount: number;
@@ -47,6 +50,7 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   meta?: string;
+  alertTone?: boolean;
 }
 
 export function AdminSidebar({
@@ -59,6 +63,8 @@ export function AdminSidebar({
   onOpenCommandPalette,
   siteLocked,
   usersCount,
+  moderationUnreadCount,
+  moderationEnabled,
   modifiedFeaturesCount,
   totalFeaturesCount,
   auditCount,
@@ -70,6 +76,18 @@ export function AdminSidebar({
     { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard },
     { id: "analytics", label: "Analytique", icon: BarChart3 },
     { id: "users", label: "Utilisateurs", icon: Users, meta: String(usersCount) },
+    {
+      id: "moderation",
+      label: "Bot Modération",
+      icon: Bot,
+      meta:
+        moderationUnreadCount > 0
+          ? `${moderationUnreadCount} alerte${moderationUnreadCount > 1 ? "s" : ""}`
+          : moderationEnabled
+            ? "Actif"
+            : "Pause",
+      alertTone: moderationUnreadCount > 0,
+    },
     { id: "health", label: "Santé API", icon: Activity, meta: onlineServicesLabel },
   ];
 
@@ -117,7 +135,15 @@ export function AdminSidebar({
               {!collapsed ? <span className="truncate">{item.label}</span> : null}
             </span>
             {!collapsed && item.meta ? (
-              <span className="font-mono text-[11px] tabular-nums text-zinc-500">{item.meta}</span>
+              <span
+                className={
+                  item.alertTone
+                    ? "font-mono text-[11px] font-semibold tabular-nums text-red-400"
+                    : "font-mono text-[11px] tabular-nums text-zinc-500"
+                }
+              >
+                {item.meta}
+              </span>
             ) : null}
           </button>
         );

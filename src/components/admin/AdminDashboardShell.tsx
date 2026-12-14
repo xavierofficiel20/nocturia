@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  Bot,
   Command,
   Loader2,
   Lock,
@@ -32,6 +33,8 @@ import {
   type AnalyticsPayload,
   type AuditEntry,
   type HealthPayload,
+  type ModerationBotConfig,
+  type ModerationBotStatePayload,
   type ReasonType,
   type SiteActivityLogEntry,
   type SiteStatusState,
@@ -41,6 +44,7 @@ import { AdminSidebar } from "./AdminSidebar";
 import { AdminOverviewSection } from "./AdminOverviewSection";
 import { AdminAnalyticsSection } from "./AdminAnalyticsSection";
 import { AdminUsersSection, type UserQuickFilter } from "./AdminUsersSection";
+import { AdminModerationSection } from "./AdminModerationSection";
 import { AdminHealthSection } from "./AdminHealthSection";
 import { AdminSiteControlSection } from "./AdminSiteControlSection";
 import { AdminFeatureCenter } from "./AdminFeatureCenter";
@@ -106,6 +110,11 @@ export function AdminDashboardShell() {
   const [loadingCore, setLoadingCore] = useState(false);
   const [loadingHealth, setLoadingHealth] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
+
+  const [moderation, setModeration] = useState<ModerationBotStatePayload | null>(null);
+  const [scanningModeration, setScanningModeration] = useState(false);
+  const [busyAlertId, setBusyAlertId] = useState<string | null>(null);
+  const [savingModerationConfig, setSavingModerationConfig] = useState(false);
 
   const [userQuickFilter, setUserQuickFilter] = useState<UserQuickFilter>("all");
   const [selectedDetailsId, setSelectedDetailsId] = useState<string | null>(null);
@@ -226,6 +235,217 @@ export function AdminDashboardShell() {
     }
   }, []);
 
+  const fetchModeration = useCallback(async () => {
+    const res = await fetch("/api/admin/moderation", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as ModerationBotStatePayload & { ok: boolean };
+      if (data.ok) {
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+      }
+    }
+  }, []);
+
+  const runModerationBotScan = useCallback(
+    async (discordId?: string) => {
+      setScanningModeration(true);
+      try {
+        const res = await fetch("/api/admin/moderation/scan", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(discordId ? { discordId } : {}),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible de lancer l'analyse du bot", "error");
+          return;
+        }
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+        const summary = data.summary as
+          { scannedCount: number; flaggedCount: number; suspendedCount: number } | undefined;
+        if (summary) {
+          notify(
+            `Analyse terminée : ${summary.scannedCount} compte(s) vérifié(s), ${summary.flaggedCount} signalement(s), ${summary.suspendedCount} suspension(s).`,
+          );
+        } else {
+          notify("Analyse du bot de modération terminée.");
+        }
+        void fetchUsers();
+        void fetchStats();
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de l'analyse du bot", "error");
+      } finally {
+        setScanningModeration(false);
+      }
+    },
+    [fetchAudit, fetchStats, fetchUsers, notify],
+  );
+
+  const handleMarkAllModerationRead = useCallback(async () => {
+    const res = await fetch("/api/admin/moderation/alerts/read-all", {
+      method: "POST",
+      credentials: "include",
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      notify(data.error || "Impossible de marquer les alertes comme lues", "error");
+      return;
+    }
+    setModeration({
+      config: data.config,
+      alerts: data.alerts,
+      activeSuspensions: data.activeSuspensions,
+      evaluations: data.evaluations,
+      lastScanAt: data.lastScanAt,
+      lastScanTrigger: data.lastScanTrigger,
+      stats: data.stats,
+      storage: data.storage,
+    });
+    notify("Toutes les alertes de modération ont été marquées comme lues.");
+  }, [notify]);
+
+  const handleModerationAlertAction = useCallback(
+    async (params: {
+      alertId: string;
+      action: "acknowledge" | "resolve" | "unsuspend" | "false_positive" | "extend";
+      durationMs?: number;
+      addToWhitelist?: boolean;
+    }) => {
+      setBusyAlertId(params.alertId);
+      try {
+        const res = await fetch("/api/admin/moderation/alerts/action", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Action de modération refusée", "error");
+          return;
+        }
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+        const messages: Record<typeof params.action, string> = {
+          acknowledge: "Alerte marquée comme lue.",
+          resolve: "Alerte résolue.",
+          unsuspend: "Suspension levée et compte réactivé.",
+          false_positive: params.addToWhitelist
+            ? "Faux positif confirmé, suspension levée et compte ajouté en liste blanche."
+            : "Faux positif confirmé et suspension levée.",
+          extend: "Durée de suspension mise à jour.",
+        };
+        notify(messages[params.action]);
+        void fetchUsers();
+        void fetchStats();
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de l'action de modération", "error");
+      } finally {
+        setBusyAlertId(null);
+      }
+    },
+    [fetchAudit, fetchStats, fetchUsers, notify],
+  );
+
+  const handleModerationTimedSuspend = useCallback(
+    async (params: { discordId: string; durationMs: number; reason?: string }) => {
+      try {
+        const res = await fetch("/api/admin/moderation/suspend", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible d'appliquer la suspension temporaire", "error");
+          return;
+        }
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+        notify("Suspension temporaire appliquée.");
+        void fetchUsers();
+        void fetchStats();
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de la suspension", "error");
+      }
+    },
+    [fetchAudit, fetchStats, fetchUsers, notify],
+  );
+
+  const handleUpdateModerationConfig = useCallback(
+    async (patch: Partial<ModerationBotConfig>) => {
+      setSavingModerationConfig(true);
+      try {
+        const res = await fetch("/api/admin/moderation/config", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible de mettre à jour la politique du bot", "error");
+          return;
+        }
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+        notify("Paramètres du bot de modération enregistrés.");
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de la sauvegarde des paramètres du bot", "error");
+      } finally {
+        setSavingModerationConfig(false);
+      }
+    },
+    [fetchAudit, notify],
+  );
+
   const runHealth = useCallback(
     async (serviceKey?: string, manual = false) => {
       setLoadingHealth(true);
@@ -278,6 +498,7 @@ export function AdminDashboardShell() {
         fetchSiteLogs(),
         fetchConfig(),
         fetchSiteStatus(),
+        fetchModeration(),
       ]);
     } finally {
       setLoadingCore(false);
@@ -291,6 +512,7 @@ export function AdminDashboardShell() {
     fetchSiteLogs,
     fetchConfig,
     fetchSiteStatus,
+    fetchModeration,
   ]);
 
   const initializedRef = useRef(false);
@@ -325,12 +547,13 @@ export function AdminDashboardShell() {
     const sec = Math.max(15, Number(configState.values["overview_refresh_interval_sec"] ?? 60));
     const timer = setInterval(() => {
       void fetchStats();
+      void fetchModeration();
       if (configState.values["audit_live_stream_paused"] !== true) {
         void fetchAudit();
       }
     }, sec * 1000);
     return () => clearInterval(timer);
-  }, [canAccess, configState.values, fetchStats, fetchAudit]);
+  }, [canAccess, configState.values, fetchStats, fetchModeration, fetchAudit]);
 
   useEffect(() => {
     if (!selectedDetailsId) {
@@ -693,6 +916,9 @@ export function AdminDashboardShell() {
           void runHealth(undefined, true);
           notify("Diagnostic complet des API lancé.");
           break;
+        case "run_moderation_scan":
+          void runModerationBotScan();
+          break;
         case "probe_anilist":
           void runHealth("anilist", true);
           setWorkspace("health");
@@ -936,6 +1162,7 @@ export function AdminDashboardShell() {
       exportAuditCsv,
       applyPreset,
       saveSiteStatus,
+      runModerationBotScan,
       navigate,
       notify,
     ],
@@ -1008,6 +1235,8 @@ export function AdminDashboardShell() {
         onOpenCommandPalette={() => setPaletteOpen(true)}
         siteLocked={siteStatus.isLocked}
         usersCount={stats?.counts.users ?? users.length}
+        moderationUnreadCount={moderation?.stats.unreadAlerts ?? 0}
+        moderationEnabled={moderation?.config.enabled ?? true}
         modifiedFeaturesCount={configState.modifiedCount}
         totalFeaturesCount={ADMIN_FEATURES.length}
         auditCount={audit.length}
@@ -1091,6 +1320,41 @@ export function AdminDashboardShell() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 lg:px-6">
+          {(moderation?.stats.unreadAlerts ?? 0) > 0 && workspace !== "moderation" ? (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/[0.08] px-4 py-3 text-xs text-red-100"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Bot className="h-4 w-4 shrink-0 text-red-400" />
+                <span className="truncate">
+                  <strong className="font-semibold text-white">
+                    {moderation?.stats.unreadAlerts} nouvelle(s) alerte(s) du bot de modération
+                  </strong>
+                  {moderation?.alerts[0]
+                    ? ` — ${moderation.alerts[0].username} (${moderation.alerts[0].riskScore}/100) : ${moderation.alerts[0].summary}`
+                    : ""}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWorkspace("moderation")}
+                  className="h-7 rounded-lg bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-400"
+                >
+                  Examiner les alertes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleMarkAllModerationRead()}
+                  className="h-7 rounded-lg border border-red-400/30 px-2.5 text-xs text-red-200 hover:bg-red-500/15"
+                >
+                  Marquer lu
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {workspace === "overview" ? (
             <AdminOverviewSection
               stats={stats}
@@ -1098,6 +1362,7 @@ export function AdminDashboardShell() {
               health={health}
               users={users}
               audit={audit}
+              moderation={moderation}
               loading={loadingCore}
               featureValues={configState.values}
               modifiedFeaturesCount={configState.modifiedCount}
@@ -1168,6 +1433,27 @@ export function AdminDashboardShell() {
                   "application/json",
                 );
                 notify(`${rows.length} compte(s) exporté(s) en JSON.`);
+              }}
+            />
+          ) : null}
+
+          {workspace === "moderation" ? (
+            <AdminModerationSection
+              moderation={moderation}
+              users={users}
+              loading={loadingCore}
+              scanning={scanningModeration}
+              busyAlertId={busyAlertId}
+              savingConfig={savingModerationConfig}
+              isFounder={isFounder}
+              onRunScan={(discordId) => void runModerationBotScan(discordId)}
+              onMarkAllRead={() => void handleMarkAllModerationRead()}
+              onAlertAction={(params) => void handleModerationAlertAction(params)}
+              onTimedSuspend={(params) => void handleModerationTimedSuspend(params)}
+              onUpdateConfig={(patch) => void handleUpdateModerationConfig(patch)}
+              onInspectUser={(discordId) => {
+                setWorkspace("users");
+                setSelectedDetailsId(discordId);
               }}
             />
           ) : null}

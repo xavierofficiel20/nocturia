@@ -77,6 +77,25 @@ export function AdminCommandPalette({
       }
     });
 
+    if (
+      !q ||
+      "bot moderation analyse scan suspendre alerte".includes(q) ||
+      "bot modération".includes(q)
+    ) {
+      result.push({
+        id: "action:run_moderation_scan",
+        group: "Navigation",
+        title: "Lancer une analyse du bot de modération",
+        subtitle: "Analyser tous les comptes et comportements suspects maintenant",
+        badge: "Scanner",
+        onSelect: () => {
+          onRunAction("run_moderation_scan", "Analyse Bot Modération");
+          onSelectWorkspace("moderation");
+          onClose();
+        },
+      });
+    }
+
     for (const preset of ADMIN_PRESETS) {
       const text = `${preset.label} ${preset.description} ${preset.id}`.toLowerCase();
       if (!q || text.includes(q)) {

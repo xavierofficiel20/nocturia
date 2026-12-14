@@ -1,0 +1,1156 @@
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  CheckCheck,
+  Clock,
+  ExternalLink,
+  Loader2,
+  Play,
+  Search,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  UserX,
+} from "lucide-react";
+import {
+  DURATION_PRESETS,
+  formatRemainingTime,
+  type ModerationAlert,
+  type ModerationBotConfig,
+  type ModerationBotStatePayload,
+  type ModerationEvaluation,
+  type ModerationSensitivity,
+  type ModerationSeverity,
+} from "@/lib/moderation-bot";
+import { formatDate, formatNum, formatRelative, roleLabel, type AdminUserRow } from "./admin-types";
+
+interface AdminModerationSectionProps {
+  moderation: ModerationBotStatePayload | null;
+  users: AdminUserRow[];
+  loading: boolean;
+  scanning: boolean;
+  busyAlertId: string | null;
+  savingConfig: boolean;
+  isFounder: boolean;
+  onRunScan: (discordId?: string) => void;
+  onMarkAllRead: () => void;
+  onAlertAction: (params: {
+    alertId: string;
+    action: "acknowledge" | "resolve" | "unsuspend" | "false_positive" | "extend";
+    durationMs?: number;
+    addToWhitelist?: boolean;
+  }) => void;
+  onTimedSuspend: (params: { discordId: string; durationMs: number; reason?: string }) => void;
+  onUpdateConfig: (patch: Partial<ModerationBotConfig>) => void;
+  onInspectUser: (discordId: string) => void;
+}
+
+type ModerationSubTab = "alerts" | "accounts" | "settings";
+type AlertFilter = "all" | "unread" | "suspended" | "resolved";
+type AccountFilter = "all" | "flagged" | "banned" | "protected";
+
+const SEVERITY_LABEL: Record<ModerationSeverity, string> = {
+  low: "Faible",
+  medium: "Moyenne",
+  high: "Élevée",
+  critical: "Critique",
+};
+
+const SEVERITY_TEXT_CLASS: Record<ModerationSeverity, string> = {
+  low: "text-zinc-400",
+  medium: "text-amber-300",
+  high: "text-orange-400",
+  critical: "text-red-400",
+};
+
+const STATUS_LABEL: Record<ModerationAlert["status"], string> = {
+  active: "Active",
+  acknowledged: "Prise en compte",
+  resolved: "Résolue",
+  false_positive: "Faux positif",
+  expired: "Expirée",
+};
+
+const PROTECTED_REASON_LABEL: Record<
+  NonNullable<ModerationEvaluation["protectedReason"]>,
+  string
+> = {
+  owner: "Fondateur principal",
+  founder: "Fondateur",
+  staff: "Équipe Staff",
+  whitelist: "Liste blanche",
+};
+
+const SENSITIVITY_OPTIONS: Array<{
+  id: ModerationSensitivity;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "lenient",
+    label: "Souple",
+    description: "Intervient uniquement sur des abus manifestes (seuil suspension 70/100).",
+  },
+  {
+    id: "balanced",
+    label: "Équilibrée",
+    description:
+      "Recommandée. Bloque les sondages admin, rafales anormales et pseudos spam (56/100).",
+  },
+  {
+    id: "strict",
+    label: "Stricte",
+    description: "Tolérance minimale : signale dès 30/100 et suspend automatiquement dès 48/100.",
+  },
+];
+
+const MAX_AUTO_HOURS_OPTIONS = [
+  { hours: 24, label: "24 heures" },
+  { hours: 72, label: "72 heures (3 jours)" },
+  { hours: 168, label: "7 jours" },
+  { hours: 720, label: "30 jours" },
+];
+
+export function AdminModerationSection({
+  moderation,
+  users,
+  loading,
+  scanning,
+  busyAlertId,
+  savingConfig,
+  isFounder,
+  onRunScan,
+  onMarkAllRead,
+  onAlertAction,
+  onTimedSuspend,
+  onUpdateConfig,
+  onInspectUser,
+}: AdminModerationSectionProps) {
+  const [subTab, setSubTab] = useState<ModerationSubTab>("alerts");
+  const [alertFilter, setAlertFilter] = useState<AlertFilter>("all");
+  const [alertSearch, setAlertSearch] = useState("");
+  const [accountFilter, setAccountFilter] = useState<AccountFilter>("all");
+  const [accountSearch, setAccountSearch] = useState("");
+  const [extendChoiceByAlert, setExtendChoiceByAlert] = useState<Record<string, number>>({});
+  const [suspendTarget, setSuspendTarget] = useState<ModerationEvaluation | null>(null);
+  const [suspendDurationMs, setSuspendDurationMs] = useState<number>(DURATION_PRESETS[2].ms);
+  const [suspendReason, setSuspendReason] = useState("");
+  const [whitelistInput, setWhitelistInput] = useState("");
+
+  const config = moderation?.config ?? {
+    enabled: true,
+    autoSuspend: true,
+    sensitivity: "balanced" as ModerationSensitivity,
+    whitelistUserIds: [],
+    notifyOnMedium: true,
+    maxAutoDurationHours: 168,
+  };
+
+  const alerts = useMemo(() => moderation?.alerts ?? [], [moderation?.alerts]);
+  const evaluations = useMemo(() => moderation?.evaluations ?? [], [moderation?.evaluations]);
+  const activeSuspensions = useMemo(
+    () => moderation?.activeSuspensions ?? [],
+    [moderation?.activeSuspensions],
+  );
+  const stats = moderation?.stats ?? {
+    unreadAlerts: 0,
+    activeSuspensions: 0,
+    totalAlerts: 0,
+    flaggedAccounts: 0,
+    analyzedAccounts: 0,
+    falsePositives: 0,
+  };
+
+  const filteredAlerts = useMemo(() => {
+    const q = alertSearch.trim().toLowerCase();
+    return alerts.filter((alert) => {
+      if (alertFilter === "unread" && alert.read) return false;
+      if (
+        alertFilter === "suspended" &&
+        !(alert.actionTaken === "suspended" && alert.status === "active")
+      ) {
+        return false;
+      }
+      if (
+        alertFilter === "resolved" &&
+        alert.status !== "resolved" &&
+        alert.status !== "false_positive" &&
+        alert.status !== "expired"
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay =
+          `${alert.username} ${alert.discordId} ${alert.summary} ${alert.signals.map((s) => s.label).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [alerts, alertFilter, alertSearch]);
+
+  const filteredEvaluations = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    return evaluations.filter((item) => {
+      if (accountFilter === "flagged" && !item.shouldFlag && item.riskScore < 30) return false;
+      if (accountFilter === "banned" && !item.isCurrentlyBanned) return false;
+      if (accountFilter === "protected" && !item.protectedReason) return false;
+      if (q) {
+        const hay = `${item.username} ${item.discordId} ${item.summary}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [evaluations, accountFilter, accountSearch]);
+
+  const activeSuspendedIds = useMemo(
+    () => new Set(activeSuspensions.map((s) => s.discordId)),
+    [activeSuspensions],
+  );
+
+  const userNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of users) map.set(u.discordId, u.username);
+    for (const e of evaluations) {
+      if (!map.has(e.discordId)) map.set(e.discordId, e.username);
+    }
+    return map;
+  }, [users, evaluations]);
+
+  const handleAddWhitelist = () => {
+    const trimmed = whitelistInput.trim();
+    if (!/^\d{5,30}$/.test(trimmed)) return;
+    if (config.whitelistUserIds.includes(trimmed)) {
+      setWhitelistInput("");
+      return;
+    }
+    onUpdateConfig({ whitelistUserIds: [...config.whitelistUserIds, trimmed] });
+    setWhitelistInput("");
+  };
+
+  const handleRemoveWhitelist = (id: string) => {
+    onUpdateConfig({
+      whitelistUserIds: config.whitelistUserIds.filter((existing) => existing !== id),
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* En-tête de contrôle du bot */}
+      <section className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-[#101016] p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-3.5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+            <Bot className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base font-semibold tracking-tight text-white">
+                Bot de modération comportementale
+              </h2>
+              <span
+                className={`font-mono text-xs font-medium ${
+                  config.enabled ? "text-emerald-400" : "text-zinc-500"
+                }`}
+              >
+                {config.enabled
+                  ? config.autoSuspend
+                    ? "Actif · Suspension automatique"
+                    : "Actif · Mode alertes seules"
+                  : "En pause"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-400">
+              Analyse les comptes Discord, les journaux d&apos;activité, les tentatives d&apos;accès
+              admin et les anomalies de comportement. Les comptes Fondateur et Staff sont toujours
+              protégés.
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] tabular-nums text-zinc-500">
+              Dernière analyse :{" "}
+              {moderation?.lastScanAt ? formatRelative(moderation.lastScanAt) : "Jamais lancée"} ·
+              Sensibilité :{" "}
+              {SENSITIVITY_OPTIONS.find((s) => s.id === config.sensitivity)?.label ?? "Équilibrée"}{" "}
+              · Stockage : {moderation?.storage === "supabase" ? "Supabase" : "Mémoire"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {stats.unreadAlerts > 0 ? (
+            <button
+              type="button"
+              onClick={onMarkAllRead}
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-white/[0.02] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              <span>Tout marquer lu ({stats.unreadAlerts})</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={() => onRunScan()}
+            className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {scanning ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            <span>{scanning ? "Analyse en cours…" : "Lancer une analyse"}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Grille KPI */}
+      <section
+        aria-label="Indicateurs de modération"
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
+          <p className="text-xs font-medium text-zinc-400">Alertes non lues</p>
+          <p
+            className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
+              stats.unreadAlerts > 0 ? "text-red-400" : "text-white"
+            }`}
+          >
+            {loading && !moderation ? "…" : formatNum(stats.unreadAlerts)}
+          </p>
+          <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
+            {formatNum(stats.totalAlerts)} alerte(s) au total
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
+          <p className="text-xs font-medium text-zinc-400">Suspensions bot actives</p>
+          <p
+            className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
+              stats.activeSuspensions > 0 ? "text-amber-300" : "text-white"
+            }`}
+          >
+            {loading && !moderation ? "…" : formatNum(stats.activeSuspensions)}
+          </p>
+          <p className="mt-1 text-[11px] text-zinc-500">Levée automatique à l&apos;échéance</p>
+        </div>
+
+        <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
+          <p className="text-xs font-medium text-zinc-400">Comptes à surveiller</p>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-white">
+            {loading && !moderation ? "…" : formatNum(stats.flaggedAccounts)}
+          </p>
+          <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
+            sur {formatNum(stats.analyzedAccounts)} compte(s) évalué(s)
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
+          <p className="text-xs font-medium text-zinc-400">Faux positifs corrigés</p>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-emerald-400">
+            {loading && !moderation ? "…" : formatNum(stats.falsePositives)}
+          </p>
+          <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
+            {config.whitelistUserIds.length} compte(s) en liste blanche
+          </p>
+        </div>
+      </section>
+
+      {/* Navigation sous-onglets */}
+      <div
+        role="tablist"
+        aria-label="Sections du bot de modération"
+        className="flex flex-wrap items-center gap-1 border-b border-white/[0.08]"
+      >
+        {(
+          [
+            {
+              id: "alerts" as const,
+              label: "Alertes & suspensions",
+              count:
+                stats.unreadAlerts > 0 ? `${stats.unreadAlerts} non lue(s)` : String(alerts.length),
+            },
+            {
+              id: "accounts" as const,
+              label: "Comptes analysés",
+              count: String(evaluations.length),
+            },
+            {
+              id: "settings" as const,
+              label: "Paramètres du bot",
+              count: config.enabled ? "Actif" : "Pause",
+            },
+          ] as const
+        ).map((tab) => {
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(tab.id)}
+              className={`relative flex items-center gap-2 px-4 py-2.5 text-xs font-medium transition-colors ${
+                active
+                  ? "border-b-2 border-primary text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`font-mono text-[11px] tabular-nums ${
+                  tab.id === "alerts" && stats.unreadAlerts > 0 ? "text-red-400" : "text-zinc-500"
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ONGLET 1 : ALERTES & SUSPENSIONS */}
+      {subTab === "alerts" ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all" as const, label: "Toutes" },
+                  { id: "unread" as const, label: `Non lues (${stats.unreadAlerts})` },
+                  { id: "suspended" as const, label: `Suspendus (${stats.activeSuspensions})` },
+                  { id: "resolved" as const, label: "Résolues / Faux positifs" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setAlertFilter(f.id)}
+                  className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
+                    alertFilter === f.id
+                      ? "bg-white/[0.1] text-white"
+                      : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="search"
+                value={alertSearch}
+                onChange={(e) => setAlertSearch(e.target.value)}
+                placeholder="Filtrer par pseudo, ID ou motif…"
+                aria-label="Filtrer les alertes de modération"
+                className="h-8 w-full rounded-lg border border-white/[0.09] bg-[#101016] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {filteredAlerts.length === 0 ? (
+            <div className="rounded-xl border border-white/[0.08] bg-[#101016] px-6 py-12 text-center">
+              <ShieldCheck className="mx-auto h-8 w-8 text-emerald-400/80" />
+              <h3 className="mt-3 text-sm font-semibold text-white">
+                {alerts.length === 0
+                  ? "Aucune alerte de modération enregistrée"
+                  : "Aucune alerte ne correspond à ce filtre"}
+              </h3>
+              <p className="mx-auto mt-1.5 max-w-md text-xs text-zinc-400">
+                {alerts.length === 0
+                  ? "Le bot surveille les comptes et les comportements anormaux. Lancez une analyse complète pour inspecter immédiatement tous les comptes inscrits."
+                  : "Modifiez vos critères de recherche ou revenez à la vue « Toutes » pour voir l'historique complet."}
+              </p>
+              {alerts.length === 0 ? (
+                <button
+                  type="button"
+                  disabled={scanning}
+                  onClick={() => onRunScan()}
+                  className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Lancer une analyse maintenant</span>
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="divide-y divide-white/[0.07] overflow-hidden rounded-xl border border-white/[0.08] bg-[#101016]">
+              {filteredAlerts.map((alert) => {
+                const isBusy = busyAlertId === alert.id;
+                const isActiveSuspension =
+                  alert.actionTaken === "suspended" &&
+                  alert.status === "active" &&
+                  activeSuspendedIds.has(alert.discordId);
+                const selectedExtendMs =
+                  extendChoiceByAlert[alert.id] ?? alert.durationMs ?? DURATION_PRESETS[2].ms;
+
+                return (
+                  <article
+                    key={alert.id}
+                    className={`p-4 transition-colors sm:p-5 ${
+                      !alert.read ? "bg-red-500/[0.03]" : "bg-transparent"
+                    }`}
+                  >
+                    <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        {/* Ligne 1 : identité + sévérité + score */}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                          {!alert.read ? (
+                            <span className="font-mono text-[10px] font-bold tracking-wider text-red-400 uppercase">
+                              Nouvelle alerte
+                            </span>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => onInspectUser(alert.discordId)}
+                            className="inline-flex max-w-full items-center gap-1.5 font-semibold text-white hover:text-primary"
+                          >
+                            <span className="truncate">{alert.username}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0 text-zinc-500" />
+                          </button>
+                          <span className="break-all font-mono text-[11px] text-zinc-500">
+                            {alert.discordId}
+                          </span>
+                          <span className="text-zinc-700">·</span>
+                          <span className={`font-semibold ${SEVERITY_TEXT_CLASS[alert.severity]}`}>
+                            Risque {SEVERITY_LABEL[alert.severity]}
+                          </span>
+                          <span className="font-mono text-[11px] tabular-nums text-zinc-300">
+                            Score {alert.riskScore}/100
+                          </span>
+                          <span className="text-zinc-700">·</span>
+                          <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                            {formatRelative(alert.createdAt)}
+                          </span>
+                        </div>
+
+                        {/* Ligne 2 : résumé + état de suspension */}
+                        <p className="text-xs font-medium text-zinc-200">{alert.summary}</p>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                          {alert.actionTaken === "suspended" ? (
+                            <span className="inline-flex items-center gap-1.5 text-red-300">
+                              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Suspendu ({alert.durationLabel})
+                                {alert.suspendedUntil
+                                  ? ` · Temps restant : ${formatRemainingTime(alert.suspendedUntil)}`
+                                  : " · Permanente"}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-amber-300">
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                              <span>Alerte seule · Durée recommandée : {alert.durationLabel}</span>
+                            </span>
+                          )}
+
+                          <span className="text-zinc-500">
+                            Statut :{" "}
+                            <span className="text-zinc-300">{STATUS_LABEL[alert.status]}</span>
+                          </span>
+
+                          {alert.suspendedUntil ? (
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-zinc-500">
+                              <Clock className="h-3 w-3 shrink-0" />
+                              <span>Fin : {formatDate(alert.suspendedUntil, true)}</span>
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {/* Signaux détaillés */}
+                        {alert.signals.length > 0 ? (
+                          <ul className="mt-2 space-y-1.5 border-t border-white/[0.06] pt-2.5 text-xs">
+                            {alert.signals.map((sig, idx) => (
+                              <li
+                                key={`${alert.id}_${sig.code}_${idx}`}
+                                className="flex items-baseline justify-between gap-4 text-zinc-400"
+                              >
+                                <span className="min-w-0">
+                                  <span className="font-medium text-zinc-200">{sig.label}</span> —{" "}
+                                  {sig.detail}
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
+                                  +{sig.weight} pts
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+
+                        {alert.resolutionNote ? (
+                          <p className="text-[11px] text-zinc-500">
+                            Note : {alert.resolutionNote}
+                            {alert.resolvedBy ? ` (${alert.resolvedBy})` : ""}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {/* Actions opérateur */}
+                      <div className="flex shrink-0 flex-col items-stretch gap-2 border-t border-white/[0.06] pt-3 xl:items-end xl:border-t-0 xl:pt-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isActiveSuspension ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                onAlertAction({ alertId: alert.id, action: "unsuspend" })
+                              }
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
+                            >
+                              <UserCheck className="h-3.5 w-3.5" />
+                              <span>Lever la suspension</span>
+                            </button>
+                          ) : null}
+
+                          {alert.status !== "false_positive" ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                onAlertAction({
+                                  alertId: alert.id,
+                                  action: "false_positive",
+                                  addToWhitelist: isFounder,
+                                })
+                              }
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.02] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.05] disabled:opacity-50"
+                            >
+                              <Shield className="h-3.5 w-3.5 text-zinc-400" />
+                              <span>{isFounder ? "Faux positif + whitelist" : "Faux positif"}</span>
+                            </button>
+                          ) : null}
+
+                          {!alert.read ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                onAlertAction({ alertId: alert.id, action: "acknowledge" })
+                              }
+                              aria-label={`Marquer l'alerte de ${alert.username} comme lue`}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-xs text-zinc-300 transition-colors hover:border-white/20 hover:text-white disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>Lu</span>
+                            </button>
+                          ) : null}
+                        </div>
+
+                        {/* Ajuster ou appliquer une durée de suspension */}
+                        {alert.status !== "false_positive" ? (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label={`Durée de suspension pour ${alert.username}`}
+                              value={selectedExtendMs}
+                              onChange={(e) =>
+                                setExtendChoiceByAlert((prev) => ({
+                                  ...prev,
+                                  [alert.id]: Number(e.target.value),
+                                }))
+                              }
+                              className="h-8 rounded-lg border border-white/[0.1] bg-[#0b0b10] px-2.5 text-xs text-zinc-200 focus:border-primary focus:outline-none"
+                            >
+                              {DURATION_PRESETS.map((preset) => (
+                                <option key={preset.id} value={preset.ms}>
+                                  {preset.label}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                onAlertAction({
+                                  alertId: alert.id,
+                                  action: "extend",
+                                  durationMs: selectedExtendMs,
+                                })
+                              }
+                              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/30 bg-red-500/10 px-3 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                            >
+                              <UserX className="h-3.5 w-3.5" />
+                              <span>{isActiveSuspension ? "Ajuster durée" : "Suspendre"}</span>
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* ONGLET 2 : COMPTES ANALYSÉS */}
+      {subTab === "accounts" ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all" as const, label: "Tous" },
+                  { id: "flagged" as const, label: "À risque" },
+                  { id: "banned" as const, label: "Suspendus" },
+                  { id: "protected" as const, label: "Protégés" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setAccountFilter(f.id)}
+                  className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
+                    accountFilter === f.id
+                      ? "bg-white/[0.1] text-white"
+                      : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="search"
+                value={accountSearch}
+                onChange={(e) => setAccountSearch(e.target.value)}
+                placeholder="Rechercher un compte…"
+                aria-label="Rechercher un compte analysé"
+                className="h-8 w-full rounded-lg border border-white/[0.09] bg-[#101016] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {filteredEvaluations.length === 0 ? (
+            <div className="rounded-xl border border-white/[0.08] bg-[#101016] px-6 py-12 text-center">
+              <p className="text-sm font-medium text-white">Aucun compte analysé à afficher</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Cliquez sur « Lancer une analyse » pour évaluer tous les comptes utilisateurs.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#101016]">
+              <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/[0.08] text-[11px] font-medium tracking-wider text-zinc-500 uppercase">
+                    <th className="px-4 py-3">Compte</th>
+                    <th className="px-4 py-3">Score de risque</th>
+                    <th className="px-4 py-3">Diagnostic comportemental</th>
+                    <th className="px-4 py-3 text-right">Durée conseillée</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {filteredEvaluations.map((item) => (
+                    <tr key={item.discordId} className="transition-colors hover:bg-white/[0.02]">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-md bg-white/[0.07] text-[11px] font-semibold text-zinc-300">
+                            {item.avatar ? (
+                              <img
+                                src={item.avatar}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              item.username.slice(0, 1).toUpperCase()
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-zinc-100">{item.username}</p>
+                            <p className="font-mono text-[11px] text-zinc-500">
+                              {roleLabel(item.role)} · {item.discordId}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`w-12 font-mono font-semibold tabular-nums ${SEVERITY_TEXT_CLASS[item.severity]}`}
+                          >
+                            {item.riskScore}/100
+                          </span>
+                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/[0.08]">
+                            <div
+                              className={`h-full ${
+                                item.riskScore >= 80
+                                  ? "bg-red-500"
+                                  : item.riskScore >= 56
+                                    ? "bg-orange-400"
+                                    : item.riskScore >= 30
+                                      ? "bg-amber-400"
+                                      : "bg-emerald-500"
+                              }`}
+                              style={{ width: `${Math.max(4, item.riskScore)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="max-w-xs px-4 py-3">
+                        <p className="truncate text-zinc-300" title={item.summary}>
+                          {item.summary}
+                        </p>
+                        {item.isCurrentlyBanned ? (
+                          <p className="mt-0.5 text-[11px] font-medium text-red-400">
+                            Actuellement suspendu
+                          </p>
+                        ) : item.protectedReason ? (
+                          <p className="mt-0.5 text-[11px] text-emerald-400">
+                            Immunisé · {PROTECTED_REASON_LABEL[item.protectedReason]}
+                          </p>
+                        ) : item.priorOffenses > 0 ? (
+                          <p className="mt-0.5 font-mono text-[11px] tabular-nums text-amber-300">
+                            {item.priorOffenses} incident(s) précédent(s)
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-zinc-300">
+                        {item.recommendedDurationLabel}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={scanning}
+                            onClick={() => onRunScan(item.discordId)}
+                            className="h-7 rounded-md border border-white/[0.1] px-2.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-white/20 hover:text-white disabled:opacity-50"
+                          >
+                            Analyser
+                          </button>
+                          {!item.protectedReason && !item.isCurrentlyBanned ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSuspendTarget(item);
+                                setSuspendDurationMs(
+                                  item.recommendedDurationMs ?? DURATION_PRESETS[2].ms,
+                                );
+                                setSuspendReason(item.signals.length > 0 ? item.summary : "");
+                              }}
+                              className="h-7 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 text-[11px] font-medium text-red-300 transition-colors hover:bg-red-500/20"
+                            >
+                              Suspendre
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => onInspectUser(item.discordId)}
+                            aria-label={`Inspecter le compte ${item.username}`}
+                            className="grid h-7 w-7 place-items-center rounded-md border border-white/[0.08] text-zinc-400 transition-colors hover:border-white/20 hover:text-white"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* ONGLET 3 : PARAMÈTRES DU BOT */}
+      {subTab === "settings" ? (
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#101016] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Sliders className="h-4 w-4 text-primary" />
+                <span>Politique d&apos;intervention</span>
+              </h3>
+              {!isFounder ? (
+                <span className="text-[11px] text-amber-300">Lecture seule (Fondateur requis)</span>
+              ) : null}
+            </div>
+
+            <div className="divide-y divide-white/[0.07]">
+              <label className="flex items-center justify-between gap-4 py-3.5">
+                <div>
+                  <p className="text-xs font-semibold text-white">Activer le bot de modération</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    Autorise les analyses comportementales et la surveillance temps réel.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={config.enabled}
+                  disabled={!isFounder || savingConfig}
+                  onChange={(e) => onUpdateConfig({ enabled: e.target.checked })}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-4 py-3.5">
+                <div>
+                  <p className="text-xs font-semibold text-white">Suspension automatique</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    Suspend automatiquement les comptes au-dessus du seuil pour la durée estimée.
+                    Désactivez pour recevoir uniquement les alertes.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={config.autoSuspend}
+                  disabled={!isFounder || savingConfig}
+                  onChange={(e) => onUpdateConfig({ autoSuspend: e.target.checked })}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-4 py-3.5">
+                <div>
+                  <p className="text-xs font-semibold text-white">
+                    Notifier aussi les risques moyens
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    Crée une alerte dashboard dès qu&apos;une anomalie modérée est détectée.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={config.notifyOnMedium}
+                  disabled={!isFounder || savingConfig}
+                  onChange={(e) => onUpdateConfig({ notifyOnMedium: e.target.checked })}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                <div>
+                  <p className="text-xs font-semibold text-white">
+                    Durée maximale d&apos;auto-suspension
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    Plafonne les suspensions automatiques (hors récidive critique sur routes admin).
+                  </p>
+                </div>
+                <select
+                  aria-label="Durée maximale d'auto-suspension"
+                  value={config.maxAutoDurationHours}
+                  disabled={!isFounder || savingConfig}
+                  onChange={(e) => onUpdateConfig({ maxAutoDurationHours: Number(e.target.value) })}
+                  className="h-8 rounded-lg border border-white/[0.1] bg-[#0b0b10] px-2.5 text-xs text-zinc-100 focus:border-primary focus:outline-none disabled:opacity-50"
+                >
+                  {MAX_AUTO_HOURS_OPTIONS.map((opt) => (
+                    <option key={opt.hours} value={opt.hours}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-white/[0.07] pt-4">
+              <p className="text-xs font-semibold text-white">Niveau de sensibilité</p>
+              <div className="grid gap-2">
+                {SENSITIVITY_OPTIONS.map((opt) => {
+                  const selected = config.sensitivity === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!isFounder || savingConfig}
+                      onClick={() => onUpdateConfig({ sensitivity: opt.id })}
+                      className={`rounded-lg border px-3.5 py-2.5 text-left transition-colors disabled:opacity-50 ${
+                        selected
+                          ? "border-primary/60 bg-primary/10 text-white"
+                          : "border-white/[0.08] bg-white/[0.02] text-zinc-300 hover:border-white/20"
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">{opt.label}</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">{opt.description}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Liste blanche */}
+          <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#101016] p-5">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                <span>Comptes protégés &amp; liste blanche</span>
+              </h3>
+              <p className="mt-1 text-xs text-zinc-400">
+                Le Fondateur principal et tous les membres Staff sont immunisés par sécurité côté
+                serveur. Ajoutez ici des identifiants Discord de confiance à ignorer.
+              </p>
+            </div>
+
+            {isFounder ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={whitelistInput}
+                  onChange={(e) => setWhitelistInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddWhitelist();
+                    }
+                  }}
+                  placeholder="ID Discord à protéger (ex: 123456789012345678)"
+                  aria-label="Ajouter un ID Discord à la liste blanche"
+                  className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0b0b10] px-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingConfig || !/^\d{5,30}$/.test(whitelistInput.trim())}
+                  onClick={handleAddWhitelist}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Ajouter</span>
+                </button>
+              </div>
+            ) : null}
+
+            {config.whitelistUserIds.length === 0 ? (
+              <p className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-4 py-6 text-center text-xs text-zinc-500">
+                Aucun membre supplémentaire en liste blanche pour le moment.
+              </p>
+            ) : (
+              <ul className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08]">
+                {config.whitelistUserIds.map((id) => (
+                  <li
+                    key={id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-zinc-200">
+                        {userNameById.get(id) ?? "Membre protégé"}
+                      </p>
+                      <p className="font-mono text-[11px] text-zinc-500">{id}</p>
+                    </div>
+                    {isFounder ? (
+                      <button
+                        type="button"
+                        disabled={savingConfig}
+                        onClick={() => handleRemoveWhitelist(id)}
+                        aria-label={`Retirer ${id} de la liste blanche`}
+                        className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="border-t border-white/[0.07] pt-4 text-xs text-zinc-400">
+              <p className="font-semibold text-zinc-200">Signaux surveillés automatiquement</p>
+              <ul className="mt-2 space-y-1.5 text-[11px] text-zinc-400">
+                <li>• Sondages / tentatives d&apos;accès 401/403 sur les routes admin</li>
+                <li>• Rafales d&apos;activité anormales sur 5 min ou 1 heure</li>
+                <li>• Pics répétés d&apos;erreurs API ou abus de limites de débit</li>
+                <li>• Pseudos contenant des liens, invitations spam ou usurpation Staff</li>
+                <li>• Comptes Discord très récents (&lt; 7 jours) à vélocité suspecte</li>
+                <li>• Création abusive de profils et historique de récidive</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Modale suspension temporaire depuis la table des comptes */}
+      {suspendTarget ? (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSuspendTarget(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Suspendre ${suspendTarget.username}`}
+            className="w-full max-w-md rounded-xl border border-white/[0.12] bg-[#101016] p-5 shadow-2xl"
+          >
+            <h3 className="text-sm font-semibold text-white">Suspendre {suspendTarget.username}</h3>
+            <p className="mt-1 font-mono text-[11px] text-zinc-500">{suspendTarget.discordId}</p>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="bot-suspend-duration"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Durée de la suspension
+                </label>
+                <select
+                  id="bot-suspend-duration"
+                  value={suspendDurationMs}
+                  onChange={(e) => setSuspendDurationMs(Number(e.target.value))}
+                  className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.1] bg-[#0b0b10] px-3 text-xs text-zinc-100 focus:border-primary focus:outline-none"
+                >
+                  {DURATION_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.ms}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="bot-suspend-reason"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Motif (visible par l&apos;utilisateur)
+                </label>
+                <textarea
+                  id="bot-suspend-reason"
+                  rows={3}
+                  value={suspendReason}
+                  onChange={(e) => setSuspendReason(e.target.value)}
+                  placeholder="Comportement anormal détecté sur le compte…"
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#0b0b10] p-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="h-8 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-zinc-300 hover:border-white/20 hover:text-white"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onTimedSuspend({
+                    discordId: suspendTarget.discordId,
+                    durationMs: suspendDurationMs,
+                    reason: suspendReason,
+                  });
+                  setSuspendTarget(null);
+                }}
+                className="h-8 rounded-lg bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-500"
+              >
+                Confirmer la suspension
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}
