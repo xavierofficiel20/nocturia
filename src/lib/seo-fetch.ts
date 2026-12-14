@@ -1,15 +1,24 @@
+import { currentSeason, type HomeData } from "./anilist";
 import type { AnimeSeoSummary } from "./seo";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const ANIME_SEO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const ANIME_SEO_CACHE_MAX_SIZE = 500;
+const HOME_SSR_CACHE_TTL_MS = 10 * 60 * 1000;
 
 interface CachedAnimeSeo {
   summary: AnimeSeoSummary | null;
   fetchedAt: number;
 }
 
+interface CachedHomeSsr {
+  key: string;
+  data: HomeData;
+  fetchedAt: number;
+}
+
 const animeSeoCache = new Map<number, CachedAnimeSeo>();
+let homeSsrCache: CachedHomeSsr | null = null;
 
 const ANIME_SEO_QUERY = `
 query ($id: Int) {
@@ -112,6 +121,76 @@ export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary 
     return summary;
   } catch {
     return cached?.summary ?? null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+const HOME_SSR_MEDIA_FIELDS = `
+  id
+  title { romaji english native userPreferred }
+  coverImage { extraLarge large color }
+  bannerImage
+  averageScore
+  genres
+  seasonYear
+  startDate { year }
+  season
+  format
+  episodes
+  status
+  description(asHtml: false)
+  popularity
+  trailer { id site }
+  studios(isMain: true) { nodes { name } }
+  nextAiringEpisode { episode timeUntilAiring }
+`;
+
+const HOME_SSR_QUERY = `
+query ($season: MediaSeason, $year: Int) {
+  trending: Page(perPage: 14) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  season: Page(perPage: 14) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  popular: Page(perPage: 14) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+  top: Page(perPage: 14) { media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${HOME_SSR_MEDIA_FIELDS} } }
+}
+`;
+
+export async function fetchSsrHomeData(): Promise<HomeData | null> {
+  const { season, year } = currentSeason();
+  const key = `${season}-${year}`;
+  const now = Date.now();
+
+  if (
+    homeSsrCache &&
+    homeSsrCache.key === key &&
+    now - homeSsrCache.fetchedAt < HOME_SSR_CACHE_TTL_MS
+  ) {
+    return homeSsrCache.data;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3000);
+
+  try {
+    const res = await fetch(ANILIST_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({ query: HOME_SSR_QUERY, variables: { season, year } }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return homeSsrCache?.data ?? null;
+
+    const json = (await res.json()) as { data?: HomeData };
+    if (json.data?.trending?.media?.length) {
+      homeSsrCache = { key, data: json.data, fetchedAt: now };
+      return json.data;
+    }
+    return homeSsrCache?.data ?? null;
+  } catch {
+    return homeSsrCache?.data ?? null;
   } finally {
     clearTimeout(timeout);
   }

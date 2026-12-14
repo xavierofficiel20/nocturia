@@ -15,9 +15,14 @@ import { useProfile } from "@/lib/profiles";
 import { clearRecentlyViewed, useNocturiaExtras } from "@/lib/nocturia-extras";
 import { useSiteConfig } from "@/lib/site-config";
 import { buildPublicPageHead } from "@/lib/seo";
+import { fetchSsrHomeData } from "@/lib/seo-fetch";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
+  loader: async () => {
+    const initialHomeData = typeof window === "undefined" ? await fetchSsrHomeData() : null;
+    return { initialHomeData };
+  },
   head: () =>
     buildPublicPageHead({
       title: "Nocturia — Streaming d'animés VOSTFR & VF",
@@ -29,8 +34,15 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
+  const { initialHomeData } = Route.useLoaderData();
   const { siteConfig } = useSiteConfig();
-  const { data, isLoading, isError, error } = useQuery(homeQuery(siteConfig.catalogPrimarySource));
+  const queryOpts = homeQuery(siteConfig.catalogPrimarySource);
+  const { data, isLoading, isError, error } = useQuery({
+    ...queryOpts,
+    ...(siteConfig.catalogPrimarySource === "anilist" && initialHomeData
+      ? { initialData: initialHomeData }
+      : {}),
+  });
   const { preferences } = useThemePreferences();
   const { user } = useAuth();
   const { watchList, watchHistory, isCloudReady, removeFromHistory } = useProfile();

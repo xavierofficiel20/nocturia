@@ -54,7 +54,12 @@ import {
   toggleCompareAnime,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
-import { buildAnimeDetailHead, parseAnimeIdParam, SITE_NAME } from "@/lib/seo";
+import {
+  buildAnimeDetailHead,
+  parseAnimeIdParam,
+  SITE_NAME,
+  type AnimeSeoSummary,
+} from "@/lib/seo";
 import { fetchAnimeSeoSummary } from "@/lib/seo-fetch";
 import { cn } from "@/lib/utils";
 
@@ -105,10 +110,132 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 
+function AnimeSeoInitialView({ seo }: { seo: AnimeSeoSummary }) {
+  const primaryTitle =
+    seo.title.english || seo.title.romaji || seo.title.native || `Animé #${seo.id}`;
+  const year = seo.seasonYear ?? seo.startYear;
+  const synopsis = cleanDescription(seo.description);
+  const poster = seo.coverImage ?? "";
+  const backdrop = seo.bannerImage ?? seo.coverImage ?? "";
+
+  return (
+    <article className="relative isolate overflow-hidden pb-16 pt-28 lg:pt-32">
+      {backdrop ? (
+        <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
+          <img
+            src={backdrop}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#08080a]/55 via-[#08080a]/85 to-[#08080a]" />
+        </div>
+      ) : null}
+
+      <div className="relative z-10 mx-auto grid max-w-[1440px] gap-8 px-4 sm:px-8 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-end lg:gap-12 lg:px-10">
+        {poster ? (
+          <div className="mx-auto w-44 overflow-hidden rounded-xl border border-white/[0.14] bg-surface shadow-2xl lg:mx-0 lg:w-full">
+            <img
+              src={poster}
+              alt={primaryTitle}
+              referrerPolicy="no-referrer"
+              className="aspect-[2/3] w-full object-cover"
+            />
+          </div>
+        ) : null}
+
+        <div className="min-w-0 text-center lg:text-left">
+          <p className="font-mono text-xs text-muted-foreground tabular-nums">
+            {[
+              seo.averageScore ? `★ ${(seo.averageScore / 10).toFixed(1)}` : null,
+              seo.status ? (STATUS_LABELS[seo.status] ?? seo.status) : null,
+              seo.episodes ? `${seo.episodes} épisodes` : null,
+              year,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          <h1 className="mt-3 font-serif text-3xl font-medium leading-[1.05] text-foreground lg:text-5xl">
+            {primaryTitle}
+          </h1>
+          {seo.title.native && seo.title.native !== primaryTitle ? (
+            <p className="mt-2 font-mono text-xs text-muted-foreground">{seo.title.native}</p>
+          ) : null}
+          {synopsis ? (
+            <p className="mt-4 max-w-3xl text-sm leading-relaxed text-foreground/82 lg:text-[15px]">
+              {synopsis}
+            </p>
+          ) : null}
+          <dl className="mt-6 flex flex-wrap justify-center gap-x-8 gap-y-2 border-y border-white/[0.09] py-3.5 lg:justify-start">
+            {seo.studio ? (
+              <div>
+                <dt className="font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                  Studio
+                </dt>
+                <dd className="mt-0.5 text-sm font-medium text-foreground">{seo.studio}</dd>
+              </div>
+            ) : null}
+            {year ? (
+              <div>
+                <dt className="font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                  Année
+                </dt>
+                <dd className="mt-0.5 text-sm font-medium text-foreground tabular-nums">{year}</dd>
+              </div>
+            ) : null}
+            {seo.format ? (
+              <div>
+                <dt className="font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                  Format
+                </dt>
+                <dd className="mt-0.5 text-sm font-medium text-foreground">
+                  {FORMAT_LABELS[seo.format] ?? seo.format}
+                </dd>
+              </div>
+            ) : null}
+            {seo.genres.length > 0 ? (
+              <div>
+                <dt className="font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                  Genres
+                </dt>
+                <dd className="mt-0.5 text-sm font-medium text-foreground">
+                  {seo.genres.join(", ")}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="mt-6 flex flex-wrap justify-center gap-3 text-xs text-muted-foreground lg:justify-start">
+            <Link
+              to="/catalogue"
+              className="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Parcourir le catalogue d'animés
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/saison" className="underline-offset-4 hover:text-foreground hover:underline">
+              Animés de la saison
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link
+              to="/populaires"
+              className="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Top animés populaires
+            </Link>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 function AnimePage() {
-  const { id } = Route.useLoaderData();
+  const { id, seo } = Route.useLoaderData();
   const { data, isLoading, isError, error } = useQuery(animeQuery(id));
-  if (isLoading) return <div className="h-[72vh] animate-pulse bg-surface" />;
+  if (isLoading) {
+    if (seo) return <AnimeSeoInitialView seo={seo} />;
+    return <div className="h-[72vh] animate-pulse bg-surface" />;
+  }
   if (isError)
     return (
       <div className="mx-auto max-w-3xl px-5 pt-32">
