@@ -271,6 +271,17 @@ export function AdminDashboardShell() {
     }
   }, []);
 
+  const fetchUserDetails = useCallback(async (discordId: string) => {
+    const res = await fetch(`/api/admin/user-details?discordId=${encodeURIComponent(discordId)}`, {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as AdminUserDetails & { ok: boolean };
+      if (data.ok) setSelectedDetails(data);
+    }
+  }, []);
+
   const fetchAdminBots = useCallback(async () => {
     const res = await fetch("/api/admin/bots", { credentials: "include", cache: "no-store" });
     if (res.ok) {
@@ -444,17 +455,28 @@ export function AdminDashboardShell() {
           extend: "Durée de suspension mise à jour.",
         };
         notify(messages[params.action]);
-        void fetchUsers();
-        void fetchBanShield();
-        void fetchStats();
-        void fetchAudit();
+        await Promise.all([
+          fetchUsers(),
+          fetchBanShield(),
+          fetchStats(),
+          fetchAudit(),
+          ...(selectedDetailsId ? [fetchUserDetails(selectedDetailsId)] : []),
+        ]);
       } catch {
         notify("Erreur réseau lors de l'action de modération", "error");
       } finally {
         setBusyAlertId(null);
       }
     },
-    [fetchAudit, fetchBanShield, fetchStats, fetchUsers, notify],
+    [
+      fetchAudit,
+      fetchBanShield,
+      fetchStats,
+      fetchUserDetails,
+      fetchUsers,
+      notify,
+      selectedDetailsId,
+    ],
   );
 
   const handleModerationTimedSuspend = useCallback(
@@ -518,15 +540,26 @@ export function AdminDashboardShell() {
           storage: data.storage,
         });
         notify("Suspension arrêtée et compte réactivé.");
-        void fetchUsers();
-        void fetchBanShield();
-        void fetchStats();
-        void fetchAudit();
+        await Promise.all([
+          fetchUsers(),
+          fetchBanShield(),
+          fetchStats(),
+          fetchAudit(),
+          ...(selectedDetailsId === discordId ? [fetchUserDetails(discordId)] : []),
+        ]);
       } catch {
         notify("Erreur réseau lors de l'arrêt de la suspension", "error");
       }
     },
-    [fetchAudit, fetchBanShield, fetchStats, fetchUsers, notify],
+    [
+      fetchAudit,
+      fetchBanShield,
+      fetchStats,
+      fetchUserDetails,
+      fetchUsers,
+      notify,
+      selectedDetailsId,
+    ],
   );
 
   const handleUpdateModerationConfig = useCallback(
@@ -903,6 +936,31 @@ export function AdminDashboardShell() {
         notify(data.error || "Opération refusée", "error");
         return;
       }
+      if (action === "unban") {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.discordId === discordId
+              ? { ...u, isBanned: false, banReason: null, bannedAt: null }
+              : u,
+          ),
+        );
+        setSelectedDetails((prev) =>
+          prev && prev.user.discordId === discordId
+            ? {
+                ...prev,
+                user: {
+                  ...prev.user,
+                  isBanned: false,
+                  banReason: null,
+                  banCleanReason: null,
+                  banDurationLabel: null,
+                  banExpiresAt: null,
+                  bannedAt: null,
+                },
+              }
+            : prev,
+        );
+      }
       notify(
         action === "ban"
           ? "Compte suspendu."
@@ -910,15 +968,14 @@ export function AdminDashboardShell() {
             ? "Suspension arrêtée et compte réactivé."
             : "Sessions fermées.",
       );
-      void fetchUsers();
-      void fetchBanShield();
-      void fetchModeration();
-      void fetchStats();
-      void fetchAudit();
-      if (selectedDetailsId === discordId) {
-        setSelectedDetailsId(null);
-        setTimeout(() => setSelectedDetailsId(discordId), 40);
-      }
+      await Promise.all([
+        fetchUsers(),
+        fetchBanShield(),
+        fetchModeration(),
+        fetchStats(),
+        fetchAudit(),
+        ...(selectedDetailsId === discordId ? [fetchUserDetails(discordId)] : []),
+      ]);
     },
     [
       fetchUsers,
@@ -926,6 +983,7 @@ export function AdminDashboardShell() {
       fetchModeration,
       fetchStats,
       fetchAudit,
+      fetchUserDetails,
       notify,
       selectedDetailsId,
     ],
@@ -951,10 +1009,7 @@ export function AdminDashboardShell() {
       }
       if (Array.isArray(data.records)) setBanShieldRecords(data.records);
       notify("Bannissement IP & empreinte enregistré.");
-      void fetchUsers();
-      void fetchModeration();
-      void fetchStats();
-      void fetchAudit();
+      await Promise.all([fetchUsers(), fetchModeration(), fetchStats(), fetchAudit()]);
     },
     [fetchAudit, fetchModeration, fetchStats, fetchUsers, notify],
   );
@@ -974,12 +1029,23 @@ export function AdminDashboardShell() {
       }
       if (Array.isArray(data.records)) setBanShieldRecords(data.records);
       notify("Bannissement réseau & empreinte arrêté.");
-      void fetchUsers();
-      void fetchModeration();
-      void fetchStats();
-      void fetchAudit();
+      await Promise.all([
+        fetchUsers(),
+        fetchModeration(),
+        fetchStats(),
+        fetchAudit(),
+        ...(selectedDetailsId ? [fetchUserDetails(selectedDetailsId)] : []),
+      ]);
     },
-    [fetchAudit, fetchModeration, fetchStats, fetchUsers, notify],
+    [
+      fetchAudit,
+      fetchModeration,
+      fetchStats,
+      fetchUserDetails,
+      fetchUsers,
+      notify,
+      selectedDetailsId,
+    ],
   );
 
   const handleBulkAction = useCallback(
@@ -1001,13 +1067,27 @@ export function AdminDashboardShell() {
         return;
       }
       notify(`Action groupée terminée : ${data.succeeded} réussi(s), ${data.failed} ignoré(s).`);
-      void fetchUsers();
-      void fetchBanShield();
-      void fetchModeration();
-      void fetchStats();
-      void fetchAudit();
+      await Promise.all([
+        fetchUsers(),
+        fetchBanShield(),
+        fetchModeration(),
+        fetchStats(),
+        fetchAudit(),
+        ...(selectedDetailsId && discordIds.includes(selectedDetailsId)
+          ? [fetchUserDetails(selectedDetailsId)]
+          : []),
+      ]);
     },
-    [fetchUsers, fetchBanShield, fetchModeration, fetchStats, fetchAudit, notify],
+    [
+      fetchUsers,
+      fetchBanShield,
+      fetchModeration,
+      fetchStats,
+      fetchAudit,
+      fetchUserDetails,
+      notify,
+      selectedDetailsId,
+    ],
   );
 
   const exportUsersCsv = useCallback(

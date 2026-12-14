@@ -170,3 +170,48 @@ test("OWNER_DISCORD_ID is always protected from IP/device ban creation and match
   });
   assert.equal(checkOwner.matched, false);
 });
+
+test("lifting a user ban removes orphan discordId:null shield records matching their network without removing other users", () => {
+  const fpUser = "aaaa1111bbbb2222cccc3333dddd4444";
+  const fpOther = "ffff9999eeee8888dddd7777cccc6666";
+
+  let state = createEmptyBanShieldState();
+  state = recordUserNetworkObservation(state, {
+    discordId: "123456789012345678",
+    ip: "198.51.100.44",
+    fingerprint: fpUser,
+  });
+
+  // Anonymous content-violation rule created while logged out
+  const anonBan = upsertBanShieldRecord(state, {
+    discordId: null,
+    ips: ["198.51.100.44"],
+    fingerprints: [fpUser],
+    reason: "Non-respect de l'utilisation du site",
+    bannedBy: "content-safety-bot",
+  });
+  state = anonBan.state;
+
+  // Separate banned user rule that must remain untouched
+  const otherBan = upsertBanShieldRecord(state, {
+    discordId: "876543210987654321",
+    ips: ["203.0.113.99"],
+    fingerprints: [fpOther],
+    reason: "Autre compte",
+    bannedBy: "admin",
+  });
+  state = otherBan.state;
+
+  const lifted = removeBanShieldRecords(state, { discordId: "123456789012345678" });
+  assert.equal(lifted.removedCount, 1);
+  assert.equal(lifted.removedRecords.length, 1);
+  assert.equal(lifted.removedRecords[0]?.id, anonBan.record?.id);
+  assert.equal(
+    evaluateBanShieldMatch(lifted.state, { ip: "198.51.100.44", fingerprint: fpUser }).matched,
+    false,
+  );
+  assert.equal(
+    evaluateBanShieldMatch(lifted.state, { ip: "203.0.113.99", fingerprint: fpOther }).matched,
+    true,
+  );
+});

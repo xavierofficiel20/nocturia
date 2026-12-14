@@ -255,9 +255,12 @@ export async function handleAuthMe(request: Request): Promise<Response> {
           cookieHeader ? { "Set-Cookie": cookieHeader, "Cache-Control": "no-store" } : {},
         );
       }
-      return jsonResponse({ authenticated: false, banned: true, user: null }, 200);
+      return jsonResponse({ authenticated: false, banned: true, user: null }, 200, {
+        "Cache-Control": "no-store",
+      });
     }
 
+    const meHeaders: Record<string, string> = { "Cache-Control": "no-store" };
     if (result.user) {
       if (result.user.role !== "founder" && result.user.discordId !== OWNER_DISCORD_ID) {
         await observeUserNetwork(request, result.user.discordId);
@@ -282,14 +285,17 @@ export async function handleAuthMe(request: Request): Promise<Response> {
               : { "Cache-Control": "no-store" },
           );
         }
+        if (shield.setCookieHeader) {
+          meHeaders["Set-Cookie"] = shield.setCookieHeader;
+        }
       }
     }
 
-    return jsonResponse({ authenticated: Boolean(result.user), user: result.user }, 200);
+    return jsonResponse({ authenticated: Boolean(result.user), user: result.user }, 200, meHeaders);
   } catch (err) {
     console.error("[Auth Routes] Erreur handleAuthMe:", err);
     // En cas d'erreur inattendue, retourner utilisateur null plutôt que 500
-    return jsonResponse({ user: null }, 200);
+    return jsonResponse({ user: null }, 200, { "Cache-Control": "no-store" });
   }
 }
 

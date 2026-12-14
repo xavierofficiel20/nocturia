@@ -27,15 +27,18 @@ interface ModerationPersistedStore {
   alerts: ModerationAlert[];
   activeSuspensions: ActiveBotSuspension[];
   offenseCounts: Record<string, number>;
+  manualUnbanAt: Record<string, string>;
   lastScanAt: string | null;
   lastScanTrigger: "manual" | "auto" | "single" | null;
 }
 
 const MAX_STORED_ALERTS = 150;
 const PASSIVE_SCAN_COOLDOWN_MS = 15_000;
+const MODERATION_REFRESH_TTL_MS = 2000;
 const DISCORD_EPOCH = 1420070400000n;
 
 let hydrated = false;
+let lastHydratedAtMs = 0;
 let storageMode: "supabase" | "memory" = "memory";
 let store: ModerationPersistedStore = createEmptyStore();
 let lastEvaluationsCache: ModerationEvaluation[] = [];
@@ -47,6 +50,7 @@ function createEmptyStore(): ModerationPersistedStore {
     alerts: [],
     activeSuspensions: [],
     offenseCounts: {},
+    manualUnbanAt: {},
     lastScanAt: null,
     lastScanTrigger: null,
   };
@@ -54,6 +58,7 @@ function createEmptyStore(): ModerationPersistedStore {
 
 export function resetModerationBotStateForTests(): void {
   hydrated = false;
+  lastHydratedAtMs = 0;
   storageMode = "memory";
   store = createEmptyStore();
   lastEvaluationsCache = [];
@@ -105,6 +110,18 @@ function hydrateFromBlob(blob: Record<string, unknown> | null): void {
       offenseCounts[key] = Math.min(100, Math.floor(value));
     }
   }
+  const rawManualUnbanAt =
+    blob["manualUnbanAt"] &&
+    typeof blob["manualUnbanAt"] === "object" &&
+    !Array.isArray(blob["manualUnbanAt"])
+      ? (blob["manualUnbanAt"] as Record<string, unknown>)
+      : {};
+  const manualUnbanAt: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rawManualUnbanAt)) {
+    if (/^\d{5,30}$/.test(key) && typeof value === "string" && Number.isFinite(Date.parse(value))) {
+      manualUnbanAt[key] = value;
+    }
+  }
   const lastScanAt = typeof blob["lastScanAt"] === "string" ? blob["lastScanAt"] : null;
   const rawTrigger = blob["lastScanTrigger"];
   const lastScanTrigger =
@@ -115,19 +132,26 @@ function hydrateFromBlob(blob: Record<string, unknown> | null): void {
     alerts,
     activeSuspensions,
     offenseCounts,
+    manualUnbanAt,
     lastScanAt,
     lastScanTrigger,
   };
 }
 
-async function ensureHydrated(): Promise<void> {
-  if (hydrated) return;
-  const { blob, storage } = await loadPersistedModerationBlob();
+async function ensureHydrated(options?: { force?: boolean }): Promise<void> {
+  const nowMs = Date.now();
+  if (!options?.force && hydrated && nowMs - lastHydratedAtMs < MODERATION_REFRESH_TTL_MS) {
+    return;
+  }
+  const { blob, storage } = await loadPersistedModerationBlob({ force: options?.force });
   storageMode = storage;
   if (blob) {
     hydrateFromBlob(blob);
+  } else if (storage === "supabase") {
+    store = createEmptyStore();
   }
   hydrated = true;
+  lastHydratedAtMs = Date.now();
 }
 
 async function persistStore(actorName?: string): Promise<void> {
@@ -137,6 +161,7 @@ async function persistStore(actorName?: string): Promise<void> {
       alerts: store.alerts.slice(0, MAX_STORED_ALERTS),
       activeSuspensions: store.activeSuspensions.slice(0, 200),
       offenseCounts: store.offenseCounts,
+      manualUnbanAt: store.manualUnbanAt,
       lastScanAt: store.lastScanAt,
       lastScanTrigger: store.lastScanTrigger,
     },
@@ -193,6 +218,7 @@ async function liftUserBanInDb(discordId: string, actorName = "Bot Modération")
         ban_reason: null,
         banned_at: null,
         banned_by: null,
+        force_logout_at: null,
         updated_at: nowIso,
       })
       .eq("discord_id", discordId);
@@ -216,7 +242,7 @@ export async function recordManualAdminSuspension(params: {
   actorName: string;
 }): Promise<void> {
   if (!params.discordId || params.discordId === OWNER_DISCORD_ID) return;
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
 
   store.activeSuspensions = store.activeSuspensions.filter(
     (item) => item.discordId !== params.discordId,
@@ -246,7 +272,7 @@ export async function clearModerationSuspensionsForUser(
   actorName: string,
 ): Promise<boolean> {
   if (!discordId) return false;
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
 
   const nowIso = new Date().toISOString();
   let changed = false;
@@ -279,6 +305,7 @@ export async function clearModerationSuspensionsForUser(
   }
 
   if (changed) {
+    store.manualUnbanAt[discordId] = nowIso;
     await persistStore(actorName);
   }
   return changed;
@@ -294,7 +321,7 @@ export async function unsuspendUserFromModeration(params: {
   if (!/^\d{5,30}$/.test(discordId)) {
     return { ok: false, error: "discordId invalide", status: 400 };
   }
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   const lifted = await liftUserBanInDb(discordId, params.actorName);
   if (!lifted) {
     return {
@@ -303,12 +330,16 @@ export async function unsuspendUserFromModeration(params: {
       status: 500,
     };
   }
-  await clearModerationSuspensionsForUser(discordId, params.actorName);
+  const cleared = await clearModerationSuspensionsForUser(discordId, params.actorName);
+  if (!cleared) {
+    store.manualUnbanAt[discordId] = new Date().toISOString();
+    await persistStore(params.actorName);
+  }
   return { ok: true, state: buildModerationStatePayload() };
 }
 
 export async function sweepExpiredBotSuspensions(): Promise<number> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   const nowMs = Date.now();
   let liftedCount = 0;
 
@@ -484,7 +515,7 @@ export function buildModerationStatePayload(): ModerationBotStatePayload {
 }
 
 export async function getModerationBotState(): Promise<ModerationBotStatePayload> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   await sweepExpiredBotSuspensions();
 
   // If no evaluations cached yet in this process, compute a read-only snapshot without mutating bans
@@ -492,8 +523,49 @@ export async function getModerationBotState(): Promise<ModerationBotStatePayload
     const { logs } = await readSiteActivityLogs({ limit: 500 });
     const candidates = await fetchUsersForAnalysis(logs);
     lastEvaluationsCache = candidates
-      .map((u) => evaluateUserBehavior(u, store.config))
+      .map((u) => {
+        const unbanCutoffIso = store.manualUnbanAt[u.discordId];
+        const unbanCutoffMs = unbanCutoffIso ? Date.parse(unbanCutoffIso) : NaN;
+        const filtered = Number.isFinite(unbanCutoffMs)
+          ? {
+              ...u,
+              logs: u.logs.filter((l) => {
+                const ms = Date.parse(l.createdAt);
+                return Number.isFinite(ms) && ms > unbanCutoffMs;
+              }),
+            }
+          : u;
+        return evaluateUserBehavior(filtered, store.config);
+      })
       .sort((a, b) => b.riskScore - a.riskScore);
+  } else {
+    const activeSuspendedIds = new Set(store.activeSuspensions.map((s) => s.discordId));
+    const supabase = getOptionalSupabaseServer();
+    let dbBannedIds: Set<string> | null = null;
+    if (supabase) {
+      try {
+        const { data: bannedRows, error } = await supabase
+          .from("users")
+          .select("discord_id, ban_reason")
+          .eq("is_banned", true)
+          .limit(300);
+        if (!error && Array.isArray(bannedRows)) {
+          dbBannedIds = new Set(
+            bannedRows
+              .filter((r) => !isTimedSuspensionExpired(r.ban_reason))
+              .map((r) => r.discord_id),
+          );
+        }
+      } catch {
+        /* Ignorer si indisponible */
+      }
+    }
+    lastEvaluationsCache = lastEvaluationsCache.map((ev) => ({
+      ...ev,
+      isCurrentlyBanned: dbBannedIds
+        ? dbBannedIds.has(ev.discordId) || activeSuspendedIds.has(ev.discordId)
+        : activeSuspendedIds.has(ev.discordId),
+    }));
   }
 
   return buildModerationStatePayload();
@@ -512,7 +584,7 @@ export async function runModerationScan(options: {
   discordId?: string;
   actorName?: string;
 }): Promise<{ summary: ModerationScanSummary; state: ModerationBotStatePayload }> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   const expiredLiftedCount = await sweepExpiredBotSuspensions();
 
   const { logs } = await readSiteActivityLogs({ limit: 500 });
@@ -526,7 +598,19 @@ export async function runModerationScan(options: {
   const evaluations: ModerationEvaluation[] = [];
 
   for (const candidate of candidates) {
-    const evaluation = evaluateUserBehavior(candidate, store.config, nowMs);
+    const unbanCutoffIso = store.manualUnbanAt[candidate.discordId];
+    const unbanCutoffMs = unbanCutoffIso ? Date.parse(unbanCutoffIso) : NaN;
+    const candidateForEval = Number.isFinite(unbanCutoffMs)
+      ? {
+          ...candidate,
+          logs: candidate.logs.filter((l) => {
+            const logMs = Date.parse(l.createdAt);
+            return Number.isFinite(logMs) && logMs > unbanCutoffMs;
+          }),
+        }
+      : candidate;
+
+    const evaluation = evaluateUserBehavior(candidateForEval, store.config, nowMs);
     evaluations.push(evaluation);
 
     if (!evaluation.shouldFlag) continue;
@@ -704,7 +788,7 @@ export async function updateModerationBotConfig(
   patch: Partial<ModerationBotConfig>,
   actorName: string,
 ): Promise<ModerationBotStatePayload> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   store.config = sanitizeModerationConfig({
     ...store.config,
     ...patch,
@@ -726,7 +810,7 @@ export async function updateModerationBotConfig(
 export async function markAllModerationAlertsRead(
   actorName: string,
 ): Promise<{ updated: number; state: ModerationBotStatePayload }> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   let updated = 0;
   for (const alert of store.alerts) {
     if (!alert.read) {
@@ -755,7 +839,7 @@ export async function applyModerationAlertAction(params: {
   | { ok: true; alert: ModerationAlert; state: ModerationBotStatePayload }
   | { ok: false; error: string; status: number }
 > {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   const alert = store.alerts.find((item) => item.id === params.alertId);
   if (!alert) {
     return { ok: false, error: "Alerte introuvable", status: 404 };
@@ -824,6 +908,8 @@ export async function applyModerationAlertAction(params: {
       }
     }
 
+    store.manualUnbanAt[alert.discordId] = nowIso;
+
     const cachedEval = lastEvaluationsCache.find((e) => e.discordId === alert.discordId);
     if (cachedEval) cachedEval.isCurrentlyBanned = false;
   } else if (params.action === "extend") {
@@ -887,7 +973,7 @@ export async function manualTimedSuspendFromBot(params: {
   | { ok: true; alert: ModerationAlert; state: ModerationBotStatePayload }
   | { ok: false; error: string; status: number }
 > {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   if (!/^\d{5,30}$/.test(params.discordId)) {
     return { ok: false, error: "discordId invalide", status: 400 };
   }

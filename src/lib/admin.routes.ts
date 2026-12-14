@@ -1565,6 +1565,7 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
       ban_reason: null,
       banned_at: null,
       banned_by: null,
+      force_logout_at: null,
       updated_at: now,
     };
   } else {
@@ -1724,6 +1725,7 @@ async function handleBulkAction(request: Request) {
         ban_reason: null,
         banned_at: null,
         banned_by: null,
+        force_logout_at: null,
         updated_at: now,
       };
     } else {
@@ -2215,35 +2217,47 @@ async function handleBanLiftPost(request: Request) {
       ? before.records.find((r) => r.discordId === body.discordId)
       : undefined;
 
-  const { removedCount } = await liftBanShield(
+  const { removedCount, removedRecords } = await liftBanShield(
     { recordId: body.recordId, discordId: body.discordId, ip: body.ip },
     callerActorName(caller),
   );
 
-  const discordIdToUnban = body.discordId?.trim() || targetRecord?.discordId || null;
-  if (discordIdToUnban) {
-    const supabase = getOptionalSupabaseServer();
+  const discordIdsToUnban = new Set<string>();
+  if (body.discordId?.trim()) discordIdsToUnban.add(body.discordId.trim());
+  if (targetRecord?.discordId) discordIdsToUnban.add(targetRecord.discordId);
+  for (const rec of removedRecords) {
+    if (rec.discordId) discordIdsToUnban.add(rec.discordId);
+  }
+
+  const supabase = getOptionalSupabaseServer();
+  const actorName = callerActorName(caller);
+  for (const uid of discordIdsToUnban) {
+    if (uid === OWNER_DISCORD_ID) continue;
     if (supabase) {
-      await supabase
+      const { error } = await supabase
         .from("users")
         .update({
           is_banned: false,
           ban_reason: null,
           banned_at: null,
           banned_by: null,
+          force_logout_at: null,
           updated_at: new Date().toISOString(),
         })
-        .eq("discord_id", discordIdToUnban);
+        .eq("discord_id", uid);
+      if (error) {
+        return json({ ok: false, error: error.message, code: error.code }, 500);
+      }
     }
-    await clearModerationSuspensionsForUser(discordIdToUnban, callerActorName(caller));
+    await clearModerationSuspensionsForUser(uid, actorName);
   }
 
   pushAudit({
     actorId: caller.session?.discordId ?? "unknown",
-    actorName: callerActorName(caller),
+    actorName,
     actorRole: caller.role,
     action: "security:ip_unban",
-    target: discordIdToUnban ?? body.ip ?? body.recordId ?? "rule",
+    target: [...discordIdsToUnban][0] ?? body.ip ?? body.recordId ?? "rule",
     details: `Levée du bannissement réseau/empreinte (${removedCount} règle(s))`,
     severity: "success",
   });

@@ -457,3 +457,54 @@ test("manual admin suspensions parse timed prefixes and unsuspendUserFromModerat
   const noop = await clearModerationSuspensionsForUser(targetId, "Founder");
   assert.equal(noop, false);
 });
+
+test("after lifting a bot suspension, rescanning does not re-suspend from pre-unban logs and updates evaluation status", async () => {
+  const { resetAdminRuntimeStateForTests } = await import("./admin.routes");
+  const { logSiteActivity } = await import("./site-logger.server");
+  const { getModerationBotState, runModerationScan, unsuspendUserFromModeration } =
+    await import("./moderation-bot.server");
+
+  resetAdminRuntimeStateForTests();
+
+  const targetId = "666666666666666661";
+  for (let i = 0; i < 4; i += 1) {
+    logSiteActivity({
+      category: "admin",
+      level: "warning",
+      eventType: "admin:unauthorized_probe",
+      userId: targetId,
+      username: "retest_member",
+      path: "/api/admin/users",
+      method: "GET",
+      statusCode: 403,
+      details: "Tentative non autorisée",
+    });
+  }
+
+  const firstScan = await runModerationScan({ trigger: "manual", actorName: "Founder" });
+  assert.equal(firstScan.summary.suspendedCount, 1);
+  assert.equal(firstScan.state.activeSuspensions.length, 1);
+  assert.equal(
+    firstScan.state.evaluations.find((e) => e.discordId === targetId)?.isCurrentlyBanned,
+    true,
+  );
+
+  // Small delay so manualUnbanAt is strictly after the injected logs' timestamps
+  await new Promise((r) => setTimeout(r, 10));
+
+  const lifted = await unsuspendUserFromModeration({
+    discordId: targetId,
+    actorName: "Founder",
+  });
+  assert.equal(lifted.ok, true);
+
+  // Rescan immediately after unban: pre-unban logs must NOT re-suspend or re-flag the user
+  const secondScan = await runModerationScan({ trigger: "manual", actorName: "Founder" });
+  assert.equal(secondScan.summary.suspendedCount, 0);
+  assert.equal(secondScan.summary.newAlertsCount, 0);
+  assert.equal(secondScan.state.activeSuspensions.length, 0);
+
+  const stateAfter = await getModerationBotState();
+  const evalEntry = stateAfter.evaluations.find((e) => e.discordId === targetId);
+  assert.equal(evalEntry?.isCurrentlyBanned, false);
+});

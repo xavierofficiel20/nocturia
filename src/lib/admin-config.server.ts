@@ -33,7 +33,9 @@ let ADMIN_CONFIG_META: AdminConfigMeta = {
   updatedBy: null,
   preset: "production",
 };
+const CONFIG_REFRESH_TTL_MS = 2500;
 let adminConfigHydratedFromDb = false;
+let lastConfigLoadedAtMs = 0;
 let lastStorageStatus: AdminConfigStorageStatus = {
   storage: "memory",
   persisted: false,
@@ -51,6 +53,7 @@ export function resetAdminConfigStateForTests(): void {
     preset: "production",
   };
   adminConfigHydratedFromDb = false;
+  lastConfigLoadedAtMs = 0;
   lastStorageStatus = {
     storage: "memory",
     persisted: false,
@@ -74,8 +77,15 @@ export function getAdminConfigStorageStatus(): AdminConfigStorageStatus {
   return lastStorageStatus;
 }
 
-export async function ensureAdminConfigLoaded(): Promise<void> {
-  if (adminConfigHydratedFromDb) return;
+export async function ensureAdminConfigLoaded(options?: { force?: boolean }): Promise<void> {
+  const nowMs = Date.now();
+  if (
+    !options?.force &&
+    adminConfigHydratedFromDb &&
+    nowMs - lastConfigLoadedAtMs < CONFIG_REFRESH_TTL_MS
+  ) {
+    return;
+  }
   const supabase = getOptionalSupabaseServer();
   if (!supabase) {
     lastStorageStatus = {
@@ -104,6 +114,7 @@ export async function ensureAdminConfigLoaded(): Promise<void> {
     }
 
     adminConfigHydratedFromDb = true;
+    lastConfigLoadedAtMs = Date.now();
     lastStorageStatus = {
       storage: "supabase",
       persisted: true,
@@ -207,11 +218,11 @@ export async function saveAdminConfigToDb(): Promise<AdminConfigStorageStatus> {
   }
 }
 
-export async function loadPersistedModerationBlob(): Promise<{
+export async function loadPersistedModerationBlob(options?: { force?: boolean }): Promise<{
   blob: Record<string, unknown> | null;
   storage: "supabase" | "memory";
 }> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded(options);
   return {
     blob: MODERATION_BLOB,
     storage: lastStorageStatus.persisted ? "supabase" : "memory",
@@ -222,11 +233,8 @@ export async function savePersistedModerationBlob(
   blob: Record<string, unknown>,
   actorName?: string,
 ): Promise<AdminConfigStorageStatus> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded({ force: true });
   MODERATION_BLOB = blob;
-  if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
-    return lastStorageStatus;
-  }
   if (actorName && !ADMIN_CONFIG_META.updatedBy) {
     ADMIN_CONFIG_META = {
       ...ADMIN_CONFIG_META,
@@ -237,11 +245,11 @@ export async function savePersistedModerationBlob(
   return saveAdminConfigToDb();
 }
 
-export async function loadPersistedAdminBotsBlob(): Promise<{
+export async function loadPersistedAdminBotsBlob(options?: { force?: boolean }): Promise<{
   blob: Record<string, unknown> | null;
   storage: "supabase" | "memory";
 }> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded(options);
   return {
     blob: ADMIN_BOTS_BLOB,
     storage: lastStorageStatus.persisted ? "supabase" : "memory",
@@ -252,11 +260,8 @@ export async function savePersistedAdminBotsBlob(
   blob: Record<string, unknown>,
   actorName?: string,
 ): Promise<AdminConfigStorageStatus> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded({ force: true });
   ADMIN_BOTS_BLOB = blob;
-  if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
-    return lastStorageStatus;
-  }
   if (actorName && !ADMIN_CONFIG_META.updatedBy) {
     ADMIN_CONFIG_META = {
       ...ADMIN_CONFIG_META,
@@ -267,11 +272,11 @@ export async function savePersistedAdminBotsBlob(
   return saveAdminConfigToDb();
 }
 
-export async function loadPersistedBanShieldBlob(): Promise<{
+export async function loadPersistedBanShieldBlob(options?: { force?: boolean }): Promise<{
   blob: Record<string, unknown> | null;
   storage: "supabase" | "memory";
 }> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded(options);
   return {
     blob: BAN_SHIELD_BLOB,
     storage: lastStorageStatus.persisted ? "supabase" : "memory",
@@ -282,11 +287,8 @@ export async function savePersistedBanShieldBlob(
   blob: Record<string, unknown>,
   actorName?: string,
 ): Promise<AdminConfigStorageStatus> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded({ force: true });
   BAN_SHIELD_BLOB = blob;
-  if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
-    return lastStorageStatus;
-  }
   if (actorName && !ADMIN_CONFIG_META.updatedBy) {
     ADMIN_CONFIG_META = {
       ...ADMIN_CONFIG_META,
@@ -306,7 +308,7 @@ export async function applyConfigPatchToStore(
   modifiedCount: number;
   storage: AdminConfigStorageStatus;
 }> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded({ force: true });
   ADMIN_CONFIG = { ...ADMIN_CONFIG, ...patch };
   ADMIN_CONFIG_META = {
     updatedAt: new Date().toISOString(),
@@ -332,7 +334,7 @@ export async function applyPresetToStore(
   modifiedCount: number;
   storage: AdminConfigStorageStatus;
 }> {
-  await ensureAdminConfigLoaded();
+  await ensureAdminConfigLoaded({ force: true });
   ADMIN_CONFIG = applyAdminPreset(presetId, ADMIN_CONFIG);
   ADMIN_CONFIG_META = {
     updatedAt: new Date().toISOString(),

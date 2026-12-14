@@ -512,6 +512,7 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
             ban_reason: null,
             banned_at: null,
             banned_by: null,
+            force_logout_at: null,
             updated_at: nowIso,
           })
           .eq("discord_id", session.discordId);

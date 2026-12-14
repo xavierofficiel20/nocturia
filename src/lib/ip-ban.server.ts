@@ -31,24 +31,33 @@ function getSigningSecret(): string {
   return configured || RUNTIME_EPHEMERAL_SECRET;
 }
 
+const SHIELD_REFRESH_TTL_MS = 2000;
 let store: BanShieldStoreState = createEmptyBanShieldState();
 let hydrated = false;
+let lastHydratedAtMs = 0;
 let storageMode: "supabase" | "memory" = "memory";
 
 export function resetBanShieldStateForTests(): void {
   store = createEmptyBanShieldState();
   hydrated = false;
+  lastHydratedAtMs = 0;
   storageMode = "memory";
 }
 
-async function ensureHydrated(): Promise<void> {
-  if (hydrated) return;
-  const { blob, storage } = await loadPersistedBanShieldBlob();
+async function ensureHydrated(options?: { force?: boolean }): Promise<void> {
+  const nowMs = Date.now();
+  if (!options?.force && hydrated && nowMs - lastHydratedAtMs < SHIELD_REFRESH_TTL_MS) {
+    return;
+  }
+  const { blob, storage } = await loadPersistedBanShieldBlob({ force: options?.force });
   storageMode = storage;
   if (blob) {
     store = hydrateBanShieldState(blob);
+  } else if (storage === "supabase") {
+    store = createEmptyBanShieldState();
   }
   hydrated = true;
+  lastHydratedAtMs = Date.now();
 }
 
 async function persistStore(actorName = "Bouclier IP Nocturia"): Promise<void> {
@@ -187,7 +196,7 @@ export async function registerBanShield(params: {
   request?: Request;
   explicitFp?: unknown;
 }): Promise<{ record: BanShieldRecord | null; cookieHeader: string | null }> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   if (params.discordId === OWNER_DISCORD_ID) {
     return { record: null, cookieHeader: null };
   }
@@ -237,10 +246,20 @@ export async function registerBanShield(params: {
 }
 
 export async function liftBanShield(
-  criteria: { recordId?: string | null; discordId?: string | null; ip?: string | null },
+  criteria: {
+    recordId?: string | null;
+    discordId?: string | null;
+    ip?: string | null;
+    ips?: Array<string | null | undefined>;
+    fingerprints?: Array<string | null | undefined>;
+  },
   actorName = "Administration",
-): Promise<{ removedCount: number; clearCookieHeader: string }> {
-  await ensureHydrated();
+): Promise<{
+  removedCount: number;
+  removedRecords: BanShieldRecord[];
+  clearCookieHeader: string;
+}> {
+  await ensureHydrated({ force: true });
   const res = removeBanShieldRecords(store, criteria);
   store = res.state;
   if (res.removedCount > 0) {
@@ -259,6 +278,7 @@ export async function liftBanShield(
   }
   return {
     removedCount: res.removedCount,
+    removedRecords: res.removedRecords,
     clearCookieHeader: serializeClearBanShieldCookie(),
   };
 }
@@ -294,15 +314,64 @@ export async function inspectRequestBanShield(
   const ip = getRequestClientIp(request);
   const fp = getRequestFingerprint(request, options.explicitFingerprint);
   const cookies = parseCookies(request.headers.get("cookie"));
+  const hasShieldCookie = Boolean(cookies[BAN_COOKIE_NAME]);
   const banRecordId = verifyBanCookieToken(cookies[BAN_COOKIE_NAME]);
 
-  const evalRes = evaluateBanShieldMatch(store, {
+  let evalRes = evaluateBanShieldMatch(store, {
     ip,
     fingerprint: fp,
     discordId: options.discordId ?? null,
     banRecordId,
     isOwnerOrFounder: options.isOwnerOrFounder,
   });
+
+  // Vérification autoritaire en base Supabase : si le compte associé a été réactivé
+  // (ou si sa suspension temporaire a expiré), purger immédiatement la règle devenue obsolète.
+  const supabase = getOptionalSupabaseServer();
+  if (supabase && evalRes.matched && evalRes.record?.discordId) {
+    const linkedDiscordId = evalRes.record.discordId;
+    const { data: dbUser, error: dbErr } = await supabase
+      .from("users")
+      .select("is_banned, ban_reason, role")
+      .eq("discord_id", linkedDiscordId)
+      .maybeSingle();
+
+    if (!dbErr && dbUser) {
+      const expiredInDb = Boolean(dbUser.is_banned) && isTimedSuspensionExpired(dbUser.ban_reason);
+      if (expiredInDb) {
+        const nowIso = new Date().toISOString();
+        await supabase
+          .from("users")
+          .update({
+            is_banned: false,
+            ban_reason: null,
+            banned_at: null,
+            banned_by: null,
+            force_logout_at: null,
+            updated_at: nowIso,
+          })
+          .eq("discord_id", linkedDiscordId);
+      }
+
+      if (!dbUser.is_banned || dbUser.role === "founder" || expiredInDb) {
+        const purged = removeBanShieldRecords(store, {
+          recordId: evalRes.record.id,
+          discordId: linkedDiscordId,
+        });
+        if (purged.removedCount > 0) {
+          store = purged.state;
+          await persistStore("Synchronisation levée suspension");
+        }
+        evalRes = evaluateBanShieldMatch(store, {
+          ip,
+          fingerprint: fp,
+          discordId: options.discordId ?? null,
+          banRecordId: null,
+          isOwnerOrFounder: options.isOwnerOrFounder,
+        });
+      }
+    }
+  }
 
   if (evalRes.state !== store) {
     store = evalRes.state;
@@ -315,7 +384,7 @@ export async function inspectRequestBanShield(
       record: null,
       evasionDetected: false,
       evasionReasons: [],
-      setCookieHeader: null,
+      setCookieHeader: hasShieldCookie ? serializeClearBanShieldCookie() : null,
     };
   }
 
@@ -353,7 +422,7 @@ export async function listBanShieldRecords(): Promise<{
   trackedUsersCount: number;
   storage: "supabase" | "memory";
 }> {
-  await ensureHydrated();
+  await ensureHydrated({ force: true });
   const active = store.records.filter((r) => isBanShieldRecordActive(r));
   if (active.length !== store.records.length) {
     store = { ...store, records: active };

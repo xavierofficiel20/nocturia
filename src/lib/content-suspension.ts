@@ -58,7 +58,7 @@ function readStoredSuspension(): ContentSuspensionRecord | null {
           ? parsed.officialReason
           : "Non-respect de l'utilisation du site",
       query: typeof parsed.query === "string" ? parsed.query : null,
-      syncedWithServer: Boolean(parsed.syncedWithServer),
+      syncedWithServer: parsed.syncedWithServer !== false,
     };
   } catch {
     return null;

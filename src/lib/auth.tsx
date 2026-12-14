@@ -72,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  const checkShield = useCallback(async () => {
+  const checkShield = useCallback(async (): Promise<boolean> => {
     try {
       const fingerprint = await getDeviceFingerprint();
       const res = await fetch("/api/security/shield", {
@@ -102,20 +102,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             durationLabel: typeof data.durationLabel === "string" ? data.durationLabel : null,
             evasionDetected: Boolean(data.evasionDetected),
           });
-          return;
+          return true;
         }
         // Serveur confirme qu'aucune suspension active n'existe : lever le cache local si synchronisé
         clearLocalContentSuspension({ onlyIfSynced: true });
       }
       setShieldBan(null);
+      return false;
     } catch {
       // Ne jamais casser l'application sur erreur réseau transitoire
+      return false;
     }
   }, []);
 
   const fetchUser = useCallback(async () => {
     try {
-      const [meRes] = await Promise.all([
+      const [meRes, shieldBanned] = await Promise.all([
         fetch("/api/auth/me", { credentials: "include", cache: "no-store" }),
         checkShield(),
       ]);
@@ -134,6 +136,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             bannedAt?: string | null;
             permissions?: UserProfile["permissions"];
           };
+          const userBanned = Boolean(raw.isBanned);
+          if (!userBanned && !shieldBanned) {
+            clearLocalContentSuspension();
+          }
           setUser({
             id: String(raw.discordId ?? raw.id ?? ""),
             discordAvatarUrl: buildDiscordAvatarUrl(
@@ -145,7 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             discordId: raw.discordId ?? raw.id,
             role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",
             canAccessAdmin: Boolean(raw.canAccessAdmin),
-            isBanned: Boolean(raw.isBanned),
+            isBanned: userBanned,
             banReason: typeof raw.banReason === "string" ? raw.banReason : null,
             bannedAt: typeof raw.bannedAt === "string" ? raw.bannedAt : null,
             permissions: raw.permissions,
@@ -175,6 +181,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("nocturia:content-suspension-applied", onSuspended);
     };
   }, [fetchUser]);
+
+  // Si l'écran de suspension est affiché, re-vérifier automatiquement au retour sur l'onglet ou périodiquement
+  useEffect(() => {
+    if (!shieldBan && !user?.isBanned) return;
+    const recheck = () => {
+      void fetchUser();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") recheck();
+    };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(recheck, 15_000);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearInterval(timer);
+    };
+  }, [shieldBan, user?.isBanned, fetchUser]);
 
   const signInWithDiscord = useCallback(() => {
     // Redirection vers notre endpoint qui gère le state CSRF et redirige vers Discord

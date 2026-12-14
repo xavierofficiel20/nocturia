@@ -472,30 +472,65 @@ export function removeBanShieldRecords(
     recordId?: string | null;
     discordId?: string | null;
     ip?: string | null;
+    ips?: Array<string | null | undefined>;
+    fingerprints?: Array<string | null | undefined>;
   },
-): { state: BanShieldStoreState; removedCount: number } {
+): { state: BanShieldStoreState; removedCount: number; removedRecords: BanShieldRecord[] } {
   const normalizedIp = normalizeIpAddress(criteria.ip);
   const recordId = criteria.recordId?.trim() || null;
   const discordId = criteria.discordId?.trim() || null;
 
+  const knownUserIps = new Set<string>();
+  const knownUserFps = new Set<string>();
+
+  for (const extraIp of criteria.ips ?? []) {
+    const clean = normalizeIpAddress(extraIp);
+    if (clean) knownUserIps.add(clean);
+  }
+  for (const extraFp of criteria.fingerprints ?? []) {
+    const clean = normalizeFingerprintHash(extraFp);
+    if (clean) knownUserFps.add(clean);
+  }
+
+  if (discordId) {
+    const history = state.userNetworks[discordId];
+    for (const hip of history?.ips ?? []) knownUserIps.add(hip);
+    for (const hfp of history?.fingerprints ?? []) knownUserFps.add(hfp);
+    for (const rec of state.records) {
+      if (rec.discordId === discordId) {
+        for (const rip of rec.ips) knownUserIps.add(rip);
+        for (const rfp of rec.fingerprints) knownUserFps.add(rfp);
+      }
+    }
+  }
+
   const kept: BanShieldRecord[] = [];
-  let removedCount = 0;
+  const removedRecords: BanShieldRecord[] = [];
 
   for (const rec of state.records) {
     const matchesRecordId = Boolean(recordId && rec.id === recordId);
     const matchesDiscord = Boolean(discordId && rec.discordId === discordId);
     const matchesIp = Boolean(normalizedIp && rec.ips.includes(normalizedIp));
-    if (matchesRecordId || matchesDiscord || matchesIp) {
-      removedCount += 1;
+    const matchesOrphanUserNetwork =
+      Boolean(discordId) &&
+      rec.discordId === null &&
+      (rec.ips.some((rip) => knownUserIps.has(rip)) ||
+        rec.fingerprints.some((rfp) => knownUserFps.has(rfp)));
+
+    if (matchesRecordId || matchesDiscord || matchesIp || matchesOrphanUserNetwork) {
+      removedRecords.push(rec);
     } else {
       kept.push(rec);
     }
   }
 
-  if (removedCount === 0) return { state, removedCount: 0 };
+  if (removedRecords.length === 0) {
+    return { state, removedCount: 0, removedRecords: [] };
+  }
   return {
     state: { ...state, records: kept },
-    removedCount,
+    removedCount: removedRecords.length,
+    removedRecords,
   };
 }
 
