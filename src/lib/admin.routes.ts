@@ -1935,6 +1935,7 @@ async function handleAdminBotsRun(request: Request) {
   const { ranBotIds, state } = await runAdminBots({
     botId: target,
     actorName: callerActorName(caller),
+    requestOrigin: new URL(request.url).origin,
   });
 
   const criticalBots = ranBotIds.filter(

@@ -41,10 +41,16 @@ import { findHeiwaAnimeForAniList } from "./heiwa.server";
 import { runModerationScan } from "./moderation-bot.server";
 import { readSiteActivityLogs } from "./site-logger.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
+import { handleSeoRoutes } from "./seo.routes";
+import {
+  DEFAULT_SITE_URL,
+  GOOGLE_VERIFICATION_BODY,
+  GOOGLE_VERIFICATION_FILENAME as SEO_GSC_FILENAME,
+} from "./seo";
 import type { Media } from "./anilist";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
-const GOOGLE_VERIFICATION_FILENAME = "google9320e6ab5f5bb3bc.html";
+const GOOGLE_VERIFICATION_FILENAME = SEO_GSC_FILENAME;
 
 interface PersistedBotsBlob {
   reports: Record<AdminBotId, AdminBotReport>;
@@ -692,21 +698,84 @@ async function executeApiWatchdogBot(): Promise<AdminBotReport> {
 // ----------------------------------------------------------------------------
 // Bot 7 — SEO, Sitemaps & Indexation Google
 // ----------------------------------------------------------------------------
-async function readPublicFileSafe(filename: string): Promise<string | null> {
-  const fullPath = path.join(process.cwd(), "public", filename);
+async function readPublicFileFromDisk(filename: string): Promise<string | null> {
+  const candidates = [
+    path.join(process.cwd(), "public", filename),
+    path.join(process.cwd(), "dist", "client", filename),
+    path.join(process.cwd(), ".output", "public", filename),
+    path.join(process.cwd(), ".vercel", "output", "static", filename),
+  ];
+  for (const fullPath of candidates) {
+    try {
+      const content = await readFile(fullPath, "utf8");
+      if (content.trim().length > 0) return content;
+    } catch {
+      // Try next candidate path
+    }
+  }
+  return null;
+}
+
+async function fetchSameOriginSeoAsset(
+  origin: string,
+  filename: string,
+): Promise<{ status: number; content: string | null }> {
   try {
-    return await readFile(fullPath, "utf8");
+    const base = new URL(origin);
+    if (base.protocol !== "http:" && base.protocol !== "https:") {
+      return { status: 0, content: null };
+    }
+    const targetUrl = `${base.origin}/${filename}`;
+    const res = await fetch(targetUrl, {
+      method: "GET",
+      headers: { Accept: "text/html,application/xml,text/plain" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return { status: res.status, content: null };
+    const text = await res.text();
+    return { status: res.status, content: text.trim().length > 0 ? text : null };
   } catch {
-    return null;
+    return { status: 0, content: null };
   }
 }
 
-async function executeSeoIndexerBot(): Promise<AdminBotReport> {
+async function resolveSeoAsset(
+  filename: "sitemap.xml" | "robots.txt" | typeof GOOGLE_VERIFICATION_FILENAME,
+  requestOrigin?: string,
+): Promise<string | null> {
+  const fromDisk = await readPublicFileFromDisk(filename);
+  if (fromDisk) return fromDisk;
+
+  const origin = requestOrigin || process.env.SITE_URL || DEFAULT_SITE_URL;
+  const fromHttp = await fetchSameOriginSeoAsset(origin, filename);
+  if (fromHttp.content) return fromHttp.content;
+  if (fromHttp.status === 404) return null;
+
+  if (filename === "sitemap.xml" || filename === "robots.txt") {
+    try {
+      const res = await handleSeoRoutes(new Request(`${origin}/${filename}`));
+      if (res && res.ok) {
+        const text = await res.text();
+        if (text.trim().length > 0) return text;
+      }
+    } catch {
+      // Ignore fallback errors
+    }
+  }
+
+  if (filename === GOOGLE_VERIFICATION_FILENAME) {
+    return GOOGLE_VERIFICATION_BODY;
+  }
+
+  return null;
+}
+
+async function executeSeoIndexerBot(requestOrigin?: string): Promise<AdminBotReport> {
   const started = Date.now();
   const [sitemapXml, robotsTxt, googleVerificationHtml] = await Promise.all([
-    readPublicFileSafe("sitemap.xml"),
-    readPublicFileSafe("robots.txt"),
-    readPublicFileSafe(GOOGLE_VERIFICATION_FILENAME),
+    resolveSeoAsset("sitemap.xml", requestOrigin),
+    resolveSeoAsset("robots.txt", requestOrigin),
+    resolveSeoAsset(GOOGLE_VERIFICATION_FILENAME, requestOrigin),
   ]);
 
   const analysis = evaluateSeoFilesAudit({
@@ -727,7 +796,11 @@ async function executeSeoIndexerBot(): Promise<AdminBotReport> {
 // ----------------------------------------------------------------------------
 // Orchestrateur public
 // ----------------------------------------------------------------------------
-async function executeSingleBot(botId: AdminBotId, actorName: string): Promise<AdminBotReport> {
+async function executeSingleBot(
+  botId: AdminBotId,
+  actorName: string,
+  requestOrigin?: string,
+): Promise<AdminBotReport> {
   const started = Date.now();
   try {
     switch (botId) {
@@ -744,7 +817,7 @@ async function executeSingleBot(botId: AdminBotId, actorName: string): Promise<A
       case "api_watchdog":
         return await executeApiWatchdogBot();
       case "seo_indexer":
-        return await executeSeoIndexerBot();
+        return await executeSeoIndexerBot(requestOrigin);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erreur d'exécution inattendue";
@@ -775,6 +848,7 @@ export async function getAdminBotsState(): Promise<AdminBotsStatePayload> {
 export async function runAdminBots(options: {
   botId: "all" | AdminBotId;
   actorName: string;
+  requestOrigin?: string;
 }): Promise<{
   ranBotIds: AdminBotId[];
   state: AdminBotsStatePayload;
@@ -787,7 +861,9 @@ export async function runAdminBots(options: {
         ? [options.botId]
         : [];
 
-  const reports = await Promise.all(targets.map((id) => executeSingleBot(id, options.actorName)));
+  const reports = await Promise.all(
+    targets.map((id) => executeSingleBot(id, options.actorName, options.requestOrigin)),
+  );
   for (const report of reports) {
     BOTS_STATE.reports[report.botId] = report;
   }

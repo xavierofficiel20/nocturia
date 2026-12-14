@@ -216,6 +216,9 @@ export async function savePersistedModerationBlob(
 ): Promise<AdminConfigStorageStatus> {
   await ensureAdminConfigLoaded();
   MODERATION_BLOB = blob;
+  if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
+    return lastStorageStatus;
+  }
   if (actorName && !ADMIN_CONFIG_META.updatedBy) {
     ADMIN_CONFIG_META = {
       ...ADMIN_CONFIG_META,
@@ -243,6 +246,9 @@ export async function savePersistedAdminBotsBlob(
 ): Promise<AdminConfigStorageStatus> {
   await ensureAdminConfigLoaded();
   ADMIN_BOTS_BLOB = blob;
+  if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
+    return lastStorageStatus;
+  }
   if (actorName && !ADMIN_CONFIG_META.updatedBy) {
     ADMIN_CONFIG_META = {
       ...ADMIN_CONFIG_META,

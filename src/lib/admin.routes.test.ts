@@ -282,5 +282,10 @@ describe("admin.routes RBAC and new dashboard endpoints", () => {
     const seoData = await seoRunRes?.json();
     expect(seoData.ok).toBe(true);
     expect(seoData.reports.seo_indexer.lastRunAt).toBeTruthy();
+    expect(seoData.reports.seo_indexer.status).toBe("ok");
+    expect(seoData.reports.seo_indexer.metrics["Sitemap"]).toBe("Valide");
+    expect(seoData.reports.seo_indexer.metrics["robots.txt"]).toBe("Valide");
+    expect(seoData.reports.seo_indexer.metrics["Google GSC"]).toBe("Vérifié");
+    expect(Number(seoData.reports.seo_indexer.metrics["URLs Sitemap"])).toBeGreaterThan(100);
   });
 });
