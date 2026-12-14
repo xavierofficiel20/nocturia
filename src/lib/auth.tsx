@@ -3,6 +3,7 @@
   - /api/auth/discord : initie OAuth2
   - /api/auth/me : vérifie cookie de session
   - /api/auth/logout : déconnexion
+  - /api/security/shield : vérification IP / VPN / empreinte matérielle
   Le cookie de session est HttpOnly, géré côté serveur.
 ============================================================================ */
 
@@ -17,6 +18,16 @@ import {
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
+import { getDeviceFingerprint } from "./device-fingerprint";
+import { clearLocalContentSuspension } from "./content-suspension";
+
+export interface ShieldBanState {
+  reason: string;
+  startedAt: string | null;
+  expiresAt: string | null;
+  durationLabel: string | null;
+  evasionDetected: boolean;
+}
 
 interface UserProfile {
   id: string; // discord_id
@@ -45,6 +56,7 @@ interface UserProfile {
 
 interface AuthContextValue {
   user: UserProfile | null;
+  shieldBan: ShieldBanState | null;
   loading: boolean;
   isAuthenticated: boolean;
   signInWithDiscord: () => void;
@@ -56,14 +68,59 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [shieldBan, setShieldBan] = useState<ShieldBanState | null>(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
+  const checkShield = useCallback(async () => {
+    try {
+      const fingerprint = await getDeviceFingerprint();
+      const res = await fetch("/api/security/shield", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          ...(fingerprint ? { "X-Nocturia-FP": fingerprint } : {}),
+        },
+        body: JSON.stringify({ fingerprint: fingerprint ?? undefined }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          banned?: boolean;
+          reason?: string;
+          startedAt?: string | null;
+          expiresAt?: string | null;
+          durationLabel?: string | null;
+          evasionDetected?: boolean;
+        };
+        if (data.banned) {
+          setShieldBan({
+            reason: data.reason || "Accès temporairement suspendu.",
+            startedAt: typeof data.startedAt === "string" ? data.startedAt : null,
+            expiresAt: typeof data.expiresAt === "string" ? data.expiresAt : null,
+            durationLabel: typeof data.durationLabel === "string" ? data.durationLabel : null,
+            evasionDetected: Boolean(data.evasionDetected),
+          });
+          return;
+        }
+        // Serveur confirme qu'aucune suspension active n'existe : lever le cache local si synchronisé
+        clearLocalContentSuspension({ onlyIfSynced: true });
+      }
+      setShieldBan(null);
+    } catch {
+      // Ne jamais casser l'application sur erreur réseau transitoire
+    }
+  }, []);
+
   const fetchUser = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
+      const [meRes] = await Promise.all([
+        fetch("/api/auth/me", { credentials: "include", cache: "no-store" }),
+        checkShield(),
+      ]);
+      if (meRes.ok) {
+        const data = await meRes.json();
         if (data.user) {
           const raw = data.user as {
             discordId?: string;
@@ -105,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [checkShield]);
 
   // Chargement initial + synchronisation lors d'une suspension automatique
   useEffect(() => {
@@ -131,14 +188,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error("[Auth] Erreur logout:", err);
     }
     setUser(null);
+    await checkShield();
     navigate({ to: "/" });
-  }, [navigate]);
+  }, [checkShield, navigate]);
 
   const refreshUser = useCallback(async () => {
     await fetchUser();
-    // Déclencher le chargement depuis le cloud pour les profils
-    // Note: on utilise un event personnalisé pour notifier le ProfileProvider
-    // On utilise setTimeout pour laisser le temps au state de se mettre à jour
     setTimeout(() => {
       window.dispatchEvent(
         new CustomEvent("nocturia:auth-changed", { detail: { authenticated: true } }),
@@ -149,13 +204,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       user,
+      shieldBan,
       loading,
       isAuthenticated: Boolean(user),
       signInWithDiscord,
       signOut,
       refreshUser,
     }),
-    [user, loading, signInWithDiscord, signOut, refreshUser],
+    [user, shieldBan, loading, signInWithDiscord, signOut, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

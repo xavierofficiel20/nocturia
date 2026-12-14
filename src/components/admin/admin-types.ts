@@ -28,6 +28,8 @@ import type {
   AdminBotStatus,
 } from "@/lib/admin-bots";
 
+import type { BanShieldRecord } from "@/lib/ip-ban";
+
 export type AdminWorkspaceId =
   "overview" | "analytics" | "users" | "moderation" | "health" | "site" | "features" | "audit";
 
@@ -39,6 +41,7 @@ export type {
   AdminBotReport,
   AdminBotsStatePayload,
   AdminBotStatus,
+  BanShieldRecord,
   ModerationAlert,
   ModerationAlertStatus,
   ModerationBotConfig,
@@ -61,6 +64,9 @@ export interface AdminUserRow {
   lastLoginAt: string | null;
   isBanned: boolean;
   banReason: string | null;
+  banCleanReason?: string | null;
+  banDurationLabel?: string | null;
+  banExpiresAt?: string | null;
   bannedAt: string | null;
   profilesCount: number;
   historyCount: number;

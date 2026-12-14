@@ -6,6 +6,7 @@ import {
   isContentSuspensionActive,
   type ContentSuspensionRecord,
 } from "./content-safety";
+import { getDeviceFingerprint } from "./device-fingerprint";
 
 const STORAGE_KEY = "nocturia.content_suspension.v1";
 
@@ -52,15 +53,12 @@ function readStoredSuspension(): ContentSuspensionRecord | null {
       expiresAt: parsed.expiresAt,
       durationMs: typeof parsed.durationMs === "number" ? parsed.durationMs : 3_600_000,
       durationLabel: typeof parsed.durationLabel === "string" ? parsed.durationLabel : "1 heure",
-      funnyMessage:
-        typeof parsed.funnyMessage === "string"
-          ? parsed.funnyMessage
-          : "Le site n'est pas un endroit pour se vider :)",
       officialReason:
         typeof parsed.officialReason === "string"
           ? parsed.officialReason
           : "Non-respect de l'utilisation du site",
       query: typeof parsed.query === "string" ? parsed.query : null,
+      syncedWithServer: Boolean(parsed.syncedWithServer),
     };
   } catch {
     return null;
@@ -129,23 +127,25 @@ async function applyAccountSuspensionNow(opts: {
   let record = buildContentSuspensionRecord(Date.now(), opts.query);
 
   try {
+    const fingerprint = await getDeviceFingerprint();
     const res = await fetch("/api/auth/content-violation", {
       method: "POST",
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
         "X-Requested-With": "Nocturia-Client",
+        ...(fingerprint ? { "X-Nocturia-FP": fingerprint } : {}),
       },
       body: JSON.stringify({
         query: opts.query ?? undefined,
         animeId: opts.animeId ?? undefined,
+        fingerprint: fingerprint ?? undefined,
       }),
     });
     if (res.ok) {
       const payload = (await res.json()) as {
         expiresAt?: string;
         startedAt?: string;
-        funnyMessage?: string;
         officialReason?: string;
         durationLabel?: string;
         accountSuspended?: boolean;
@@ -155,10 +155,12 @@ async function applyAccountSuspensionNow(opts: {
           ...record,
           startedAt: payload.startedAt,
           expiresAt: payload.expiresAt,
-          funnyMessage: payload.funnyMessage ?? record.funnyMessage,
           officialReason: payload.officialReason ?? record.officialReason,
           durationLabel: payload.durationLabel ?? record.durationLabel,
+          syncedWithServer: true,
         };
+      } else {
+        record = { ...record, syncedWithServer: true };
       }
       if (payload.accountSuspended && typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("nocturia:content-suspension-applied"));
@@ -217,6 +219,27 @@ export function scheduleContentViolationSuspension(opts: {
   }, CONTENT_SUSPENSION_DELAY_MS);
 
   return triggerAtMs;
+}
+
+export function clearLocalContentSuspension(options?: { onlyIfSynced?: boolean }): void {
+  ensureHydrated();
+  if (typeof window === "undefined") return;
+  if (
+    options?.onlyIfSynced &&
+    snapshot.activeSuspension &&
+    !snapshot.activeSuspension.syncedWithServer
+  ) {
+    return;
+  }
+  if (expiryTimer) {
+    clearTimeout(expiryTimer);
+    expiryTimer = null;
+  }
+  writeStoredSuspension(null);
+  if (snapshot.activeSuspension !== null) {
+    snapshot = { ...snapshot, activeSuspension: null };
+    emit();
+  }
 }
 
 export function getContentSuspensionSnapshot(): ContentSuspensionSnapshot {

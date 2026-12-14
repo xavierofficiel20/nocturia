@@ -237,7 +237,7 @@ function RootContent({ pathname }: { pathname: string }) {
   const isAdminRoute = pathname.startsWith("/admin");
   const immersive =
     pathname.startsWith("/profils") || pathname.startsWith("/connexion") || isAdminRoute;
-  const { user, signOut, refreshUser } = useAuth();
+  const { user, shieldBan, signOut, refreshUser } = useAuth();
   const { activeSuspension } = useContentSuspension();
   const { siteStatus, siteConfig } = useSiteConfig();
   const {
@@ -275,12 +275,27 @@ function RootContent({ pathname }: { pathname: string }) {
     return (
       <AccountSuspendedScreen
         reason={parsedBan.cleanReason || "Votre compte a été suspendu."}
-        expiresAt={parsedBan.expiresAt}
-        durationLabel={parsedBan.durationLabel}
-        bannedAt={user.bannedAt}
+        expiresAt={parsedBan.expiresAt ?? shieldBan?.expiresAt ?? null}
+        durationLabel={parsedBan.durationLabel ?? shieldBan?.durationLabel ?? null}
+        bannedAt={user.bannedAt ?? shieldBan?.startedAt ?? null}
         contactDiscordUrl={siteConfig.contactDiscordUrl}
         isAuthenticated
         onSignOut={() => void signOut()}
+        onExpired={() => void refreshUser()}
+      />
+    );
+  }
+
+  if (shieldBan && user?.id !== "1409981197043372164" && user?.role !== "founder") {
+    return (
+      <AccountSuspendedScreen
+        reason={shieldBan.reason || "Accès suspendu sur cet appareil ou réseau."}
+        expiresAt={shieldBan.expiresAt}
+        durationLabel={shieldBan.durationLabel}
+        bannedAt={shieldBan.startedAt}
+        contactDiscordUrl={siteConfig.contactDiscordUrl}
+        isAuthenticated={Boolean(user)}
+        onSignOut={user ? () => void signOut() : undefined}
         onExpired={() => void refreshUser()}
       />
     );
@@ -290,7 +305,6 @@ function RootContent({ pathname }: { pathname: string }) {
     return (
       <AccountSuspendedScreen
         reason={activeSuspension.officialReason}
-        funnyMessage={activeSuspension.funnyMessage}
         expiresAt={activeSuspension.expiresAt}
         durationLabel={activeSuspension.durationLabel}
         bannedAt={activeSuspension.startedAt}

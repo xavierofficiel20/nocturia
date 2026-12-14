@@ -30,7 +30,6 @@ export const BLOCKED_CONTENT_COPY = {
   submessage:
     "Nocturia est un espace dédié à l'animation japonaise grand public. Ce contenu a été automatiquement bloqué par notre filtre de protection.",
   suspensionWarningPrefix: "Suspension automatique du compte (1 heure) dans",
-  suspensionFunnyMessage: "Le site n'est pas un endroit pour se vider :)",
   suspensionOfficialReason: "Non-respect de l'utilisation du site",
   suspensionDurationLabel: "1 heure",
 } as const;
@@ -40,9 +39,9 @@ export interface ContentSuspensionRecord {
   expiresAt: string;
   durationMs: number;
   durationLabel: string;
-  funnyMessage: string;
   officialReason: string;
   query?: string | null;
+  syncedWithServer?: boolean;
 }
 
 export function buildContentSuspensionRecord(
@@ -56,9 +55,9 @@ export function buildContentSuspensionRecord(
     expiresAt,
     durationMs: CONTENT_SUSPENSION_DURATION_MS,
     durationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
-    funnyMessage: BLOCKED_CONTENT_COPY.suspensionFunnyMessage,
     officialReason: BLOCKED_CONTENT_COPY.suspensionOfficialReason,
     query: query ? query.trim().slice(0, 120) : null,
+    syncedWithServer: false,
   };
 }
 
@@ -99,29 +98,28 @@ export function formatSuspensionCountdown(
 }
 
 export function buildServerContentViolationReason(): string {
-  return `${BLOCKED_CONTENT_COPY.suspensionOfficialReason} — ${BLOCKED_CONTENT_COPY.suspensionFunnyMessage}`;
+  return BLOCKED_CONTENT_COPY.suspensionOfficialReason;
 }
+
+const LEGACY_PREVENTION_QUOTE = "Le site n'est pas un endroit pour se vider :)";
 
 export function splitSuspensionReasonDetails(cleanReason: string | null | undefined): {
   officialReason: string;
-  funnyMessage: string | null;
 } {
   const raw = (cleanReason ?? "").trim();
   if (!raw) {
-    return { officialReason: "Votre compte a été suspendu.", funnyMessage: null };
+    return { officialReason: "Votre compte a été suspendu." };
   }
-  const funny = BLOCKED_CONTENT_COPY.suspensionFunnyMessage;
-  if (raw.includes(funny)) {
+  if (raw.includes(LEGACY_PREVENTION_QUOTE)) {
     const stripped = raw
-      .replace(funny, "")
+      .replace(LEGACY_PREVENTION_QUOTE, "")
       .replace(/[—–-]\s*$/, "")
       .trim();
     return {
       officialReason: stripped || BLOCKED_CONTENT_COPY.suspensionOfficialReason,
-      funnyMessage: funny,
     };
   }
-  return { officialReason: raw, funnyMessage: null };
+  return { officialReason: raw };
 }
 
 /**

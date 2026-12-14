@@ -200,19 +200,21 @@ export function formatDurationLabel(durationMs: number | null): string {
   return days <= 1 ? "24 heures" : `${days} jours`;
 }
 
-const BOT_BAN_PREFIX_REGEX = /^\[Bot Modération · ([^·\]]+?)(?: · fin ([0-9T:.+-]+Z))?\]\s*/i;
+const BOT_BAN_PREFIX_REGEX =
+  /^\[(?:Bot Modération|Administration|Suspension) · ([^·\]]+?)(?: · fin ([0-9T:.+-]+Z))?\]\s*/i;
 
 export function formatTimedBanReason(
   summary: string,
   durationMs: number | null,
   expiresAtIso: string | null,
+  sourceLabel = "Bot Modération",
 ): string {
   const cleanSummary = summary.trim().replace(/\s+/g, " ").slice(0, 210);
   const label = formatDurationLabel(durationMs);
   if (durationMs === 0 || !expiresAtIso) {
-    return `[Bot Modération · ${label}] ${cleanSummary}`.slice(0, 300);
+    return `[${sourceLabel} · ${label}] ${cleanSummary}`.slice(0, 300);
   }
-  return `[Bot Modération · ${label} · fin ${expiresAtIso}] ${cleanSummary}`.slice(0, 300);
+  return `[${sourceLabel} · ${label} · fin ${expiresAtIso}] ${cleanSummary}`.slice(0, 300);
 }
 
 export interface ParsedTimedSuspension {

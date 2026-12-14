@@ -391,3 +391,69 @@ test("server moderation workflow scans logs, auto-suspends offender, creates unr
   const fetched = await getModerationBotState();
   assert.equal(fetched.config.sensitivity, "strict");
 });
+
+test("manual admin suspensions parse timed prefixes and unsuspendUserFromModeration clears active suspensions and shield", async () => {
+  const { resetAdminRuntimeStateForTests } = await import("./admin.routes");
+  const {
+    clearModerationSuspensionsForUser,
+    getModerationBotState,
+    recordManualAdminSuspension,
+    unsuspendUserFromModeration,
+  } = await import("./moderation-bot.server");
+  const { registerBanShield, listBanShieldRecords } = await import("./ip-ban.server");
+
+  resetAdminRuntimeStateForTests();
+
+  const targetId = "444444444444444449";
+  const expiresAt = "2026-12-15T12:00:00.000Z";
+  const adminFormatted = formatTimedBanReason(
+    "Non-respect du règlement",
+    24 * HOUR_MS,
+    expiresAt,
+    "Administration",
+  );
+  const parsedAdmin = parseTimedSuspension(adminFormatted);
+  assert.equal(parsedAdmin.isBotSuspension, true);
+  assert.equal(parsedAdmin.durationLabel, "24 heures");
+  assert.equal(parsedAdmin.expiresAt, expiresAt);
+  assert.equal(parsedAdmin.cleanReason, "Non-respect du règlement");
+
+  await registerBanShield({
+    discordId: targetId,
+    username: "manual_target",
+    ips: ["203.0.113.55"],
+    reason: "Non-respect du règlement",
+    bannedBy: "Founder",
+    startedAt: "2026-12-14T12:00:00.000Z",
+    expiresAt,
+    durationLabel: "24 heures",
+  });
+  await recordManualAdminSuspension({
+    discordId: targetId,
+    username: "manual_target",
+    durationMs: 24 * HOUR_MS,
+    startedAt: "2026-12-14T12:00:00.000Z",
+    expiresAt,
+    durationLabel: "24 heures",
+    reason: "Non-respect du règlement",
+    actorName: "Founder",
+  });
+
+  let modState = await getModerationBotState();
+  assert.equal(modState.activeSuspensions.length, 1);
+  assert.equal((await listBanShieldRecords()).records.length, 1);
+
+  const unsuspendRes = await unsuspendUserFromModeration({
+    discordId: targetId,
+    actorName: "Founder",
+  });
+  assert.equal(unsuspendRes.ok, true);
+
+  modState = await getModerationBotState();
+  assert.equal(modState.activeSuspensions.length, 0);
+  assert.equal((await listBanShieldRecords()).records.length, 0);
+
+  // Calling clearModerationSuspensionsForUser directly when empty is a safe no-op
+  const noop = await clearModerationSuspensionsForUser(targetId, "Founder");
+  assert.equal(noop, false);
+});

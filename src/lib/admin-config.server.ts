@@ -22,10 +22,12 @@ export interface AdminConfigStorageStatus {
 
 const MODERATION_STATE_KEY = "__moderation_bot_state";
 const ADMIN_BOTS_STATE_KEY = "__admin_bots_state";
+const BAN_SHIELD_STATE_KEY = "__ban_shield_state";
 
 let ADMIN_CONFIG: Record<string, AdminFeatureValue> = getDefaultFeatureValues();
 let MODERATION_BLOB: Record<string, unknown> | null = null;
 let ADMIN_BOTS_BLOB: Record<string, unknown> | null = null;
+let BAN_SHIELD_BLOB: Record<string, unknown> | null = null;
 let ADMIN_CONFIG_META: AdminConfigMeta = {
   updatedAt: null,
   updatedBy: null,
@@ -42,6 +44,7 @@ export function resetAdminConfigStateForTests(): void {
   ADMIN_CONFIG = getDefaultFeatureValues();
   MODERATION_BLOB = null;
   ADMIN_BOTS_BLOB = null;
+  BAN_SHIELD_BLOB = null;
   ADMIN_CONFIG_META = {
     updatedAt: null,
     updatedBy: null,
@@ -123,6 +126,10 @@ export async function ensureAdminConfigLoaded(): Promise<void> {
     if (rawAdminBots && typeof rawAdminBots === "object" && !Array.isArray(rawAdminBots)) {
       ADMIN_BOTS_BLOB = rawAdminBots as Record<string, unknown>;
     }
+    const rawBanShield = rawValues[BAN_SHIELD_STATE_KEY];
+    if (rawBanShield && typeof rawBanShield === "object" && !Array.isArray(rawBanShield)) {
+      BAN_SHIELD_BLOB = rawBanShield as Record<string, unknown>;
+    }
     const { validPatch } = validateFeaturePatch(rawValues, true);
     ADMIN_CONFIG = { ...getDefaultFeatureValues(), ...validPatch };
     ADMIN_CONFIG_META = {
@@ -156,6 +163,7 @@ export async function saveAdminConfigToDb(): Promise<AdminConfigStorageStatus> {
     ...ADMIN_CONFIG,
     ...(MODERATION_BLOB ? { [MODERATION_STATE_KEY]: MODERATION_BLOB } : {}),
     ...(ADMIN_BOTS_BLOB ? { [ADMIN_BOTS_STATE_KEY]: ADMIN_BOTS_BLOB } : {}),
+    ...(BAN_SHIELD_BLOB ? { [BAN_SHIELD_STATE_KEY]: BAN_SHIELD_BLOB } : {}),
   };
 
   try {
@@ -246,6 +254,36 @@ export async function savePersistedAdminBotsBlob(
 ): Promise<AdminConfigStorageStatus> {
   await ensureAdminConfigLoaded();
   ADMIN_BOTS_BLOB = blob;
+  if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
+    return lastStorageStatus;
+  }
+  if (actorName && !ADMIN_CONFIG_META.updatedBy) {
+    ADMIN_CONFIG_META = {
+      ...ADMIN_CONFIG_META,
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return saveAdminConfigToDb();
+}
+
+export async function loadPersistedBanShieldBlob(): Promise<{
+  blob: Record<string, unknown> | null;
+  storage: "supabase" | "memory";
+}> {
+  await ensureAdminConfigLoaded();
+  return {
+    blob: BAN_SHIELD_BLOB,
+    storage: lastStorageStatus.persisted ? "supabase" : "memory",
+  };
+}
+
+export async function savePersistedBanShieldBlob(
+  blob: Record<string, unknown>,
+  actorName?: string,
+): Promise<AdminConfigStorageStatus> {
+  await ensureAdminConfigLoaded();
+  BAN_SHIELD_BLOB = blob;
   if (getOptionalSupabaseServer() && !adminConfigHydratedFromDb) {
     return lastStorageStatus;
   }

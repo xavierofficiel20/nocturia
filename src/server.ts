@@ -16,6 +16,9 @@ import { handleProFeaturesRoutes } from "./lib/pro-features.routes";
 import { handleSeoRoutes } from "./lib/seo.routes";
 import { GOOGLE_VERIFICATION_BODY, GOOGLE_VERIFICATION_FILENAME } from "./lib/seo";
 import { logSiteActivity } from "./lib/site-logger.server";
+import { getSessionFromRequest } from "./lib/auth.server";
+import { OWNER_DISCORD_ID } from "./lib/admin-features";
+import { handleSecurityRoutes, inspectRequestBanShield } from "./lib/ip-ban.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -66,6 +69,15 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+function isExemptFromApiBanGate(pathname: string): boolean {
+  if (!pathname.startsWith("/api/")) return true;
+  if (pathname === "/api/security/shield") return true;
+  if (pathname.startsWith("/api/auth/")) return true;
+  if (pathname === "/api/site/status" || pathname === "/api/site/config") return true;
+  if (pathname.startsWith("/api/admin/")) return true;
+  return false;
+}
+
 // Hosting compresses every response at the edge. Never compress a body (gzip, brotli,
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
@@ -79,6 +91,40 @@ export default {
           status: 200,
           headers: { "content-type": "text/html; charset=utf-8" },
         });
+      }
+
+      // 0a. Bouclier anti-contournement IP / VPN / empreinte (/api/security/shield)
+      const securityResponse = await handleSecurityRoutes(request);
+      if (securityResponse) return securityResponse;
+
+      // 0a-bis. Blocage strict des routes API métier pour toute IP ou empreinte bannie
+      if (!isExemptFromApiBanGate(url.pathname)) {
+        const session = getSessionFromRequest(request);
+        const isOwner = session?.discordId === OWNER_DISCORD_ID;
+        if (!isOwner) {
+          const shield = await inspectRequestBanShield(request, {
+            discordId: session?.discordId ?? null,
+          });
+          if (shield.banned && shield.record) {
+            const headers: Record<string, string> = {
+              "Content-Type": "application/json",
+              "Cache-Control": "no-store",
+            };
+            if (shield.setCookieHeader) {
+              headers["Set-Cookie"] = shield.setCookieHeader;
+            }
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                banned: true,
+                error: "Accès suspendu",
+                reason: shield.record.reason,
+                expiresAt: shield.record.expiresAt,
+              }),
+              { status: 403, headers },
+            );
+          }
+        }
       }
 
       // 0b. Routes SEO : robots.txt, sitemap.xml, sitemap-pages.xml, sitemap-animes-N.xml

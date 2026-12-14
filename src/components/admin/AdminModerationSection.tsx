@@ -70,6 +70,7 @@ interface AdminModerationSectionProps {
     addToWhitelist?: boolean;
   }) => void;
   onTimedSuspend: (params: { discordId: string; durationMs: number; reason?: string }) => void;
+  onUnsuspendUser: (discordId: string) => void;
   onUpdateConfig: (patch: Partial<ModerationBotConfig>) => void;
   onInspectUser: (discordId: string) => void;
 }
@@ -180,6 +181,7 @@ export function AdminModerationSection({
   onMarkAllRead,
   onAlertAction,
   onTimedSuspend,
+  onUnsuspendUser,
   onUpdateConfig,
   onInspectUser,
 }: AdminModerationSectionProps) {
@@ -264,6 +266,44 @@ export function AdminModerationSection({
     () => new Set(activeSuspensions.map((s) => s.discordId)),
     [activeSuspensions],
   );
+
+  const bannedUserIds = useMemo(
+    () => new Set(users.filter((u) => u.isBanned).map((u) => u.discordId)),
+    [users],
+  );
+
+  const effectiveActiveSuspensions = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        discordId: string;
+        username: string;
+        durationLabel: string;
+        expiresAt: string | null;
+        reason: string;
+      }
+    >();
+    for (const item of activeSuspensions) {
+      map.set(item.discordId, {
+        discordId: item.discordId,
+        username: item.username,
+        durationLabel: item.durationLabel,
+        expiresAt: item.expiresAt,
+        reason: item.reason,
+      });
+    }
+    for (const u of users) {
+      if (!u.isBanned || map.has(u.discordId)) continue;
+      map.set(u.discordId, {
+        discordId: u.discordId,
+        username: u.username,
+        durationLabel: u.banDurationLabel ?? "Permanente",
+        expiresAt: u.banExpiresAt ?? null,
+        reason: u.banCleanReason ?? u.banReason ?? "Compte suspendu",
+      });
+    }
+    return [...map.values()];
+  }, [activeSuspensions, users]);
 
   const userNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -406,15 +446,15 @@ export function AdminModerationSection({
         </div>
 
         <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
-          <p className="text-xs font-medium text-zinc-400">Suspensions bot actives</p>
+          <p className="text-xs font-medium text-zinc-400">Suspensions actives</p>
           <p
             className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-              stats.activeSuspensions > 0 ? "text-amber-300" : "text-white"
+              effectiveActiveSuspensions.length > 0 ? "text-amber-300" : "text-white"
             }`}
           >
-            {loading && !moderation ? "…" : formatNum(stats.activeSuspensions)}
+            {loading && !moderation ? "…" : formatNum(effectiveActiveSuspensions.length)}
           </p>
-          <p className="mt-1 text-[11px] text-zinc-500">Membres &amp; Staff · levée automatique</p>
+          <p className="mt-1 text-[11px] text-zinc-500">Membres &amp; Staff · levée synchronisée</p>
         </div>
 
         <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
@@ -637,7 +677,10 @@ export function AdminModerationSection({
                 [
                   { id: "all" as const, label: "Toutes" },
                   { id: "unread" as const, label: `Non lues (${stats.unreadAlerts})` },
-                  { id: "suspended" as const, label: `Suspendus (${stats.activeSuspensions})` },
+                  {
+                    id: "suspended" as const,
+                    label: `Suspendus (${effectiveActiveSuspensions.length})`,
+                  },
                   { id: "resolved" as const, label: "Résolues / Faux positifs" },
                 ] as const
               ).map((f) => (
@@ -669,6 +712,52 @@ export function AdminModerationSection({
             </div>
           </div>
 
+          {effectiveActiveSuspensions.length > 0 ? (
+            <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.04] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-200">
+                  Suspensions en cours ({effectiveActiveSuspensions.length})
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Arrêter une suspension débloque immédiatement le compte, le bouclier IP et la
+                  session.
+                </p>
+              </div>
+              <ul className="mt-3 divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#101016]">
+                {effectiveActiveSuspensions.map((item) => (
+                  <li
+                    key={item.discordId}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-white">
+                        {item.username}{" "}
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          · {item.discordId}
+                        </span>
+                      </p>
+                      <p className="truncate text-[11px] text-zinc-400">
+                        {item.durationLabel}
+                        {item.expiresAt
+                          ? ` (${formatRemainingTime(item.expiresAt)})`
+                          : " · Permanente"}{" "}
+                        — {item.reason}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onUnsuspendUser(item.discordId)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />
+                      <span>Arrêter la suspension</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {filteredAlerts.length === 0 ? (
             <div className="rounded-xl border border-white/[0.08] bg-[#101016] px-6 py-12 text-center">
               <ShieldCheck className="mx-auto h-8 w-8 text-emerald-400/80" />
@@ -699,9 +788,9 @@ export function AdminModerationSection({
               {filteredAlerts.map((alert) => {
                 const isBusy = busyAlertId === alert.id;
                 const isActiveSuspension =
-                  alert.actionTaken === "suspended" &&
-                  alert.status === "active" &&
-                  activeSuspendedIds.has(alert.discordId);
+                  (activeSuspendedIds.has(alert.discordId) || bannedUserIds.has(alert.discordId)) &&
+                  alert.status !== "false_positive" &&
+                  alert.status !== "expired";
                 const selectedExtendMs =
                   extendChoiceByAlert[alert.id] ?? alert.durationMs ?? DURATION_PRESETS[2].ms;
 
@@ -820,7 +909,7 @@ export function AdminModerationSection({
                               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
                             >
                               <UserCheck className="h-3.5 w-3.5" />
-                              <span>Lever la suspension</span>
+                              <span>Arrêter la suspension</span>
                             </button>
                           ) : null}
 
@@ -1044,21 +1133,42 @@ export function AdminModerationSection({
                           >
                             Analyser
                           </button>
-                          {!item.protectedReason && !item.isCurrentlyBanned ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSuspendTarget(item);
-                                setSuspendDurationMs(
-                                  item.recommendedDurationMs ?? DURATION_PRESETS[2].ms,
-                                );
-                                setSuspendReason(item.signals.length > 0 ? item.summary : "");
-                              }}
-                              className="h-7 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 text-[11px] font-medium text-red-300 transition-colors hover:bg-red-500/20"
-                            >
-                              Suspendre
-                            </button>
-                          ) : null}
+                          {(() => {
+                            const isAccountSuspended =
+                              item.isCurrentlyBanned ||
+                              activeSuspendedIds.has(item.discordId) ||
+                              bannedUserIds.has(item.discordId);
+                            if (isAccountSuspended) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => onUnsuspendUser(item.discordId)}
+                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 text-[11px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                                >
+                                  <UserCheck className="h-3 w-3" />
+                                  <span>Arrêter la suspension</span>
+                                </button>
+                              );
+                            }
+                            if (!item.protectedReason) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSuspendTarget(item);
+                                    setSuspendDurationMs(
+                                      item.recommendedDurationMs ?? DURATION_PRESETS[2].ms,
+                                    );
+                                    setSuspendReason(item.signals.length > 0 ? item.summary : "");
+                                  }}
+                                  className="h-7 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 text-[11px] font-medium text-red-300 transition-colors hover:bg-red-500/20"
+                                >
+                                  Suspendre
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
                           <button
                             type="button"
                             onClick={() => onInspectUser(item.discordId)}

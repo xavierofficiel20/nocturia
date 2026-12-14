@@ -28,8 +28,9 @@ import {
   buildServerContentViolationReason,
   isBlockedAdultSearchQuery,
 } from "./content-safety";
-import { formatTimedBanReason } from "./moderation-bot";
+import { formatTimedBanReason, parseTimedSuspension } from "./moderation-bot";
 import { OWNER_DISCORD_ID } from "./admin-features";
+import { inspectRequestBanShield, observeUserNetwork, registerBanShield } from "./ip-ban.server";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -50,8 +51,10 @@ function htmlResponse(html: string, status = 200): Response {
 }
 
 function redirectResponse(url: string, cookies: string[] = []): Response {
-  const headers: Record<string, string> = { Location: url };
-  if (cookies.length) headers["Set-Cookie"] = cookies.join(", ");
+  const headers = new Headers({ Location: url });
+  for (const cookie of cookies) {
+    if (cookie) headers.append("Set-Cookie", cookie);
+  }
   return new Response(null, { status: 302, headers });
 }
 
@@ -167,6 +170,15 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
   // Créer le cookie de session
   const sessionCookie = createSessionCookie(discordUser);
   const clearStateCookie = createClearStateCookie();
+  const cookiesToSet = [sessionCookie, clearStateCookie];
+
+  if (discordUser.id !== OWNER_DISCORD_ID) {
+    await observeUserNetwork(request, discordUser.id);
+    const shield = await inspectRequestBanShield(request, { discordId: discordUser.id });
+    if (shield.banned && shield.setCookieHeader) {
+      cookiesToSet.push(shield.setCookieHeader);
+    }
+  }
 
   logSiteActivity({
     category: "auth",
@@ -181,7 +193,7 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
   });
 
   // Rediriger vers /profil
-  return redirectResponse("/profil", [sessionCookie, clearStateCookie]);
+  return redirectResponse("/profil", cookiesToSet);
 }
 
 /* ------------------------------------------------------------------ */
@@ -216,24 +228,63 @@ export async function handleAuthMe(request: Request): Promise<Response> {
           banReason = data?.ban_reason ?? null;
           bannedAt = data?.banned_at ?? null;
         }
+        const parsed = parseTimedSuspension(banReason);
+        const { cookieHeader } = await registerBanShield({
+          discordId: session.discordId,
+          username: session.globalName ?? session.username,
+          reason: parsed.cleanReason || "Votre compte a été suspendu.",
+          bannedBy: "Modération Nocturia",
+          startedAt: bannedAt ?? undefined,
+          expiresAt: parsed.expiresAt,
+          durationLabel: parsed.durationLabel,
+          request,
+        });
+        return jsonResponse(
+          {
+            authenticated: false,
+            banned: true,
+            user: {
+              ...sanitizeSessionPayload(session),
+              role: session.discordId === OWNER_DISCORD_ID ? "founder" : "user",
+              isBanned: true,
+              banReason,
+              bannedAt,
+            },
+          },
+          200,
+          cookieHeader ? { "Set-Cookie": cookieHeader, "Cache-Control": "no-store" } : {},
+        );
       }
-      return jsonResponse(
-        {
-          authenticated: false,
-          banned: true,
-          user: session
-            ? {
-                ...sanitizeSessionPayload(session),
-                role: session.discordId === "1409981197043372164" ? "founder" : "user",
-                isBanned: true,
-                banReason,
-                bannedAt,
-              }
-            : null,
-        },
-        200,
-      );
+      return jsonResponse({ authenticated: false, banned: true, user: null }, 200);
     }
+
+    if (result.user) {
+      if (result.user.role !== "founder" && result.user.discordId !== OWNER_DISCORD_ID) {
+        await observeUserNetwork(request, result.user.discordId);
+        const shield = await inspectRequestBanShield(request, {
+          discordId: result.user.discordId,
+        });
+        if (shield.banned && shield.record) {
+          return jsonResponse(
+            {
+              authenticated: false,
+              banned: true,
+              user: {
+                ...result.user,
+                isBanned: true,
+                banReason: shield.record.reason,
+                bannedAt: shield.record.startedAt,
+              },
+            },
+            200,
+            shield.setCookieHeader
+              ? { "Set-Cookie": shield.setCookieHeader, "Cache-Control": "no-store" }
+              : { "Cache-Control": "no-store" },
+          );
+        }
+      }
+    }
+
     return jsonResponse({ authenticated: Boolean(result.user), user: result.user }, 200);
   } catch (err) {
     console.error("[Auth Routes] Erreur handleAuthMe:", err);
@@ -289,9 +340,9 @@ export async function handleContentViolation(request: Request): Promise<Response
     return jsonResponse({ ok: false, error: "Origine non autorisée" }, 403);
   }
 
-  let body: { query?: unknown; animeId?: unknown } = {};
+  let body: { query?: unknown; animeId?: unknown; fingerprint?: unknown } = {};
   try {
-    body = (await request.json()) as { query?: unknown; animeId?: unknown };
+    body = (await request.json()) as { query?: unknown; animeId?: unknown; fingerprint?: unknown };
   } catch {
     return jsonResponse({ ok: false, error: "Corps JSON invalide" }, 400);
   }
@@ -355,6 +406,28 @@ export async function handleContentViolation(request: Request): Promise<Response
     });
   }
 
+  // Enregistre toujours le bannissement IP + empreinte matérielle (même sans compte connecté)
+  let shieldCookie: string | null = null;
+  if (session?.discordId !== OWNER_DISCORD_ID) {
+    const shieldReg = await registerBanShield({
+      discordId: session?.discordId ?? null,
+      username: session ? (session.globalName ?? session.username) : "Visiteur",
+      reason: BLOCKED_CONTENT_COPY.suspensionOfficialReason,
+      bannedBy: "content-safety-bot",
+      startedAt,
+      expiresAt,
+      durationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
+      request,
+      explicitFp: body.fingerprint,
+    });
+    shieldCookie = shieldReg.cookieHeader;
+  }
+
+  const responseHeaders: Record<string, string> = { "Cache-Control": "no-store" };
+  if (shieldCookie) {
+    responseHeaders["Set-Cookie"] = shieldCookie;
+  }
+
   return jsonResponse(
     {
       ok: true,
@@ -364,11 +437,10 @@ export async function handleContentViolation(request: Request): Promise<Response
       expiresAt,
       durationMs: CONTENT_SUSPENSION_DURATION_MS,
       durationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
-      funnyMessage: BLOCKED_CONTENT_COPY.suspensionFunnyMessage,
       officialReason: BLOCKED_CONTENT_COPY.suspensionOfficialReason,
     },
     200,
-    { "Cache-Control": "no-store" },
+    responseHeaders,
   );
 }
 

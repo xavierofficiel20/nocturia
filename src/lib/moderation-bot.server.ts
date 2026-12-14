@@ -20,6 +20,7 @@ import {
 } from "./moderation-bot";
 import { logSiteActivity, readSiteActivityLogs } from "./site-logger.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
+import { liftBanShield, registerBanShield } from "./ip-ban.server";
 
 interface ModerationPersistedStore {
   config: ModerationBotConfig;
@@ -151,46 +152,159 @@ async function applyUserBanInDb(params: {
 }): Promise<boolean> {
   if (params.discordId === OWNER_DISCORD_ID) return false;
   const supabase = getOptionalSupabaseServer();
-  if (!supabase) return true;
-  const nowIso = new Date().toISOString();
-  const { error } = await supabase
-    .from("users")
-    .update({
-      is_banned: true,
-      ban_reason: params.reason.slice(0, 300),
-      banned_at: nowIso,
-      banned_by: params.actorId,
-      force_logout_at: nowIso,
-      updated_at: nowIso,
-    })
-    .eq("discord_id", params.discordId)
-    .neq("role", "founder");
-  if (error) {
-    console.error("[Moderation Bot] Échec suspension utilisateur:", error.message);
-    return false;
+  const parsed = parseTimedSuspension(params.reason);
+  if (supabase) {
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase
+      .from("users")
+      .update({
+        is_banned: true,
+        ban_reason: params.reason.slice(0, 300),
+        banned_at: nowIso,
+        banned_by: params.actorId,
+        force_logout_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("discord_id", params.discordId)
+      .neq("role", "founder");
+    if (error) {
+      console.error("[Moderation Bot] Échec suspension utilisateur:", error.message);
+      return false;
+    }
   }
+  await registerBanShield({
+    discordId: params.discordId,
+    reason: parsed.cleanReason || "Suspension automatique",
+    bannedBy: params.actorId,
+    expiresAt: parsed.expiresAt,
+    durationLabel: parsed.durationLabel,
+  });
   return true;
 }
 
-async function liftUserBanInDb(discordId: string): Promise<boolean> {
+async function liftUserBanInDb(discordId: string, actorName = "Bot Modération"): Promise<boolean> {
   const supabase = getOptionalSupabaseServer();
-  if (!supabase) return true;
-  const nowIso = new Date().toISOString();
-  const { error } = await supabase
-    .from("users")
-    .update({
-      is_banned: false,
-      ban_reason: null,
-      banned_at: null,
-      banned_by: null,
-      updated_at: nowIso,
-    })
-    .eq("discord_id", discordId);
-  if (error) {
-    console.error("[Moderation Bot] Échec levée suspension:", error.message);
-    return false;
+  if (supabase) {
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase
+      .from("users")
+      .update({
+        is_banned: false,
+        ban_reason: null,
+        banned_at: null,
+        banned_by: null,
+        updated_at: nowIso,
+      })
+      .eq("discord_id", discordId);
+    if (error) {
+      console.error("[Moderation Bot] Échec levée suspension:", error.message);
+      return false;
+    }
   }
+  await liftBanShield({ discordId }, actorName);
   return true;
+}
+
+export async function recordManualAdminSuspension(params: {
+  discordId: string;
+  username: string;
+  durationMs: number | null;
+  startedAt: string;
+  expiresAt: string | null;
+  durationLabel: string;
+  reason: string;
+  actorName: string;
+}): Promise<void> {
+  if (!params.discordId || params.discordId === OWNER_DISCORD_ID) return;
+  await ensureHydrated();
+
+  store.activeSuspensions = store.activeSuspensions.filter(
+    (item) => item.discordId !== params.discordId,
+  );
+  store.activeSuspensions.unshift({
+    discordId: params.discordId,
+    username: params.username || params.discordId,
+    alertId: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    startedAt: params.startedAt,
+    expiresAt: params.expiresAt,
+    durationMs: params.durationMs,
+    durationLabel: params.durationLabel,
+    reason: params.reason,
+  });
+  store.activeSuspensions = store.activeSuspensions.slice(0, 200);
+
+  const cachedEval = lastEvaluationsCache.find((e) => e.discordId === params.discordId);
+  if (cachedEval) {
+    cachedEval.isCurrentlyBanned = true;
+  }
+
+  await persistStore(params.actorName);
+}
+
+export async function clearModerationSuspensionsForUser(
+  discordId: string,
+  actorName: string,
+): Promise<boolean> {
+  if (!discordId) return false;
+  await ensureHydrated();
+
+  const nowIso = new Date().toISOString();
+  let changed = false;
+
+  const nextSuspensions = store.activeSuspensions.filter((item) => item.discordId !== discordId);
+  if (nextSuspensions.length !== store.activeSuspensions.length) {
+    store.activeSuspensions = nextSuspensions;
+    changed = true;
+  }
+
+  for (const alert of store.alerts) {
+    if (
+      alert.discordId === discordId &&
+      (alert.status === "active" || alert.status === "acknowledged")
+    ) {
+      alert.read = true;
+      alert.status = "resolved";
+      alert.resolvedBy = actorName;
+      alert.resolvedAt = nowIso;
+      alert.resolutionNote = `Suspension arrêtée manuellement par ${actorName}`;
+      alert.updatedAt = nowIso;
+      changed = true;
+    }
+  }
+
+  const cachedEval = lastEvaluationsCache.find((e) => e.discordId === discordId);
+  if (cachedEval && cachedEval.isCurrentlyBanned) {
+    cachedEval.isCurrentlyBanned = false;
+    changed = true;
+  }
+
+  if (changed) {
+    await persistStore(actorName);
+  }
+  return changed;
+}
+
+export async function unsuspendUserFromModeration(params: {
+  discordId: string;
+  actorName: string;
+}): Promise<
+  { ok: true; state: ModerationBotStatePayload } | { ok: false; error: string; status: number }
+> {
+  const discordId = params.discordId.trim();
+  if (!/^\d{5,30}$/.test(discordId)) {
+    return { ok: false, error: "discordId invalide", status: 400 };
+  }
+  await ensureHydrated();
+  const lifted = await liftUserBanInDb(discordId, params.actorName);
+  if (!lifted) {
+    return {
+      ok: false,
+      error: "Impossible de lever la suspension en base de données",
+      status: 500,
+    };
+  }
+  await clearModerationSuspensionsForUser(discordId, params.actorName);
+  return { ok: true, state: buildModerationStatePayload() };
 }
 
 export async function sweepExpiredBotSuspensions(): Promise<number> {
@@ -662,20 +776,42 @@ export async function applyModerationAlertAction(params: {
     alert.resolutionNote = safeNote;
     alert.updatedAt = nowIso;
   } else if (params.action === "unsuspend" || params.action === "false_positive") {
-    await liftUserBanInDb(alert.discordId);
+    const lifted = await liftUserBanInDb(alert.discordId, params.actorName);
+    if (!lifted) {
+      return { ok: false, error: "Impossible de lever la suspension en base", status: 500 };
+    }
     store.activeSuspensions = store.activeSuspensions.filter(
       (item) => item.discordId !== alert.discordId,
     );
-    alert.read = true;
-    alert.status = params.action === "false_positive" ? "false_positive" : "resolved";
-    alert.resolvedBy = params.actorName;
-    alert.resolvedAt = nowIso;
-    alert.resolutionNote =
+    const targetStatus = params.action === "false_positive" ? "false_positive" : "resolved";
+    const resolvedNote =
       safeNote ??
       (params.action === "false_positive"
         ? "Marqué comme faux positif par l'équipe"
-        : "Suspension levée manuellement");
+        : `Suspension arrêtée manuellement par ${params.actorName}`);
+
+    alert.read = true;
+    alert.status = targetStatus;
+    alert.resolvedBy = params.actorName;
+    alert.resolvedAt = nowIso;
+    alert.resolutionNote = resolvedNote;
     alert.updatedAt = nowIso;
+
+    // Résoudre aussi toute autre alerte active en doublon pour ce même utilisateur
+    for (const other of store.alerts) {
+      if (
+        other.id !== alert.id &&
+        other.discordId === alert.discordId &&
+        (other.status === "active" || other.status === "acknowledged")
+      ) {
+        other.read = true;
+        other.status = targetStatus;
+        other.resolvedBy = params.actorName;
+        other.resolvedAt = nowIso;
+        other.resolutionNote = resolvedNote;
+        other.updatedAt = nowIso;
+      }
+    }
 
     if (params.action === "false_positive") {
       const currentOffenses = store.offenseCounts[alert.discordId] ?? 0;

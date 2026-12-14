@@ -35,18 +35,35 @@ import {
 } from "./site-logger.server";
 import {
   applyModerationAlertAction,
+  clearModerationSuspensionsForUser,
   getModerationBotState,
   manualTimedSuspendFromBot,
   markAllModerationAlertsRead,
+  recordManualAdminSuspension,
   resetModerationBotStateForTests,
   runModerationScan,
+  sweepExpiredBotSuspensions,
   triggerPassiveModerationCheck,
+  unsuspendUserFromModeration,
   updateModerationBotConfig,
   type ModerationAlertActionKind,
 } from "./moderation-bot.server";
-import type { ModerationBotConfig } from "./moderation-bot";
+import {
+  HOUR_MS,
+  formatDurationLabel,
+  formatTimedBanReason,
+  parseTimedSuspension,
+  type ModerationBotConfig,
+} from "./moderation-bot";
 import { isValidAdminBotId, type AdminBotId } from "./admin-bots";
 import { getAdminBotsState, resetAdminBotsStateForTests, runAdminBots } from "./admin-bots.server";
+import {
+  liftBanShield,
+  listBanShieldRecords,
+  registerBanShield,
+  resetBanShieldStateForTests,
+} from "./ip-ban.server";
+import { normalizeIpAddress } from "./ip-ban";
 
 export { OWNER_DISCORD_ID, type AdminRole, type AuditSeverity, type ServerAuditEntry };
 
@@ -168,6 +185,7 @@ export function resetAdminRuntimeStateForTests(): void {
   resetSiteLogsForTests();
   resetModerationBotStateForTests();
   resetAdminBotsStateForTests();
+  resetBanShieldStateForTests();
 }
 
 async function ensureHealthHistoryHydrated(): Promise<void> {
@@ -1254,6 +1272,7 @@ async function handleSiteConfig(request: Request) {
 async function handleUsers(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
+  await sweepExpiredBotSuspensions();
   const supabase = getOptionalSupabaseServer();
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
   const { data: users, error } = await supabase
@@ -1306,6 +1325,7 @@ async function handleUsers(request: Request) {
       }
 
       const role = resolveEffectiveRole(user.discord_id, user.role);
+      const parsedBan = user.is_banned ? parseTimedSuspension(user.ban_reason) : null;
       return {
         discordId: user.discord_id,
         username: user.username,
@@ -1317,6 +1337,9 @@ async function handleUsers(request: Request) {
         lastLoginAt: user.last_login_at,
         isBanned: Boolean(user.is_banned),
         banReason: user.ban_reason,
+        banCleanReason: parsedBan ? parsedBan.cleanReason || null : null,
+        banDurationLabel: parsedBan ? parsedBan.durationLabel : null,
+        banExpiresAt: parsedBan ? parsedBan.expiresAt : null,
         bannedAt: user.banned_at,
         profilesCount: profilesCount ?? 0,
         historyCount,
@@ -1411,6 +1434,11 @@ async function handleUserDetails(request: Request) {
       lastLoginAt: user.last_login_at,
       isBanned: Boolean(user.is_banned),
       banReason: user.ban_reason,
+      banCleanReason: user.is_banned
+        ? parseTimedSuspension(user.ban_reason).cleanReason || null
+        : null,
+      banDurationLabel: user.is_banned ? parseTimedSuspension(user.ban_reason).durationLabel : null,
+      banExpiresAt: user.is_banned ? parseTimedSuspension(user.ban_reason).expiresAt : null,
       bannedAt: user.banned_at,
     },
     profiles: profiles ?? [],
@@ -1477,7 +1505,7 @@ async function handleSetRole(request: Request) {
 async function handleModeration(request: Request, action: "ban" | "unban" | "kick") {
   const { caller, response } = await requireAdmin(request);
   if (response) return response;
-  let body: { discordId?: string; reason?: string };
+  let body: { discordId?: string; reason?: string; durationMs?: number | null };
   try {
     body = await request.json();
   } catch {
@@ -1503,14 +1531,29 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
     return json({ ok: false, error: "L'Équipe support ne peut modérer que les Membres" }, 403);
   }
 
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
   const safeReason = (body.reason ?? "").trim().slice(0, 300);
+  const cleanBanReason =
+    safeReason || String(getAdminFeatureValue("mod_default_ban_reason") || "Compte suspendu");
+  const durationMs =
+    typeof body.durationMs === "number" && Number.isFinite(body.durationMs) && body.durationMs > 0
+      ? Math.min(365 * 24 * HOUR_MS, Math.round(body.durationMs))
+      : 0;
+  const expiresAt = durationMs > 0 ? new Date(nowMs + durationMs).toISOString() : null;
+  const durationLabel = formatDurationLabel(durationMs);
+
   let payload: Record<string, unknown>;
   if (action === "ban") {
+    const storedBanReason = formatTimedBanReason(
+      cleanBanReason,
+      durationMs,
+      expiresAt,
+      "Administration",
+    );
     payload = {
       is_banned: true,
-      ban_reason:
-        safeReason || String(getAdminFeatureValue("mod_default_ban_reason") || "Compte suspendu"),
+      ban_reason: storedBanReason,
       banned_at: now,
       banned_by: caller.session?.discordId,
       force_logout_at: now,
@@ -1530,13 +1573,39 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
   const { error } = await supabase.from("users").update(payload).eq("discord_id", body.discordId);
   if (error) return json({ ok: false, error: error.message, code: error.code }, 500);
 
+  const actorName = callerActorName(caller);
+  if (action === "ban") {
+    await registerBanShield({
+      discordId: body.discordId,
+      username: target.username,
+      reason: cleanBanReason,
+      bannedBy: actorName,
+      startedAt: now,
+      expiresAt,
+      durationLabel,
+    });
+    await recordManualAdminSuspension({
+      discordId: body.discordId,
+      username: target.username ?? body.discordId,
+      durationMs,
+      startedAt: now,
+      expiresAt,
+      durationLabel,
+      reason: cleanBanReason,
+      actorName,
+    });
+  } else if (action === "unban") {
+    await liftBanShield({ discordId: body.discordId }, actorName);
+    await clearModerationSuspensionsForUser(body.discordId, actorName);
+  }
+
   pushAudit({
     actorId: caller.session?.discordId ?? "unknown",
-    actorName: callerActorName(caller),
+    actorName,
     actorRole: caller.role,
     action: `user:${action}`,
     target: body.discordId,
-    details: `${action.toUpperCase()} sur ${target.username ?? body.discordId}${safeReason ? ` — ${safeReason}` : ""}`,
+    details: `${action.toUpperCase()} sur ${target.username ?? body.discordId}${action === "ban" ? ` (${durationLabel})` : ""}${safeReason ? ` — ${safeReason}` : ""}`,
     severity: action === "ban" ? "error" : action === "kick" ? "warning" : "success",
   });
 
@@ -1548,7 +1617,7 @@ async function handleModeration(request: Request, action: "ban" | "unban" | "kic
       reason: safeReason || null,
     });
   }
-  return json({ ok: true, discordId: body.discordId, action });
+  return json({ ok: true, discordId: body.discordId, action, expiresAt, durationLabel });
 }
 
 async function handleBulkAction(request: Request) {
@@ -1559,6 +1628,7 @@ async function handleBulkAction(request: Request) {
     action?: "ban" | "unban" | "kick" | "role";
     discordIds?: string[];
     reason?: string;
+    durationMs?: number | null;
     role?: AdminRole;
   };
   try {
@@ -1596,8 +1666,17 @@ async function handleBulkAction(request: Request) {
   if (!supabase) return json({ ok: false, error: "Base de données non configurée" }, 503);
 
   const uniqueIds = [...new Set(body.discordIds.map((id) => String(id).trim()).filter(Boolean))];
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
   const safeReason = (body.reason ?? "").trim().slice(0, 300);
+  const cleanBulkReason = safeReason || "Suspension groupée";
+  const durationMs =
+    typeof body.durationMs === "number" && Number.isFinite(body.durationMs) && body.durationMs > 0
+      ? Math.min(365 * 24 * HOUR_MS, Math.round(body.durationMs))
+      : 0;
+  const expiresAt = durationMs > 0 ? new Date(nowMs + durationMs).toISOString() : null;
+  const durationLabel = formatDurationLabel(durationMs);
+  const actorName = callerActorName(caller);
   const results: Array<{ discordId: string; ok: boolean; error?: string }> = [];
 
   for (const discordId of uniqueIds) {
@@ -1612,7 +1691,7 @@ async function handleBulkAction(request: Request) {
 
     const { data: target, error: targetError } = await supabase
       .from("users")
-      .select("discord_id, role")
+      .select("discord_id, username, role")
       .eq("discord_id", discordId)
       .maybeSingle();
 
@@ -1633,7 +1712,7 @@ async function handleBulkAction(request: Request) {
     } else if (body.action === "ban") {
       payload = {
         is_banned: true,
-        ban_reason: safeReason || "Suspension groupée",
+        ban_reason: formatTimedBanReason(cleanBulkReason, durationMs, expiresAt, "Administration"),
         banned_at: now,
         banned_by: caller.session?.discordId,
         force_logout_at: now,
@@ -1655,6 +1734,30 @@ async function handleBulkAction(request: Request) {
     if (error) {
       results.push({ discordId, ok: false, error: error.message });
     } else {
+      if (body.action === "ban") {
+        await registerBanShield({
+          discordId,
+          username: target.username,
+          reason: cleanBulkReason,
+          bannedBy: actorName,
+          startedAt: now,
+          expiresAt,
+          durationLabel,
+        });
+        await recordManualAdminSuspension({
+          discordId,
+          username: target.username ?? discordId,
+          durationMs,
+          startedAt: now,
+          expiresAt,
+          durationLabel,
+          reason: cleanBulkReason,
+          actorName,
+        });
+      } else if (body.action === "unban") {
+        await liftBanShield({ discordId }, actorName);
+        await clearModerationSuspensionsForUser(discordId, actorName);
+      }
       results.push({ discordId, ok: true });
     }
   }
@@ -1664,7 +1767,7 @@ async function handleBulkAction(request: Request) {
 
   pushAudit({
     actorId: caller.session?.discordId ?? "unknown",
-    actorName: callerActorName(caller),
+    actorName,
     actorRole: caller.role,
     action: `bulk:${body.action}`,
     target: `${uniqueIds.length} comptes`,
@@ -1904,6 +2007,37 @@ async function handleModerationTimedSuspend(request: Request) {
   return json({ ok: true, alert: result.alert, ...result.state });
 }
 
+async function handleModerationUnsuspend(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: { discordId?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body.discordId) {
+    return json({ ok: false, error: "discordId requis" }, 400);
+  }
+  const result = await unsuspendUserFromModeration({
+    discordId: String(body.discordId).trim(),
+    actorName: callerActorName(caller),
+  });
+  if (!result.ok) {
+    return json({ ok: false, error: result.error }, result.status);
+  }
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "moderation:unsuspend",
+    target: String(body.discordId).trim(),
+    details: `Suspension arrêtée manuellement pour ${String(body.discordId).trim()}`,
+    severity: "success",
+  });
+  return json({ ok: true, ...result.state });
+}
+
 async function handleAdminBotsGet(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
@@ -1959,6 +2093,165 @@ async function handleAdminBotsRun(request: Request) {
   return json({ ok: true, ranBotIds, ...state });
 }
 
+async function handleBansGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+  const data = await listBanShieldRecords();
+  return json({ ok: true, ...data });
+}
+
+async function handleBanIpPost(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+
+  let body: {
+    ip?: string;
+    discordId?: string;
+    reason?: string;
+    durationHours?: number | null;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+
+  const normalizedIp = body.ip ? normalizeIpAddress(body.ip) : null;
+  const discordId = body.discordId?.trim() || null;
+  if (!normalizedIp && !discordId) {
+    return json({ ok: false, error: "Adresse IP valide ou identifiant Discord requis" }, 400);
+  }
+  if (discordId === OWNER_DISCORD_ID) {
+    return forbidden("Le compte Fondateur principal est protégé");
+  }
+
+  const hours =
+    typeof body.durationHours === "number" &&
+    Number.isFinite(body.durationHours) &&
+    body.durationHours > 0
+      ? Math.min(24 * 365, body.durationHours)
+      : null;
+  const nowMs = Date.now();
+  const startedAt = new Date(nowMs).toISOString();
+  const expiresAt = hours ? new Date(nowMs + hours * 3_600_000).toISOString() : null;
+  const durationLabel = hours ? `${hours} heure${hours > 1 ? "s" : ""}` : "Permanente";
+  const reason =
+    (body.reason ?? "").trim().slice(0, 300) || "Bannissement réseau / anti-contournement";
+
+  const { record } = await registerBanShield({
+    discordId,
+    ips: normalizedIp ? [normalizedIp] : [],
+    reason,
+    bannedBy: callerActorName(caller),
+    startedAt,
+    expiresAt,
+    durationLabel,
+  });
+
+  if (discordId) {
+    const durationMs = hours ? hours * HOUR_MS : 0;
+    const formattedReason = formatTimedBanReason(reason, durationMs, expiresAt, "Administration");
+    const supabase = getOptionalSupabaseServer();
+    if (supabase) {
+      await supabase
+        .from("users")
+        .update({
+          is_banned: true,
+          ban_reason: formattedReason,
+          banned_at: startedAt,
+          banned_by: caller.session?.discordId ?? "admin",
+          force_logout_at: startedAt,
+          updated_at: startedAt,
+        })
+        .eq("discord_id", discordId)
+        .neq("role", "founder");
+    }
+    await recordManualAdminSuspension({
+      discordId,
+      username: record?.username ?? discordId,
+      durationMs,
+      startedAt,
+      expiresAt,
+      durationLabel,
+      reason,
+      actorName: callerActorName(caller),
+    });
+  }
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "security:ip_ban",
+    target: normalizedIp ?? discordId ?? "unknown",
+    details: `Bannissement IP/Empreinte (${durationLabel}) — ${reason}`,
+    severity: "error",
+  });
+
+  const data = await listBanShieldRecords();
+  return json({ ok: true, record, ...data });
+}
+
+async function handleBanLiftPost(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+
+  let body: { recordId?: string; discordId?: string; ip?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+
+  if (!body.recordId && !body.discordId && !body.ip) {
+    return json({ ok: false, error: "Identifiant de règle, discordId ou IP requis" }, 400);
+  }
+
+  // If recordId has an attached discordId, unban the Supabase user too
+  const before = await listBanShieldRecords();
+  const targetRecord = body.recordId
+    ? before.records.find((r) => r.id === body.recordId)
+    : body.discordId
+      ? before.records.find((r) => r.discordId === body.discordId)
+      : undefined;
+
+  const { removedCount } = await liftBanShield(
+    { recordId: body.recordId, discordId: body.discordId, ip: body.ip },
+    callerActorName(caller),
+  );
+
+  const discordIdToUnban = body.discordId?.trim() || targetRecord?.discordId || null;
+  if (discordIdToUnban) {
+    const supabase = getOptionalSupabaseServer();
+    if (supabase) {
+      await supabase
+        .from("users")
+        .update({
+          is_banned: false,
+          ban_reason: null,
+          banned_at: null,
+          banned_by: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("discord_id", discordIdToUnban);
+    }
+    await clearModerationSuspensionsForUser(discordIdToUnban, callerActorName(caller));
+  }
+
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName: callerActorName(caller),
+    actorRole: caller.role,
+    action: "security:ip_unban",
+    target: discordIdToUnban ?? body.ip ?? body.recordId ?? "rule",
+    details: `Levée du bannissement réseau/empreinte (${removedCount} règle(s))`,
+    severity: "success",
+  });
+
+  const data = await listBanShieldRecords();
+  return json({ ok: true, removedCount, ...data });
+}
+
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path !== "/api/site/status" && path !== "/api/site/config" && !path.startsWith("/api/admin/"))
@@ -1999,6 +2292,8 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
       return await handleModerationAlertAction(request);
     if (path === "/api/admin/moderation/suspend" && request.method === "POST")
       return await handleModerationTimedSuspend(request);
+    if (path === "/api/admin/moderation/unsuspend" && request.method === "POST")
+      return await handleModerationUnsuspend(request);
     if (path === "/api/admin/bots" && request.method === "GET")
       return await handleAdminBotsGet(request);
     if (path === "/api/admin/bots/run" && request.method === "POST")
@@ -2018,6 +2313,11 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
       return await handleModeration(request, "unban");
     if (path === "/api/admin/users/kick" && request.method === "POST")
       return await handleModeration(request, "kick");
+    if (path === "/api/admin/bans" && request.method === "GET") return await handleBansGet(request);
+    if (path === "/api/admin/bans" && request.method === "POST")
+      return await handleBanIpPost(request);
+    if (path === "/api/admin/bans/lift" && request.method === "POST")
+      return await handleBanLiftPost(request);
     return json({ ok: false, error: "Méthode non autorisée" }, 405);
   } catch (error) {
     console.error("[Admin Routes] Erreur inattendue:", error);

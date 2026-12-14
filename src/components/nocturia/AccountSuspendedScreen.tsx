@@ -8,7 +8,6 @@ import {
 
 interface AccountSuspendedScreenProps {
   reason: string | null | undefined;
-  funnyMessage?: string | null;
   expiresAt?: string | null;
   durationLabel?: string | null;
   bannedAt?: string | null;
@@ -18,7 +17,10 @@ interface AccountSuspendedScreenProps {
   onExpired?: () => void;
 }
 
-function formatClockDisplay(expiresAtIso: string, nowMs: number): {
+function formatClockDisplay(
+  expiresAtIso: string,
+  nowMs: number,
+): {
   clock: string;
   remainingMs: number;
 } {
@@ -54,7 +56,6 @@ const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
 
 export function AccountSuspendedScreen({
   reason,
-  funnyMessage,
   expiresAt,
   durationLabel,
   bannedAt,
@@ -82,7 +83,6 @@ export function AccountSuspendedScreen({
   }, [expiresAt, onExpired]);
 
   const parsedDetails = splitSuspensionReasonDetails(reason);
-  const resolvedFunny = funnyMessage ?? parsedDetails.funnyMessage;
   const resolvedOfficial =
     parsedDetails.officialReason || BLOCKED_CONTENT_COPY.suspensionOfficialReason;
 
@@ -155,20 +155,8 @@ export function AccountSuspendedScreen({
                 {expiresAt ? "Compte temporairement suspendu" : "Compte suspendu"}
               </h1>
 
-              {/* Editorial Pull Quote — generous whitespace + hairline rules, zero nested cards */}
-              {resolvedFunny ? (
-                <figure className="mt-8 border-y border-white/[0.08] py-6">
-                  <blockquote className="text-balance font-serif text-2xl italic leading-snug text-amber-100 sm:text-[26px]">
-                    {`«\u202F${resolvedFunny}\u202F»`}
-                  </blockquote>
-                  <figcaption className="mt-2.5 text-xs text-muted-foreground">
-                    Message de prévention · Équipe Nocturia
-                  </figcaption>
-                </figure>
-              ) : null}
-
               {/* Clean museum-style metadata definition list */}
-              <dl className="mt-7 divide-y divide-white/[0.06] text-sm">
+              <dl className="mt-8 divide-y divide-white/[0.06] border-t border-white/[0.08] text-sm">
                 <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
                   <dt className="text-xs text-muted-foreground">Motif officiel</dt>
                   <dd className="font-medium text-foreground sm:text-right">{resolvedOfficial}</dd>

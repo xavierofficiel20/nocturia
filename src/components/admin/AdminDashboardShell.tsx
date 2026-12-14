@@ -22,6 +22,7 @@ import {
   type AdminFeature,
   type AdminFeatureValue,
 } from "@/lib/admin-features";
+import { DURATION_PRESETS } from "@/lib/moderation-bot";
 import {
   WORKSPACE_LABELS,
   formatNum,
@@ -34,6 +35,7 @@ import {
   type AdminWorkspaceId,
   type AnalyticsPayload,
   type AuditEntry,
+  type BanShieldRecord,
   type HealthPayload,
   type ModerationBotConfig,
   type ModerationBotStatePayload,
@@ -81,6 +83,7 @@ export function AdminDashboardShell() {
   const [analyticsDays, setAnalyticsDays] = useState(30);
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [banShieldRecords, setBanShieldRecords] = useState<BanShieldRecord[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [siteLogs, setSiteLogs] = useState<SiteActivityLogEntry[]>([]);
   const [siteLogsSource, setSiteLogsSource] = useState<"supabase" | "memory">("memory");
@@ -124,10 +127,12 @@ export function AdminDashboardShell() {
   const [selectedDetailsId, setSelectedDetailsId] = useState<string | null>(null);
   const [selectedDetails, setSelectedDetails] = useState<AdminUserDetails | null>(null);
 
-  const [modal, setModal] = useState<null | "ban" | "kick" | "role">(null);
+  const [modal, setModal] = useState<null | "ban" | "kick" | "role" | "bulk_ban">(null);
   const [modalTarget, setModalTarget] = useState<AdminUserRow | null>(null);
+  const [bulkBanIds, setBulkBanIds] = useState<string[]>([]);
   const [modalRole, setModalRole] = useState<AdminRole>("user");
   const [modalReason, setModalReason] = useState("");
+  const [modalDurationMs, setModalDurationMs] = useState<number>(DURATION_PRESETS[2].ms);
   const [modalBusy, setModalBusy] = useState(false);
 
   const [toast, setToast] = useState<null | { type: "success" | "error"; message: string }>(null);
@@ -173,6 +178,14 @@ export function AdminDashboardShell() {
     if (res.ok) {
       const data = (await res.json()) as { ok: boolean; users?: AdminUserRow[] };
       if (data.ok && Array.isArray(data.users)) setUsers(data.users);
+    }
+  }, []);
+
+  const fetchBanShield = useCallback(async () => {
+    const res = await fetch("/api/admin/bans", { credentials: "include", cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { ok: boolean; records?: BanShieldRecord[] };
+      if (data.ok && Array.isArray(data.records)) setBanShieldRecords(data.records);
     }
   }, []);
 
@@ -432,6 +445,7 @@ export function AdminDashboardShell() {
         };
         notify(messages[params.action]);
         void fetchUsers();
+        void fetchBanShield();
         void fetchStats();
         void fetchAudit();
       } catch {
@@ -440,7 +454,7 @@ export function AdminDashboardShell() {
         setBusyAlertId(null);
       }
     },
-    [fetchAudit, fetchStats, fetchUsers, notify],
+    [fetchAudit, fetchBanShield, fetchStats, fetchUsers, notify],
   );
 
   const handleModerationTimedSuspend = useCallback(
@@ -469,13 +483,50 @@ export function AdminDashboardShell() {
         });
         notify("Suspension temporaire appliquée.");
         void fetchUsers();
+        void fetchBanShield();
         void fetchStats();
         void fetchAudit();
       } catch {
         notify("Erreur réseau lors de la suspension", "error");
       }
     },
-    [fetchAudit, fetchStats, fetchUsers, notify],
+    [fetchAudit, fetchBanShield, fetchStats, fetchUsers, notify],
+  );
+
+  const handleModerationUnsuspend = useCallback(
+    async (discordId: string) => {
+      try {
+        const res = await fetch("/api/admin/moderation/unsuspend", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ discordId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible d'arrêter la suspension", "error");
+          return;
+        }
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+        notify("Suspension arrêtée et compte réactivé.");
+        void fetchUsers();
+        void fetchBanShield();
+        void fetchStats();
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de l'arrêt de la suspension", "error");
+      }
+    },
+    [fetchAudit, fetchBanShield, fetchStats, fetchUsers, notify],
   );
 
   const handleUpdateModerationConfig = useCallback(
@@ -562,6 +613,7 @@ export function AdminDashboardShell() {
         fetchStats(),
         fetchAnalytics(analyticsDays),
         fetchUsers(),
+        fetchBanShield(),
         fetchAudit(),
         fetchSiteLogs(),
         fetchConfig(),
@@ -577,6 +629,7 @@ export function AdminDashboardShell() {
     fetchAnalytics,
     analyticsDays,
     fetchUsers,
+    fetchBanShield,
     fetchAudit,
     fetchSiteLogs,
     fetchConfig,
@@ -833,12 +886,17 @@ export function AdminDashboardShell() {
   );
 
   const moderateUser = useCallback(
-    async (discordId: string, action: "ban" | "unban" | "kick", reason = "") => {
+    async (
+      discordId: string,
+      action: "ban" | "unban" | "kick",
+      reason = "",
+      durationMs?: number,
+    ) => {
       const res = await fetch(`/api/admin/users/${action}`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ discordId, reason }),
+        body: JSON.stringify({ discordId, reason, durationMs }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -849,10 +907,12 @@ export function AdminDashboardShell() {
         action === "ban"
           ? "Compte suspendu."
           : action === "unban"
-            ? "Compte réactivé."
+            ? "Suspension arrêtée et compte réactivé."
             : "Sessions fermées.",
       );
       void fetchUsers();
+      void fetchBanShield();
+      void fetchModeration();
       void fetchStats();
       void fetchAudit();
       if (selectedDetailsId === discordId) {
@@ -860,16 +920,80 @@ export function AdminDashboardShell() {
         setTimeout(() => setSelectedDetailsId(discordId), 40);
       }
     },
-    [fetchUsers, fetchStats, fetchAudit, notify, selectedDetailsId],
+    [
+      fetchUsers,
+      fetchBanShield,
+      fetchModeration,
+      fetchStats,
+      fetchAudit,
+      notify,
+      selectedDetailsId,
+    ],
+  );
+
+  const handleBanIp = useCallback(
+    async (params: {
+      ip?: string;
+      discordId?: string;
+      reason?: string;
+      durationHours?: number | null;
+    }) => {
+      const res = await fetch("/api/admin/bans", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Impossible d'ajouter ce bannissement IP", "error");
+        return;
+      }
+      if (Array.isArray(data.records)) setBanShieldRecords(data.records);
+      notify("Bannissement IP & empreinte enregistré.");
+      void fetchUsers();
+      void fetchModeration();
+      void fetchStats();
+      void fetchAudit();
+    },
+    [fetchAudit, fetchModeration, fetchStats, fetchUsers, notify],
+  );
+
+  const handleLiftBanShield = useCallback(
+    async (params: { recordId?: string; discordId?: string | null; ip?: string }) => {
+      const res = await fetch("/api/admin/bans/lift", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Impossible de lever le bannissement réseau", "error");
+        return;
+      }
+      if (Array.isArray(data.records)) setBanShieldRecords(data.records);
+      notify("Bannissement réseau & empreinte arrêté.");
+      void fetchUsers();
+      void fetchModeration();
+      void fetchStats();
+      void fetchAudit();
+    },
+    [fetchAudit, fetchModeration, fetchStats, fetchUsers, notify],
   );
 
   const handleBulkAction = useCallback(
-    async (action: "ban" | "unban" | "kick", discordIds: string[]) => {
+    async (
+      action: "ban" | "unban" | "kick",
+      discordIds: string[],
+      reason = "",
+      durationMs?: number,
+    ) => {
       const res = await fetch("/api/admin/bulk", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, discordIds }),
+        body: JSON.stringify({ action, discordIds, reason, durationMs }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -878,10 +1002,12 @@ export function AdminDashboardShell() {
       }
       notify(`Action groupée terminée : ${data.succeeded} réussi(s), ${data.failed} ignoré(s).`);
       void fetchUsers();
+      void fetchBanShield();
+      void fetchModeration();
       void fetchStats();
       void fetchAudit();
     },
-    [fetchUsers, fetchStats, fetchAudit, notify],
+    [fetchUsers, fetchBanShield, fetchModeration, fetchStats, fetchAudit, notify],
   );
 
   const exportUsersCsv = useCallback(
@@ -1474,6 +1600,7 @@ export function AdminDashboardShell() {
           {workspace === "users" ? (
             <AdminUsersSection
               users={users}
+              banShieldRecords={banShieldRecords}
               loading={loadingCore}
               isFounder={isFounder}
               isOwner={isOwner}
@@ -1484,7 +1611,10 @@ export function AdminDashboardShell() {
               selectedDetailsId={selectedDetailsId}
               selectedDetails={selectedDetails}
               onSelectUser={setSelectedDetailsId}
-              onRefresh={() => void fetchUsers()}
+              onRefresh={() => {
+                void fetchUsers();
+                void fetchBanShield();
+              }}
               onRequestRoleChange={(target, role) => {
                 if (
                   role === "founder" ||
@@ -1499,11 +1629,22 @@ export function AdminDashboardShell() {
               }}
               onRequestModeration={(target, action) => {
                 setModalTarget(target);
+                setBulkBanIds([]);
                 setModalReason("");
+                setModalDurationMs(DURATION_PRESETS[2].ms);
                 setModal(action);
               }}
               onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+              onBanIp={handleBanIp}
+              onLiftBanShield={handleLiftBanShield}
               onBulkAction={handleBulkAction}
+              onRequestBulkBan={(discordIds) => {
+                setModalTarget(null);
+                setBulkBanIds(discordIds);
+                setModalReason("");
+                setModalDurationMs(DURATION_PRESETS[2].ms);
+                setModal("bulk_ban");
+              }}
               onExportCsv={exportUsersCsv}
               onExportJson={(rows) => {
                 downloadBlob(
@@ -1532,6 +1673,7 @@ export function AdminDashboardShell() {
               onMarkAllRead={() => void handleMarkAllModerationRead()}
               onAlertAction={(params) => void handleModerationAlertAction(params)}
               onTimedSuspend={(params) => void handleModerationTimedSuspend(params)}
+              onUnsuspendUser={(discordId) => void handleModerationUnsuspend(discordId)}
               onUpdateConfig={(patch) => void handleUpdateModerationConfig(patch)}
               onInspectUser={(discordId) => {
                 setWorkspace("users");
@@ -1656,7 +1798,7 @@ export function AdminDashboardShell() {
         }}
       />
 
-      {modal && modalTarget ? (
+      {modal && (modalTarget || (modal === "bulk_ban" && bulkBanIds.length > 0)) ? (
         <div
           className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
           onMouseDown={(event) => {
@@ -1667,7 +1809,7 @@ export function AdminDashboardShell() {
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-lg bg-white/[0.08]">
-                  {modalTarget.avatar ? (
+                  {modalTarget?.avatar ? (
                     <img
                       src={modalTarget.avatar}
                       alt=""
@@ -1682,12 +1824,16 @@ export function AdminDashboardShell() {
                   <h2 className="text-sm font-semibold text-white">
                     {modal === "ban"
                       ? "Suspendre le compte"
-                      : modal === "kick"
-                        ? "Fermer les sessions"
-                        : `Confirmer le rôle « ${modalRole} »`}
+                      : modal === "bulk_ban"
+                        ? `Suspendre ${bulkBanIds.length} compte(s)`
+                        : modal === "kick"
+                          ? "Fermer les sessions"
+                          : `Confirmer le rôle « ${modalRole} »`}
                   </h2>
                   <p className="font-mono text-[11px] text-zinc-500">
-                    {modalTarget.username} · {modalTarget.discordId}
+                    {modalTarget
+                      ? `${modalTarget.username} · ${modalTarget.discordId}`
+                      : `${bulkBanIds.length} compte(s) sélectionné(s)`}
                   </p>
                 </div>
               </div>
@@ -1701,7 +1847,7 @@ export function AdminDashboardShell() {
               </button>
             </div>
 
-            {modal === "role" ? (
+            {modal === "role" && modalTarget ? (
               <p className="mt-4 text-xs leading-relaxed text-zinc-400">
                 Confirmez-vous l&apos;attribution du rôle{" "}
                 <strong className="text-white">{modalRole}</strong> à{" "}
@@ -1710,8 +1856,31 @@ export function AdminDashboardShell() {
               </p>
             ) : (
               <>
+                {modal === "ban" || modal === "bulk_ban" ? (
+                  <div className="mt-4">
+                    <label
+                      htmlFor="admin-ban-duration"
+                      className="block text-xs font-medium text-zinc-300"
+                    >
+                      Durée de la suspension
+                    </label>
+                    <select
+                      id="admin-ban-duration"
+                      value={modalDurationMs}
+                      onChange={(e) => setModalDurationMs(Number(e.target.value))}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.1] bg-[#0b0b10] px-3 text-xs text-zinc-100 focus:border-primary focus:outline-none"
+                    >
+                      {DURATION_PRESETS.map((preset) => (
+                        <option key={preset.id} value={preset.ms}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+
                 <div className="mt-4 flex flex-wrap gap-1.5">
-                  {(modal === "ban"
+                  {(modal === "ban" || modal === "bulk_ban"
                     ? [
                         String(configState.values["mod_template_spam"] || "Spam / abus"),
                         String(
@@ -1735,9 +1904,15 @@ export function AdminDashboardShell() {
                 <textarea
                   value={modalReason}
                   onChange={(event) => setModalReason(event.target.value)}
-                  placeholder="Motif de l'opération…"
+                  placeholder="Motif officiel affiché sur l'écran de suspension…"
                   className="mt-3 min-h-24 w-full rounded-lg border border-white/[0.09] bg-[#0b0b10] p-3 text-xs text-white focus:border-primary focus:outline-none"
                 />
+                {modal === "ban" || modal === "bulk_ban" ? (
+                  <p className="mt-2 text-[11px] text-zinc-500">
+                    L&apos;écran de suspension Nocturia avec motif officiel et décompte en direct
+                    s&apos;affichera immédiatement, avec blocage IP &amp; empreinte.
+                  </p>
+                ) : null}
               </>
             )}
 
@@ -1755,11 +1930,18 @@ export function AdminDashboardShell() {
                 onClick={async () => {
                   setModalBusy(true);
                   try {
-                    if (modal === "role") {
+                    if (modal === "role" && modalTarget) {
                       await applyRole(modalTarget, modalRole);
-                    } else if (modal === "ban") {
-                      await moderateUser(modalTarget.discordId, "ban", modalReason);
-                    } else {
+                    } else if (modal === "ban" && modalTarget) {
+                      await moderateUser(
+                        modalTarget.discordId,
+                        "ban",
+                        modalReason,
+                        modalDurationMs,
+                      );
+                    } else if (modal === "bulk_ban" && bulkBanIds.length > 0) {
+                      await handleBulkAction("ban", bulkBanIds, modalReason, modalDurationMs);
+                    } else if (modalTarget) {
                       await moderateUser(modalTarget.discordId, "kick", modalReason);
                     }
                   } finally {
@@ -1768,7 +1950,7 @@ export function AdminDashboardShell() {
                   }
                 }}
                 className={
-                  modal === "ban"
+                  modal === "ban" || modal === "bulk_ban"
                     ? "inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-500 px-3.5 text-xs font-semibold text-white disabled:opacity-50"
                     : modal === "kick"
                       ? "inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 text-xs font-semibold text-black disabled:opacity-50"
