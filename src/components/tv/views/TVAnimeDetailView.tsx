@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Bookmark, BookmarkCheck, Check, Heart, Play, Star } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, Heart, Play, Star } from "lucide-react";
 import {
   cleanDescription,
   episodeCount,
@@ -49,35 +49,16 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
     [media.id, watchHistory],
   );
 
-  const seasons = useMemo(() => {
-    if (media.seriesRoot.seasons.length > 0) return media.seriesRoot.seasons;
-    return [
-      {
-        season: 1,
-        episodeCount: episodeCount(media) || 12,
-        name: "Saison 1",
-      },
-    ];
-  }, [media]);
-
-  const initialSeason =
-    historyEntry?.season ?? media.seriesRoot.targetSeason ?? seasons[0]?.season ?? 1;
-  const [selectedSeason, setSelectedSeason] = useState<number>(initialSeason);
-  const activeSeasonObj = seasons.find((s) => s.season === selectedSeason) ??
-    seasons[0] ?? { season: 1, episodeCount: 12 };
-  const totalEpInSeason = Math.max(1, activeSeasonObj.episodeCount || episodeCount(media) || 12);
-
-  const [selectedEpisode, setSelectedEpisode] = useState<number>(
-    Math.min(totalEpInSeason, Math.max(1, historyEntry?.episode ?? listEntry?.episode ?? 1)),
-  );
-  const [lang, setLang] = useState<"VOSTFR" | "VF" | "VO">(preferences.defaultLanguage);
-  const [playerVisible, setPlayerVisible] = useState(true);
+  const initialSeason = historyEntry?.season ?? media.seriesRoot.targetSeason ?? 1;
+  const totalEpisodes = Math.max(1, episodeCount(media) || 12);
+  const initialEpisode = Math.max(1, historyEntry?.episode ?? listEntry?.episode ?? 1);
+  const defaultLang = preferences.defaultLanguage;
   const playerAnchorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setContextHints([
-      { key: "OK", label: "Lancer / Sélectionner" },
-      { key: "◄ ► ▲ ▼", label: "Épisodes & Contrôles" },
+      { key: "OK", label: "Sélectionner" },
+      { key: "◄ ► ▲ ▼", label: "Naviguer" },
       { key: "Retour", label: "Sidebar / Précédent" },
       { key: "M", label: "Menu rapide" },
     ]);
@@ -85,7 +66,6 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
 
   const inList = Boolean(listEntry);
   const isFav = Boolean(listEntry?.isFavorite);
-  const watchedUpTo = Math.max(listEntry?.episode ?? 0, historyEntry?.episode ?? 0);
 
   const handleToggleList = () => {
     playSound("select");
@@ -101,9 +81,9 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
         title,
         coverImage: poster,
         status: "En cours",
-        episode: selectedEpisode,
-        totalEpisodes: totalEpInSeason,
-        language: lang,
+        episode: initialEpisode,
+        totalEpisodes,
+        language: defaultLang,
       });
     }
   };
@@ -121,9 +101,9 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
         coverImage: poster,
         status: "Favoris",
         isFavorite: true,
-        episode: selectedEpisode,
-        totalEpisodes: totalEpInSeason,
-        language: lang,
+        episode: initialEpisode,
+        totalEpisodes,
+        language: defaultLang,
       });
     } else {
       void updateWatchEntry(media.id, {
@@ -135,7 +115,6 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
 
   const scrollToPlayer = () => {
     playSound("select");
-    setPlayerVisible(true);
     window.requestAnimationFrame(() => {
       playerAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -149,8 +128,6 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
         .slice(0, 12),
     [media.recommendations.nodes],
   );
-
-  const visibleEpisodes = Array.from({ length: Math.min(totalEpInSeason, 60) }, (_, i) => i + 1);
 
   return (
     <div className="space-y-10">
@@ -195,7 +172,7 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
               {media.seasonYear ? <span>· {media.seasonYear}</span> : null}
               {media.status ? <span>· {STATUS_LABELS[media.status] ?? media.status}</span> : null}
               {media.format ? <span>· {FORMAT_LABELS[media.format] ?? media.format}</span> : null}
-              <span>· {totalEpInSeason} épisodes</span>
+              <span>· {totalEpisodes} épisodes</span>
               {media.studios?.nodes[0]?.name ? <span>· {media.studios.nodes[0].name}</span> : null}
             </div>
 
@@ -213,7 +190,7 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
               {cleanDescription(media.description)}
             </p>
 
-            {/* Primary Actions + Quick Language Switch */}
+            {/* Primary Actions */}
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -225,7 +202,9 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
               >
                 <Play className="h-5 w-5 fill-current" />
                 <span>
-                  Regarder S{selectedSeason} · Ép. {selectedEpisode}
+                  {historyEntry
+                    ? `Reprendre S${initialSeason} · Ép. ${initialEpisode}`
+                    : "Regarder"}
                 </span>
               </button>
 
@@ -259,28 +238,6 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
                 <span>{isFav ? "Favori" : "Ajouter favori"}</span>
               </button>
 
-              {/* Quick VF / VOSTFR Toggle */}
-              <div className="inline-flex rounded-2xl border border-white/20 bg-black/40 p-1">
-                {(["VOSTFR", "VF"] as const).map((l) => (
-                  <button
-                    key={l}
-                    type="button"
-                    data-tv-focusable="true"
-                    data-tv-id={`tv-detail-lang-${l}`}
-                    onClick={() => {
-                      playSound("select");
-                      setLang(l);
-                    }}
-                    className={cn(
-                      "tv-focusable h-11 rounded-xl px-4 font-mono text-sm font-bold transition-colors",
-                      lang === l ? "bg-white text-[#09090d]" : "text-white/75 hover:text-white",
-                    )}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-
               <button
                 type="button"
                 data-tv-focusable="true"
@@ -299,118 +256,28 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
         </div>
       </section>
 
-      {/* 100% TV Video Player */}
-      {playerVisible ? (
-        <div ref={playerAnchorRef} id="lecteur" className="scroll-mt-8">
-          <TVVideoPlayer
-            animeId={media.id}
-            title={media.title}
-            format={media.format}
-            seasonYear={media.seasonYear}
-            startYear={media.startDate?.year ?? null}
-            synonyms={media.synonyms}
-            rootAniListId={media.seriesRoot.id}
-            rootSeasons={media.seriesRoot.seasons}
-            rootTitle={media.seriesRoot.title}
-            rootSynonyms={media.seriesRoot.synonyms}
-            rootYear={media.seriesRoot.year}
-            targetSeason={selectedSeason}
-            coverImage={poster}
-            season={selectedSeason}
-            episode={selectedEpisode}
-            totalEpisodes={totalEpInSeason}
-            language={lang}
-            onLanguageChange={setLang}
-            onEpisodeChange={(nextEp) => setSelectedEpisode(nextEp)}
-          />
-        </div>
-      ) : null}
-
-      {/* Season & Episode Selector with Watched Progress Bars */}
-      <section data-tv-section="tv-detail-episodes" className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="font-mono text-xs text-primary">Sélection d'épisodes · {lang}</p>
-            <h2 className="mt-1 font-serif text-3xl font-medium text-foreground">
-              Saison {selectedSeason} ({totalEpInSeason} épisodes)
-            </h2>
-          </div>
-
-          {seasons.length > 1 ? (
-            <div className="flex flex-wrap gap-2">
-              {seasons.map((s) => {
-                const active = s.season === selectedSeason;
-                return (
-                  <button
-                    key={s.season}
-                    type="button"
-                    data-tv-focusable="true"
-                    data-tv-id={`tv-season-${s.season}`}
-                    onClick={() => {
-                      playSound("select");
-                      setSelectedSeason(s.season);
-                      setSelectedEpisode(1);
-                    }}
-                    className={cn(
-                      "tv-focusable h-12 rounded-xl border px-5 text-sm font-semibold",
-                      active
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-white/[0.12] bg-surface text-foreground",
-                    )}
-                  >
-                    Saison {s.season}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
-          {visibleEpisodes.map((ep) => {
-            const isCurrent = ep === selectedEpisode;
-            const isWatched = ep < watchedUpTo || (ep === watchedUpTo && watchedUpTo > 0);
-            const pct = isWatched ? 100 : isCurrent ? 35 : 0;
-
-            return (
-              <button
-                key={ep}
-                type="button"
-                data-tv-focusable="true"
-                data-tv-id={`tv-ep-${selectedSeason}-${ep}`}
-                onClick={() => {
-                  playSound("select");
-                  setSelectedEpisode(ep);
-                  scrollToPlayer();
-                }}
-                className={cn(
-                  "tv-focusable relative overflow-hidden rounded-2xl border p-4 text-left transition-colors",
-                  isCurrent
-                    ? "border-primary bg-primary/22 text-white"
-                    : "border-white/[0.1] bg-surface text-foreground",
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-lg font-bold tabular-nums">
-                    Ép. {String(ep).padStart(2, "0")}
-                  </span>
-                  {isWatched ? (
-                    <Check className="h-4 w-4 text-primary" />
-                  ) : isCurrent ? (
-                    <Play className="h-4 w-4 fill-current text-primary" />
-                  ) : null}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {isCurrent ? "En lecture" : isWatched ? "Vu" : lang}
-                </p>
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {/* Pure HeiwaStream Player */}
+      <div ref={playerAnchorRef} id="lecteur" className="scroll-mt-8">
+        <TVVideoPlayer
+          animeId={media.id}
+          title={media.title}
+          format={media.format}
+          seasonYear={media.seasonYear}
+          startYear={media.startDate?.year ?? null}
+          synonyms={media.synonyms}
+          rootAniListId={media.seriesRoot.id}
+          rootSeasons={media.seriesRoot.seasons}
+          rootTitle={media.seriesRoot.title}
+          rootSynonyms={media.seriesRoot.synonyms}
+          rootYear={media.seriesRoot.year}
+          targetSeason={initialSeason}
+          coverImage={poster}
+          season={initialSeason}
+          episode={initialEpisode}
+          totalEpisodes={totalEpisodes}
+          language={defaultLang}
+        />
+      </div>
 
       {/* Recommendations in Push-Expand Row */}
       {recommendations.length > 0 ? (

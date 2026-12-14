@@ -98,54 +98,57 @@ export function TVSidebar() {
       item.to && (item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)),
     );
     return (
-      <button
-        key={item.id}
-        ref={(el) => {
-          if (el) itemRefs.current.set(item.id, el);
-          else itemRefs.current.delete(item.id);
-        }}
-        type="button"
-        data-tv-focusable="true"
-        data-tv-id={item.id}
-        onClick={() => handleActivate(item)}
-        aria-label={item.label}
-        aria-current={isActive ? "page" : undefined}
-        className={cn(
-          "tv-focusable group relative flex h-13 w-full items-center gap-4 overflow-hidden rounded-2xl px-3.5 text-left transition-[background-color,color,transform,box-shadow] duration-200",
-          isActive
-            ? "bg-primary/20 text-foreground"
-            : isDanger
-              ? "text-muted-foreground hover:bg-destructive/15 hover:text-destructive-foreground"
-              : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground",
-        )}
-      >
+      <div key={item.id} className="relative flex items-center">
         {isActive ? (
           <span
             aria-hidden="true"
-            className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full bg-primary"
+            className="pointer-events-none absolute -left-2.5 top-3 bottom-3 w-1 rounded-r-full bg-primary shadow-[0_0_12px_var(--primary)]"
           />
         ) : null}
-        <span
+        <button
+          ref={(el) => {
+            if (el) itemRefs.current.set(item.id, el);
+            else itemRefs.current.delete(item.id);
+          }}
+          type="button"
+          data-tv-focusable="true"
+          data-tv-id={item.id}
+          onClick={() => handleActivate(item)}
+          aria-label={item.label}
+          aria-current={isActive ? "page" : undefined}
           className={cn(
-            "grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors",
+            "tv-focusable group relative flex h-13 w-full items-center gap-3.5 overflow-hidden rounded-2xl px-2.5 text-left transition-[background-color,color,transform,box-shadow] duration-200",
             isActive
-              ? "bg-primary text-primary-foreground"
+              ? sidebarExpanded
+                ? "bg-primary/18 text-foreground"
+                : "bg-primary/12 text-foreground"
               : isDanger
-                ? "bg-white/[0.04] text-rose-300 group-focus:bg-rose-500/25 group-focus:text-white"
-                : "bg-white/[0.04] text-foreground/85 group-focus:bg-primary group-focus:text-primary-foreground",
+                ? "text-muted-foreground hover:bg-destructive/15 hover:text-destructive-foreground"
+                : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground",
           )}
         >
-          <Icon className="h-5 w-5" />
-        </span>
-        <span
-          className={cn(
-            "whitespace-nowrap text-[15px] font-semibold tracking-tight transition-opacity duration-200",
-            sidebarExpanded ? "opacity-100" : "pointer-events-none opacity-0",
-          )}
-        >
-          {item.label}
-        </span>
-      </button>
+          <span
+            className={cn(
+              "grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors",
+              isActive
+                ? "bg-primary text-primary-foreground shadow-[0_4px_16px_-2px_rgba(124,92,255,0.5)]"
+                : isDanger
+                  ? "bg-white/[0.04] text-rose-300 group-focus:bg-rose-500/25 group-focus:text-white"
+                  : "bg-white/[0.04] text-foreground/85 group-focus:bg-primary group-focus:text-primary-foreground",
+            )}
+          >
+            <Icon className="h-5 w-5" />
+          </span>
+          <span
+            className={cn(
+              "whitespace-nowrap text-[15px] font-semibold tracking-tight transition-opacity duration-200",
+              sidebarExpanded ? "opacity-100" : "pointer-events-none opacity-0",
+            )}
+          >
+            {item.label}
+          </span>
+        </button>
+      </div>
     );
   };
 
@@ -177,8 +180,8 @@ export function TVSidebar() {
       }}
     >
       {/* Brand mark */}
-      <div className="px-4">
-        <div className="flex items-center gap-3 overflow-hidden px-1.5">
+      <div className="px-2.5">
+        <div className="flex items-center gap-3 overflow-hidden px-2">
           <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-white/[0.1] bg-surface">
             <LogoMark className="h-6 w-6 text-primary" />
           </div>
@@ -204,7 +207,7 @@ export function TVSidebar() {
       </div>
 
       {/* Bottom Utilities */}
-      <div className="space-y-1.5 border-t border-white/[0.08] px-4 pt-4">
+      <div className="space-y-1.5 border-t border-white/[0.08] px-2.5 pt-4">
         {UTILITY_ITEMS.map((item) => renderItem(item, item.action === "exit"))}
       </div>
     </aside>
