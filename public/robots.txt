@@ -35,4 +35,3 @@ Disallow: /ma-liste
 Disallow: /parametres
 
 Sitemap: https://nocturia-ten.vercel.app/sitemap.xml
-Sitemap: https://nocturia-ten.vercel.app/sitemap-pages.xml

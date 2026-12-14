@@ -163,8 +163,19 @@ export function buildCanonicalUrl(path: string, origin = getCanonicalSiteUrl()):
   return cleanPath === "/" ? `${cleanOrigin}/` : `${cleanOrigin}${cleanPath}`;
 }
 
+function stripInvalidXmlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20) {
+      out += value[i];
+    }
+  }
+  return out;
+}
+
 export function escapeXml(value: string): string {
-  return value
+  return stripInvalidXmlChars(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -206,7 +217,6 @@ export function buildRobotsTxt(origin: string): string {
     disallowLines,
     "",
     `Sitemap: ${cleanOrigin}/sitemap.xml`,
-    `Sitemap: ${cleanOrigin}/sitemap-pages.xml`,
     "",
   ].join("\n");
 }

@@ -1,10 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   ANIME_PAGES_PER_SHARD,
   ANIME_PER_PAGE,
   ANIME_SITEMAP_SHARD_COUNT,
   buildAnimeShardSitemapXml,
   buildRobotsTxt,
-  buildSitemapIndexXml,
   buildStaticPagesSitemapXml,
   resolveCanonicalOrigin,
   type AnimeSitemapEntry,
@@ -19,6 +20,66 @@ interface CachedShard {
 }
 
 const shardCache = new Map<number, CachedShard>();
+let cachedStaticSitemapXml: string | null | undefined;
+let cachedStaticPagesXml: string | null | undefined;
+let cachedStaticAnimeBlocks: string[] | null | undefined;
+
+function readPublicFile(filename: string): string | null {
+  try {
+    const candidates = [
+      path.resolve(process.cwd(), "public", filename),
+      path.resolve(process.cwd(), "dist", "client", filename),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        return fs.readFileSync(filePath, "utf8");
+      }
+    }
+  } catch {
+    // Fallback to dynamic generation if filesystem is unavailable
+  }
+  return null;
+}
+
+function getStaticSitemapXml(): string | null {
+  if (cachedStaticSitemapXml === undefined) {
+    cachedStaticSitemapXml = readPublicFile("sitemap.xml");
+  }
+  return cachedStaticSitemapXml;
+}
+
+function getStaticPagesSitemapXml(): string | null {
+  if (cachedStaticPagesXml === undefined) {
+    cachedStaticPagesXml = readPublicFile("sitemap-pages.xml");
+  }
+  return cachedStaticPagesXml;
+}
+
+function getStaticAnimeShardXml(shardIndex: number): string | null {
+  if (cachedStaticAnimeBlocks === undefined) {
+    const full = getStaticSitemapXml();
+    if (!full) {
+      cachedStaticAnimeBlocks = null;
+    } else {
+      const matches = full.match(/<url><loc>[^<]*\/anime\/[^<]*<\/loc>[\s\S]*?<\/url>/g);
+      cachedStaticAnimeBlocks = matches && matches.length > 0 ? matches : null;
+    }
+  }
+  if (!cachedStaticAnimeBlocks || cachedStaticAnimeBlocks.length === 0) return null;
+
+  const chunkSize = Math.ceil(cachedStaticAnimeBlocks.length / ANIME_SITEMAP_SHARD_COUNT);
+  const start = (shardIndex - 1) * chunkSize;
+  const slice = cachedStaticAnimeBlocks.slice(start, start + chunkSize);
+  if (slice.length === 0) return null;
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+    ...slice,
+    "</urlset>",
+    "",
+  ].join("\n");
+}
 
 interface AniListSitemapMediaNode {
   id: number;
@@ -116,18 +177,12 @@ async function fetchAnimeShardEntries(
   return { entries: [], fresh: false };
 }
 
-function makeTextResponse(
-  body: string,
-  contentType: string,
-  cacheControl: string,
-  isHead: boolean,
-): Response {
+function makeXmlResponse(body: string, cacheControl: string, isHead: boolean): Response {
   return new Response(isHead ? null : body, {
     status: 200,
     headers: {
-      "content-type": contentType,
+      "content-type": "application/xml; charset=utf-8",
       "cache-control": cacheControl,
-      "x-robots-tag": "noindex",
     },
   });
 }
@@ -151,20 +206,22 @@ export async function handleSeoRoutes(request: Request): Promise<Response | null
   }
 
   if (pathname === "/sitemap.xml" || pathname === "/sitemap_index.xml") {
-    const xml = buildSitemapIndexXml(origin, ANIME_SITEMAP_SHARD_COUNT);
-    return makeTextResponse(
-      xml,
-      "application/xml; charset=utf-8",
-      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-      isHead,
-    );
+    const staticXml = getStaticSitemapXml();
+    if (staticXml) {
+      return makeXmlResponse(
+        staticXml,
+        "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+        isHead,
+      );
+    }
+    const fallbackXml = buildStaticPagesSitemapXml(origin);
+    return makeXmlResponse(fallbackXml, "public, max-age=3600, s-maxage=3600", isHead);
   }
 
   if (pathname === "/sitemap-pages.xml") {
-    const xml = buildStaticPagesSitemapXml(origin);
-    return makeTextResponse(
+    const xml = getStaticPagesSitemapXml() ?? buildStaticPagesSitemapXml(origin);
+    return makeXmlResponse(
       xml,
-      "application/xml; charset=utf-8",
       "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
       isHead,
     );
@@ -180,14 +237,23 @@ export async function handleSeoRoutes(request: Request): Promise<Response | null
       });
     }
 
+    const staticShard = getStaticAnimeShardXml(shardIndex);
+    if (staticShard) {
+      return makeXmlResponse(
+        staticShard,
+        "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+        isHead,
+      );
+    }
+
     const { entries, fresh } = await fetchAnimeShardEntries(shardIndex);
     const xml = buildAnimeShardSitemapXml(origin, entries);
     const cacheControl =
       fresh && entries.length > 0
         ? "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
-        : "public, max-age=300, s-maxage=300";
+        : "no-store";
 
-    return makeTextResponse(xml, "application/xml; charset=utf-8", cacheControl, isHead);
+    return makeXmlResponse(xml, cacheControl, isHead);
   }
 
   return null;

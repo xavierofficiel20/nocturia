@@ -63,11 +63,10 @@ test("resolveCanonicalOrigin avoids localhost leakage and forces HTTPS for produ
   );
 });
 
-test("escapeXml escapes all XML entities safely", () => {
-  assert.equal(
-    escapeXml(`Re:ZERO & <Starting> "Life" 'Now'`),
-    "Re:ZERO &amp; &lt;Starting&gt; &quot;Life&quot; &apos;Now&apos;",
-  );
+test("escapeXml escapes all XML entities and strips invalid control chars safely", () => {
+  const input = `Re:ZERO${String.fromCharCode(0)} & <Starting> "Life" 'Now'${String.fromCharCode(31)}`;
+  assert.equal(input.length > 0, true);
+  assert.equal(escapeXml(input), "Re:ZERO &amp; &lt;Starting&gt; &quot;Life&quot; &apos;Now&apos;");
 });
 
 test("buildRobotsTxt disallows private routes and advertises sitemaps", () => {
@@ -76,7 +75,6 @@ test("buildRobotsTxt disallows private routes and advertises sitemaps", () => {
   assert.match(robots, /Disallow: \/api\//);
   assert.match(robots, /Disallow: \/connexion/);
   assert.match(robots, /Sitemap: https:\/\/nocturia-ten\.vercel\.app\/sitemap\.xml/);
-  assert.match(robots, /Sitemap: https:\/\/nocturia-ten\.vercel\.app\/sitemap-pages\.xml/);
 });
 
 test("buildSitemapIndexXml lists static pages sitemap and all anime shards", () => {
