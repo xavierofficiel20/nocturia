@@ -16,7 +16,6 @@ import {
   Search,
   Shuffle,
   SlidersHorizontal,
-  Sparkles,
   Star,
   Trash2,
   X,
@@ -491,15 +490,6 @@ function Catalogue() {
     [minScore, decade, shortOnly, excludeGenres],
   );
 
-  const advancedFilterCount =
-    (search.year ? 1 : 0) +
-    (search.season ? 1 : 0) +
-    (decade !== "all" ? 1 : 0) +
-    (minScore > 0 ? 1 : 0) +
-    (shortOnly ? 1 : 0) +
-    (hideWatched ? 1 : 0) +
-    excludeGenres.length;
-
   const { data, isLoading, isError, error, isFetching } = useQuery(
     browseQuery({
       page,
@@ -620,47 +610,72 @@ function Catalogue() {
   }
 
   return (
-    <div>
+    <div className="pb-16">
       <PageHeader eyebrow="Archives" title="Catalogue">
         {data
-          ? `${data.pageInfo.total.toLocaleString("fr-FR")} œuvres répertoriées — filtrez par genre, époque, note ou sauvegardez vos recherches.`
-          : "Explorez l'ensemble du répertoire d'animation."}
+          ? `${data.pageInfo.total.toLocaleString("fr-FR")} animés disponibles — cherche directement ou affine en un clic.`
+          : "Explore l'ensemble du répertoire d'animation."}
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* ——— INTERFACE MOBILE : barre recherche pleine largeur + actions alignées + ambiances ——— */}
-        <div className="mb-6 space-y-2.5 lg:hidden">
-          <label className="flex h-12 w-full items-center gap-2.5 rounded-full border border-white/[0.11] bg-[#111116] px-4 focus-within:border-primary">
+        {/* ——— BARRE DE DÉCOUVERTE UNIFIÉE (simple, intuitive, sans surcharge) ——— */}
+        <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center">
+          <label className="flex h-11 flex-1 items-center gap-2.5 rounded-full border border-white/[0.11] bg-surface/90 px-4 transition-colors focus-within:border-primary">
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Rechercher un titre, studio, genre…"
               aria-label="Rechercher un titre"
-              className="w-full bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
+              className="w-full bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground/80"
             />
             {text ? (
               <button
                 type="button"
                 onClick={() => setText("")}
                 aria-label="Effacer la recherche"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/10 text-muted-foreground"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/[0.08] text-muted-foreground hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </label>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden w-40 lg:block">
+              <GlassSelect
+                label="Tri"
+                value={search.sort ?? ""}
+                onChange={(v) => set({ sort: v || undefined })}
+                options={[
+                  { value: "", label: search.q ? "Pertinence" : "Popularité" },
+                  ...SORTS.filter((s) => s.value !== "POPULARITY_DESC" || search.q),
+                ]}
+              />
+            </div>
+
+            <div className="hidden w-36 lg:block">
+              <GlassSelect
+                label="Format"
+                value={search.format ?? ""}
+                onChange={(v) => set({ format: v || undefined })}
+                options={[
+                  { value: "", label: "Tous" },
+                  ...Object.entries(FORMAT_LABELS).map(([value, label]) => ({ value, label })),
+                ]}
+              />
+            </div>
+
+            {/* Bouton Filtres : ouvre le tiroir mobile sur petit écran, le panneau épuré sur desktop */}
             <button
               type="button"
               onClick={() => setMobileSheetOpen(true)}
               aria-expanded={mobileSheetOpen}
               className={cn(
-                "flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-xs font-semibold active:scale-95",
+                "flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors lg:hidden",
                 activeFilterCount > 0
                   ? "bg-primary text-primary-foreground"
-                  : "border border-white/[0.11] bg-[#111116] text-foreground",
+                  : "border border-white/[0.11] bg-surface text-foreground",
               )}
             >
               <SlidersHorizontal className="h-4 w-4 shrink-0" />
@@ -669,20 +684,42 @@ function Catalogue() {
 
             <button
               type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              aria-expanded={advancedOpen}
+              data-testid="catalogue-advanced-toggle"
+              className={cn(
+                "hidden h-11 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-xs font-semibold transition-colors lg:inline-flex",
+                advancedOpen || activeFilterCount > 0
+                  ? "border-primary/45 bg-primary/14 text-foreground"
+                  : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+              )}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+              <span>Filtres</span>
+              {activeFilterCount > 0 ? (
+                <span className="font-mono text-[11px] text-primary tabular-nums">
+                  ({activeFilterCount})
+                </span>
+              ) : null}
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                  advancedOpen && "rotate-180",
+                )}
+              />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setViewMode((v) => (v === "grid" ? "list" : "grid"))}
               aria-label={viewMode === "grid" ? "Passer en vue liste" : "Passer en vue grille"}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-[#111116] px-3.5 text-xs font-semibold text-foreground active:scale-95"
+              title={viewMode === "grid" ? "Vue liste" : "Vue grille"}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/[0.11] bg-surface text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
             >
               {viewMode === "grid" ? (
-                <>
-                  <List className="h-4 w-4 shrink-0" />
-                  <span>Liste</span>
-                </>
+                <List className="h-4 w-4" />
               ) : (
-                <>
-                  <LayoutGrid className="h-4 w-4 shrink-0" />
-                  <span>Grille</span>
-                </>
+                <LayoutGrid className="h-4 w-4" />
               )}
             </button>
 
@@ -691,59 +728,252 @@ function Catalogue() {
               onClick={handleSurpriseFromResults}
               disabled={filteredMedia.length === 0}
               aria-label="Choisir un animé au hasard dans ce filtre"
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-[#111116] px-3.5 text-xs font-semibold text-primary active:scale-95 disabled:opacity-40"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-surface px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-40"
             >
-              <Shuffle className="h-4 w-4 shrink-0" />
+              <Shuffle className="h-3.5 w-3.5 text-primary" />
               <span>Hasard</span>
             </button>
           </div>
-
-          <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-            {MOOD_PRESETS.map((preset) => {
-              const active = preset.isActive(search);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() =>
-                    set(
-                      active
-                        ? { genre: undefined, format: undefined, year: undefined, sort: undefined }
-                        : preset.patch,
-                    )
-                  }
-                  className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors",
-                    active
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-white/[0.09] bg-white/[0.04] text-foreground/85",
-                  )}
-                >
-                  <Sparkles className="h-3 w-3 opacity-80" />
-                  {preset.label}
-                </button>
-              );
-            })}
-            {DECADE_OPTIONS.filter((d) => d.id !== "all").map((d) => {
-              const active = decade === d.id;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => setDecade(active ? "all" : d.id)}
-                  className={cn(
-                    "h-10 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors",
-                    active
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground",
-                  )}
-                >
-                  {d.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
+
+        {/* ——— RACCOURCIS RAPIDES (1 seule ligne discrète, scannable en 1 seconde) ——— */}
+        <div className="no-scrollbar -mx-4 mb-6 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+          {MOOD_PRESETS.slice(0, 5).map((preset) => {
+            const active = preset.isActive(search);
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() =>
+                  set(
+                    active
+                      ? { genre: undefined, format: undefined, year: undefined, sort: undefined }
+                      : preset.patch,
+                  )
+                }
+                className={cn(
+                  "h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-white/[0.04] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground",
+                )}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+          {GENRES.slice(0, 4).map((g) => {
+            const active = search.genre === g.value;
+            return (
+              <button
+                key={`quick-${g.value}`}
+                type="button"
+                onClick={() => set({ genre: active ? undefined : g.value })}
+                className={cn(
+                  "hidden h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors md:inline-flex md:items-center",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-white/[0.04] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground",
+                )}
+              >
+                {g.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ——— PANNEAU FILTRES DESKTOP (replié par défaut pour laisser respirer la grille) ——— */}
+        {advancedOpen ? (
+          <section className="mb-7 hidden space-y-5 rounded-2xl border border-white/[0.09] bg-surface/85 p-5 lg:block">
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
+                  Genres
+                </p>
+                {search.genre ? (
+                  <button
+                    type="button"
+                    onClick={() => set({ genre: undefined })}
+                    className="text-xs text-primary hover:underline"
+                  >
+                    Effacer le genre
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {GENRES.map((g) => {
+                  const active = search.genre === g.value;
+                  return (
+                    <button
+                      key={g.value}
+                      type="button"
+                      onClick={() => set({ genre: active ? undefined : g.value })}
+                      className={cn(
+                        "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-white/[0.04] text-muted-foreground hover:bg-white/[0.09] hover:text-foreground",
+                      )}
+                    >
+                      {g.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 border-t border-white/[0.07] pt-5 sm:grid-cols-2 lg:grid-cols-4">
+              <GlassSelect
+                label="Année"
+                value={search.year ? String(search.year) : ""}
+                onChange={(v) => set({ year: v ? Number(v) : undefined })}
+                options={[
+                  { value: "", label: "Toutes" },
+                  ...YEARS.map((y) => ({ value: y, label: y })),
+                ]}
+              />
+              <GlassSelect
+                label="Saison"
+                value={search.season ?? ""}
+                onChange={(v) => set({ season: (v || undefined) as Season | undefined })}
+                options={[
+                  { value: "", label: "Toutes" },
+                  ...SEASONS.map((s) => ({ value: s, label: SEASON_LABELS[s] })),
+                ]}
+              />
+              <GlassSelect
+                label="Note minimale"
+                value={String(minScore)}
+                onChange={(v) => setMinScore(Number(v) || 0)}
+                options={MIN_SCORE_OPTIONS.map((o) => ({
+                  value: String(o.value),
+                  label: o.label,
+                }))}
+              />
+              <GlassSelect
+                label="Époque"
+                value={decade}
+                onChange={(v) => setDecade((v as DecadeId) || "all")}
+                options={DECADE_OPTIONS.map((d) => ({ value: d.id, label: d.label }))}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShortOnly((v) => !v)}
+                  aria-pressed={shortOnly}
+                  className={cn(
+                    "h-9 rounded-full border px-3.5 text-xs font-medium transition-colors",
+                    shortOnly
+                      ? "border-primary/45 bg-primary/18 text-foreground"
+                      : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Format court (≤ 13 ép.)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHideWatched((v) => !v)}
+                  aria-pressed={hideWatched}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors",
+                    hideWatched
+                      ? "border-primary/45 bg-primary/18 text-foreground"
+                      : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Masquer Ma Liste
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyVisibleList()}
+                  disabled={filteredMedia.length === 0}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+                >
+                  {copiedList ? (
+                    <Check className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedList ? "Copié !" : "Copier la liste"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSavingPresetOpen((o) => !o)}
+                  className="inline-flex h-9 items-center gap-1 rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5 text-primary" />
+                  Sauver ce filtre
+                </button>
+              </div>
+
+              {activeFilterCount > 0 || search.q ? (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Tout réinitialiser
+                </button>
+              ) : null}
+            </div>
+
+            {savingPresetOpen || savedPresets.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-4">
+                {savingPresetOpen ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSavePreset();
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      value={presetName}
+                      onChange={(e) => setPresetName(e.target.value)}
+                      placeholder="Nom du filtre…"
+                      aria-label="Nom du filtre sauvegardé"
+                      maxLength={32}
+                      className="h-8 w-44 rounded-full border border-white/[0.12] bg-background/60 px-3 text-xs text-foreground outline-hidden focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!presetName.trim()}
+                      className="h-8 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+                    >
+                      OK
+                    </button>
+                  </form>
+                ) : null}
+                {savedPresets.map((preset) => (
+                  <div
+                    key={preset.id}
+                    className="inline-flex items-center overflow-hidden rounded-full border border-primary/30 bg-primary/10 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applySavedPreset(preset)}
+                      className="px-3 py-1 font-medium text-foreground hover:bg-primary/20"
+                    >
+                      {preset.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => persistPresets(removeSavedPreset(savedPresets, preset.id))}
+                      aria-label={`Supprimer le filtre ${preset.name}`}
+                      className="px-2 py-1 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
         {/* Tiroir filtres mobile (Bottom Sheet flouté) */}
         <AnimatePresence>
@@ -886,599 +1116,167 @@ function Catalogue() {
           ) : null}
         </AnimatePresence>
 
-        {/* ——— LAYOUT PRINCIPAL : Sidebar éditoriale fixe sur Desktop + Grille/Liste affiches ——— */}
-        <div className="lg:grid lg:grid-cols-[270px_minmax(0,1fr)] lg:items-start lg:gap-10">
-          {/* Rail de filtres éditorial simplifié Desktop */}
-          <aside className="sticky top-24 hidden max-h-[calc(100vh-7rem)] space-y-5 overflow-y-auto border-t border-white/[0.08] pb-8 pr-1 pt-5 lg:block">
-            <div>
-              <p className="mb-2 font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
-                Recherche
-              </p>
-              <label className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.11] bg-[#111116] px-3.5 transition-colors focus-within:border-primary">
-                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <input
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="Titre, studio, mot-clé…"
-                  aria-label="Rechercher un titre"
-                  className="w-full bg-transparent text-[13px] text-foreground outline-hidden placeholder:text-muted-foreground/75"
-                />
-                {text ? (
-                  <button
-                    type="button"
-                    onClick={() => setText("")}
-                    aria-label="Effacer la recherche"
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-              </label>
-            </div>
-
-            <div className="space-y-2.5">
-              <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
-                Essentiels
-              </p>
-              <GlassSelect
-                label="Tri"
-                value={search.sort ?? ""}
-                onChange={(v) => set({ sort: v || undefined })}
-                options={[
-                  { value: "", label: search.q ? "Pertinence" : "Popularité" },
-                  ...SORTS.filter((s) => s.value !== "POPULARITY_DESC" || search.q),
-                ]}
-              />
-              <GlassSelect
-                label="Format"
-                value={search.format ?? ""}
-                onChange={(v) => set({ format: v || undefined })}
-                options={[
-                  { value: "", label: "Tous" },
-                  ...Object.entries(FORMAT_LABELS).map(([value, label]) => ({ value, label })),
-                ]}
-              />
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
-                  Genres
-                </p>
-                {search.genre ? (
-                  <button
-                    type="button"
-                    onClick={() => set({ genre: undefined })}
-                    className="text-[11px] text-primary hover:underline"
-                  >
-                    Effacer
-                  </button>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {GENRES.map((g) => {
-                  const active = search.genre === g.value;
-                  return (
-                    <button
-                      key={g.value}
-                      type="button"
-                      onClick={() => set({ genre: active ? undefined : g.value })}
-                      className={cn(
-                        "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                        active
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
-                      )}
-                    >
-                      {g.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Section repliable : Filtres avancés (serveur AniList + presets) */}
-            <div className="border-t border-white/[0.08] pt-4">
-              <button
-                type="button"
-                onClick={() => setAdvancedOpen((v) => !v)}
-                aria-expanded={advancedOpen}
-                data-testid="catalogue-advanced-toggle"
-                className="flex w-full items-center justify-between rounded-xl border border-white/[0.09] bg-white/[0.03] px-3.5 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-white/20"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-                  Filtres avancés
-                  {advancedFilterCount > 0 ? (
-                    <span className="font-mono text-[11px] text-primary tabular-nums">
-                      ({advancedFilterCount})
-                    </span>
-                  ) : null}
-                </span>
-                <ChevronDown
-                  className={cn(
-                    "h-4 w-4 text-muted-foreground transition-transform",
-                    advancedOpen && "rotate-180",
-                  )}
-                />
-              </button>
-
-              {advancedOpen ? (
-                <div className="mt-4 space-y-5">
-                  <div>
-                    <p className="mb-2 font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
-                      Époque
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {DECADE_OPTIONS.map((d) => {
-                        const active = decade === d.id;
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => setDecade(d.id)}
-                            className={cn(
-                              "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                              active
-                                ? "bg-primary text-primary-foreground"
-                                : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
-                            )}
-                          >
-                            {d.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <GlassSelect
-                      label="Note minimale"
-                      value={String(minScore)}
-                      onChange={(v) => setMinScore(Number(v) || 0)}
-                      options={MIN_SCORE_OPTIONS.map((o) => ({
-                        value: String(o.value),
-                        label: o.label,
-                      }))}
-                    />
-                    <GlassSelect
-                      label="Année"
-                      value={search.year ? String(search.year) : ""}
-                      onChange={(v) => set({ year: v ? Number(v) : undefined })}
-                      options={[
-                        { value: "", label: "Toutes" },
-                        ...YEARS.map((y) => ({ value: y, label: y })),
-                      ]}
-                    />
-                    <GlassSelect
-                      label="Saison"
-                      value={search.season ?? ""}
-                      onChange={(v) => set({ season: (v || undefined) as Season | undefined })}
-                      options={[
-                        { value: "", label: "Toutes" },
-                        ...SEASONS.map((s) => ({ value: s, label: SEASON_LABELS[s] })),
-                      ]}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setShortOnly((v) => !v)}
-                      aria-pressed={shortOnly}
-                      className={cn(
-                        "flex h-9 w-full items-center justify-between rounded-xl border px-3 text-xs font-medium transition-colors",
-                        shortOnly
-                          ? "border-primary/45 bg-primary/18 text-foreground"
-                          : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <span>Format court (≤ 13 ép.)</span>
-                      <span>{shortOnly ? "Actif" : "Off"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setHideWatched((v) => !v)}
-                      aria-pressed={hideWatched}
-                      className={cn(
-                        "flex h-9 w-full items-center justify-between rounded-xl border px-3 text-xs font-medium transition-colors",
-                        hideWatched
-                          ? "border-primary/45 bg-primary/18 text-foreground"
-                          : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <EyeOff className="h-3.5 w-3.5" />
-                        Masquer Ma Liste
-                      </span>
-                      <span>{hideWatched ? "Actif" : "Off"}</span>
-                    </button>
-                  </div>
-
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
-                        Exclure genres
-                      </p>
-                      {excludeGenres.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setExcludeGenres([])}
-                          className="text-[11px] text-primary hover:underline"
-                        >
-                          Effacer
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {GENRES.slice(0, 8).map((g) => {
-                        const excluded = excludeGenres.includes(g.value);
-                        return (
-                          <button
-                            key={`ex-${g.value}`}
-                            type="button"
-                            onClick={() => toggleExcludeGenre(g.value)}
-                            className={cn(
-                              "rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors",
-                              excluded
-                                ? "border border-destructive/50 bg-destructive/20 text-foreground line-through"
-                                : "border border-white/[0.07] bg-white/[0.02] text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            {g.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <p className="font-mono text-[10.5px] tracking-[0.16em] text-muted-foreground uppercase">
-                        Filtres sauvegardés
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setSavingPresetOpen((o) => !o)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                      >
-                        <Plus className="h-3 w-3" />
-                        Sauver
-                      </button>
-                    </div>
-                    {savingPresetOpen ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          handleSavePreset();
-                        }}
-                        className="mb-2.5 flex items-center gap-1.5"
-                      >
-                        <input
-                          value={presetName}
-                          onChange={(e) => setPresetName(e.target.value)}
-                          placeholder="Nom du filtre…"
-                          aria-label="Nom du filtre sauvegardé"
-                          maxLength={32}
-                          className="h-9 min-w-0 flex-1 rounded-xl border border-white/[0.12] bg-[#111116] px-3 text-xs text-foreground outline-hidden focus:border-primary"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!presetName.trim()}
-                          className="h-9 shrink-0 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-40"
-                        >
-                          OK
-                        </button>
-                      </form>
-                    ) : null}
-                    {savedPresets.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {savedPresets.map((preset) => (
-                          <div
-                            key={preset.id}
-                            className="inline-flex items-center overflow-hidden rounded-lg border border-primary/30 bg-primary/10 text-xs"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => applySavedPreset(preset)}
-                              className="px-2.5 py-1 font-medium text-foreground hover:bg-primary/20"
-                            >
-                              {preset.name}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                persistPresets(removeSavedPreset(savedPresets, preset.id))
-                              }
-                              aria-label={`Supprimer le filtre ${preset.name}`}
-                              className="px-1.5 py-1 text-muted-foreground hover:text-destructive"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-muted-foreground/75">
-                        Sauvegarde tes recherches favorites.
-                      </p>
-                    )}
-                  </div>
-                </div>
+        {/* ——— FILTRES ACTIFS (uniquement si un filtre est appliqué) ——— */}
+        {activeFilterCount > 0 || search.q ? (
+          <div
+            data-testid="active-filter-chips"
+            className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-4 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 font-mono text-muted-foreground tabular-nums">
+                {filteredMedia.length} affichés
+              </span>
+              {search.q ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setText("");
+                    set({ q: undefined });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  « {search.q} » <X className="h-3 w-3" />
+                </button>
               ) : null}
-            </div>
-
-            {activeFilterCount > 0 || search.q ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="h-9 w-full rounded-xl border border-white/[0.11] text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
-              >
-                Réinitialiser tous les filtres
-              </button>
-            ) : null}
-          </aside>
-
-          {/* Résultats du catalogue */}
-          <CinemaReveal immediate delay={0.08}>
-            <div className="mb-5 hidden flex-wrap items-center justify-between gap-3 lg:flex">
-              <div className="flex flex-wrap items-center gap-2">
-                {MOOD_PRESETS.slice(0, 6).map((preset) => {
-                  const active = preset.isActive(search);
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() =>
-                        set(
-                          active
-                            ? {
-                                genre: undefined,
-                                format: undefined,
-                                year: undefined,
-                                sort: undefined,
-                              }
-                            : preset.patch,
-                        )
-                      }
-                      className={cn(
-                        "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors",
-                        active
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
-                      )}
-                    >
-                      <Sparkles className="h-3 w-3 opacity-80" />
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div
-                  role="group"
-                  aria-label="Mode d'affichage"
-                  className="inline-flex rounded-full border border-white/[0.1] bg-surface p-0.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("grid")}
-                    aria-pressed={viewMode === "grid"}
-                    aria-label="Vue grille"
-                    className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
-                      viewMode === "grid"
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    Grille
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("list")}
-                    aria-pressed={viewMode === "list"}
-                    aria-label="Vue liste détaillée"
-                    className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
-                      viewMode === "list"
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <List className="h-3.5 w-3.5" />
-                    Liste
-                  </button>
-                </div>
-
+              {search.genre ? (
                 <button
                   type="button"
-                  onClick={() => void handleCopyVisibleList()}
-                  disabled={filteredMedia.length === 0}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-3.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground disabled:opacity-40"
+                  onClick={() => set({ genre: undefined })}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
                 >
-                  {copiedList ? (
-                    <Check className="h-3.5 w-3.5 text-primary" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {copiedList ? "Copié !" : "Copier"}
+                  {genreLabel(search.genre)} <X className="h-3 w-3" />
                 </button>
-
+              ) : null}
+              {search.format ? (
                 <button
                   type="button"
-                  onClick={handleSurpriseFromResults}
-                  disabled={filteredMedia.length === 0}
-                  className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border border-primary/40 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 disabled:opacity-40"
+                  onClick={() => set({ format: undefined })}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
                 >
-                  <Shuffle className="h-3.5 w-3.5 text-primary" />
-                  Surprise ici
+                  {FORMAT_LABELS[search.format] ?? search.format} <X className="h-3 w-3" />
                 </button>
-              </div>
+              ) : null}
+              {search.year ? (
+                <button
+                  type="button"
+                  onClick={() => set({ year: undefined })}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  {search.year} <X className="h-3 w-3" />
+                </button>
+              ) : null}
+              {search.season ? (
+                <button
+                  type="button"
+                  onClick={() => set({ season: undefined })}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  {SEASON_LABELS[search.season]} <X className="h-3 w-3" />
+                </button>
+              ) : null}
+              {decade !== "all" ? (
+                <button
+                  type="button"
+                  onClick={() => setDecade("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  {DECADE_OPTIONS.find((d) => d.id === decade)?.label} <X className="h-3 w-3" />
+                </button>
+              ) : null}
+              {minScore > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setMinScore(0)}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  Note ≥ {minScore} <X className="h-3 w-3" />
+                </button>
+              ) : null}
+              {shortOnly ? (
+                <button
+                  type="button"
+                  onClick={() => setShortOnly(false)}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  ≤ 13 ép. <X className="h-3 w-3" />
+                </button>
+              ) : null}
+              {hideWatched ? (
+                <button
+                  type="button"
+                  onClick={() => setHideWatched(false)}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-foreground hover:bg-primary/25"
+                >
+                  Ma Liste masquée <X className="h-3 w-3" />
+                </button>
+              ) : null}
+              {excludeGenres.map((g) => (
+                <button
+                  key={`chip-ex-${g}`}
+                  type="button"
+                  onClick={() => toggleExcludeGenre(g)}
+                  className="inline-flex items-center gap-1 rounded-full bg-destructive/20 px-3 py-1 text-foreground hover:bg-destructive/30"
+                >
+                  Sans {genreLabel(g)} <X className="h-3 w-3" />
+                </button>
+              ))}
             </div>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="font-medium text-primary hover:underline"
+            >
+              Tout effacer
+            </button>
+          </div>
+        ) : null}
 
-            {/* Barre de filtres actifs amovibles en 1 clic */}
-            {activeFilterCount > 0 || search.q ? (
-              <div
-                data-testid="active-filter-chips"
-                className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-surface/70 px-4 py-2.5 text-xs"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 font-mono text-muted-foreground tabular-nums">
-                    {filteredMedia.length} affichés ·
-                  </span>
-                  {search.q ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setText("");
-                        set({ q: undefined });
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      « {search.q} » <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {search.genre ? (
-                    <button
-                      type="button"
-                      onClick={() => set({ genre: undefined })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      {genreLabel(search.genre)} <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {search.format ? (
-                    <button
-                      type="button"
-                      onClick={() => set({ format: undefined })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      {FORMAT_LABELS[search.format] ?? search.format} <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {search.year ? (
-                    <button
-                      type="button"
-                      onClick={() => set({ year: undefined })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      {search.year} <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {search.season ? (
-                    <button
-                      type="button"
-                      onClick={() => set({ season: undefined })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      {SEASON_LABELS[search.season]} <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {decade !== "all" ? (
-                    <button
-                      type="button"
-                      onClick={() => setDecade("all")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      {DECADE_OPTIONS.find((d) => d.id === decade)?.label} <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {minScore > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setMinScore(0)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      Note ≥ {minScore} <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {shortOnly ? (
-                    <button
-                      type="button"
-                      onClick={() => setShortOnly(false)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      ≤ 13 ép. <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {hideWatched ? (
-                    <button
-                      type="button"
-                      onClick={() => setHideWatched(false)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/15 px-2.5 py-1 text-foreground hover:bg-primary/25"
-                    >
-                      Ma Liste masquée <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {excludeGenres.map((g) => (
-                    <button
-                      key={`chip-ex-${g}`}
-                      type="button"
-                      onClick={() => toggleExcludeGenre(g)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/15 px-2.5 py-1 text-foreground hover:bg-destructive/25"
-                    >
-                      Sans {genreLabel(g)} <X className="h-3 w-3" />
-                    </button>
-                  ))}
-                </div>
+        {/* ——— GRILLE PLEINE LARGEUR ——— */}
+        <CinemaReveal immediate delay={0.05}>
+          {isError ? (
+            <ErrorNote message={error.message} />
+          ) : !isLoading && data && filteredMedia.length === 0 ? (
+            <div className="rounded-2xl border border-white/[0.08] bg-surface py-16 text-center text-sm text-muted-foreground">
+              <p>Aucun animé ne correspond à ces critères sur cette page.</p>
+              {activeFilterCount > 0 ? (
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="font-medium text-primary hover:underline"
+                  className="mt-4 inline-flex h-10 items-center rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.1]"
                 >
-                  Tout effacer
+                  Réinitialiser les filtres
                 </button>
-              </div>
-            ) : null}
-
-            {isError ? (
-              <ErrorNote message={error.message} />
-            ) : !isLoading && data && filteredMedia.length === 0 ? (
-              <div className="rounded-2xl border border-white/[0.08] bg-surface py-16 text-center text-sm text-muted-foreground">
-                <p>Aucun animé ne correspond à ces critères sur cette page.</p>
-                {activeFilterCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={resetFilters}
-                    className="mt-4 inline-flex h-10 items-center rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.1]"
-                  >
-                    Réinitialiser les filtres
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <div className={isFetching && !isLoading ? "opacity-60 transition" : "transition"}>
-                {viewMode === "list" && !isLoading ? (
-                  <CatalogueDetailedList
-                    items={filteredMedia}
-                    watchedIds={watchedIds}
-                    compareIds={compareIds}
-                    onQuickAdd={handleQuickAddWatchList}
-                    onToggleCompare={handleToggleCompare}
-                  />
-                ) : (
-                  <AnimeGrid items={data ? filteredMedia : undefined} loading={isLoading} />
-                )}
-              </div>
-            )}
-            {data ? (
-              <Pagination
-                page={page}
-                lastPage={data.pageInfo.lastPage}
-                onPage={(p) => {
-                  navigate({
-                    to: ".",
-                    search: (prev) => ({ ...prev, page: p > 1 ? p : undefined }),
-                  });
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-              />
-            ) : null}
-          </CinemaReveal>
-        </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className={isFetching && !isLoading ? "opacity-60 transition" : "transition"}>
+              {viewMode === "list" && !isLoading ? (
+                <CatalogueDetailedList
+                  items={filteredMedia}
+                  watchedIds={watchedIds}
+                  compareIds={compareIds}
+                  onQuickAdd={handleQuickAddWatchList}
+                  onToggleCompare={handleToggleCompare}
+                />
+              ) : (
+                <AnimeGrid items={data ? filteredMedia : undefined} loading={isLoading} />
+              )}
+            </div>
+          )}
+          {data ? (
+            <Pagination
+              page={page}
+              lastPage={data.pageInfo.lastPage}
+              onPage={(p) => {
+                navigate({
+                  to: ".",
+                  search: (prev) => ({ ...prev, page: p > 1 ? p : undefined }),
+                });
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            />
+          ) : null}
+        </CinemaReveal>
       </div>
     </div>
   );

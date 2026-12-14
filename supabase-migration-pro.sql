@@ -4,10 +4,9 @@
 --
 -- Nouvelles fonctionnalités couvertes :
 --   1. Avis communautaires publics & votes "Utile" (anime_reviews, anime_review_votes)
---   2. Salles Watch Party & chat en direct (watch_parties, watch_party_messages)
---   3. Centre de notifications persistant (user_notifications)
---   4. Synchronisation compte AniList OAuth / Username (anilist_connections)
---   5. Top 4 animés épinglés sur le profil (profiles.pinned_anime_ids)
+--   2. Centre de notifications persistant (user_notifications)
+--   3. Synchronisation compte AniList OAuth / Username (anilist_connections)
+--   4. Top 4 animés épinglés sur le profil (profiles.pinned_anime_ids)
 -- =============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -66,52 +65,14 @@ CREATE INDEX IF NOT EXISTS idx_anime_review_votes_user
   ON public.anime_review_votes (user_id);
 
 -- -----------------------------------------------------------------------------
--- 3. Salles Watch Party synchronisées & chat temps réel
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.watch_parties (
-  room_code TEXT PRIMARY KEY CHECK (room_code ~ '^[A-Z0-9]{6,10}$'),
-  host_user_id TEXT REFERENCES public.users(discord_id) ON DELETE SET NULL,
-  host_name TEXT NOT NULL,
-  anime_id INTEGER NOT NULL CHECK (anime_id > 0),
-  anime_title TEXT NOT NULL,
-  cover_image TEXT,
-  season INTEGER NOT NULL DEFAULT 1 CHECK (season >= 1),
-  episode INTEGER NOT NULL DEFAULT 1 CHECK (episode >= 1),
-  total_episodes INTEGER NOT NULL DEFAULT 12 CHECK (total_episodes >= 1),
-  language TEXT NOT NULL DEFAULT 'VOSTFR' CHECK (language IN ('VOSTFR', 'VF', 'VO')),
-  is_playing BOOLEAN NOT NULL DEFAULT FALSE,
-  playback_seconds DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (playback_seconds >= 0),
-  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours')
-);
-
-CREATE INDEX IF NOT EXISTS idx_watch_parties_expires
-  ON public.watch_parties (expires_at DESC);
-
-CREATE TABLE IF NOT EXISTS public.watch_party_messages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  room_code TEXT NOT NULL REFERENCES public.watch_parties(room_code) ON DELETE CASCADE,
-  user_id TEXT REFERENCES public.users(discord_id) ON DELETE SET NULL,
-  sender_name TEXT NOT NULL,
-  sender_avatar TEXT,
-  content TEXT NOT NULL CHECK (char_length(content) >= 1 AND char_length(content) <= 400),
-  message_type TEXT NOT NULL DEFAULT 'chat' CHECK (message_type IN ('chat', 'system')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_watch_party_messages_room_created
-  ON public.watch_party_messages (room_code, created_at ASC);
-
--- -----------------------------------------------------------------------------
--- 4. Centre de notifications utilisateur
+-- 3. Centre de notifications utilisateur
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.user_notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id TEXT NOT NULL REFERENCES public.users(discord_id) ON DELETE CASCADE,
   profile_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
   kind TEXT NOT NULL DEFAULT 'episode'
-    CHECK (kind IN ('episode', 'review', 'watch_party', 'system', 'quest')),
+    CHECK (kind IN ('episode', 'review', 'system', 'quest')),
   title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '',
   link_path TEXT,
@@ -124,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_user_notifications_user_unread
   ON public.user_notifications (user_id, is_read, created_at DESC);
 
 -- -----------------------------------------------------------------------------
--- 5. Synchronisation compte AniList (OAuth ou nom d'utilisateur public)
+-- 4. Synchronisation compte AniList (OAuth ou nom d'utilisateur public)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.anilist_connections (
   user_id TEXT PRIMARY KEY REFERENCES public.users(discord_id) ON DELETE CASCADE,
@@ -140,15 +101,13 @@ CREATE TABLE IF NOT EXISTS public.anilist_connections (
 );
 
 -- -----------------------------------------------------------------------------
--- 6. Sécurité Row Level Security (RLS)
+-- 5. Sécurité Row Level Security (RLS)
 --    Toutes les routes API Nocturia utilisent SUPABASE_SERVICE_ROLE_KEY côté serveur
 --    (qui contourne RLS de manière contrôlée après vérification de session Discord).
 --    On active RLS pour verrouiller tout accès direct anonyme non autorisé.
 -- -----------------------------------------------------------------------------
 ALTER TABLE public.anime_reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.anime_review_votes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.watch_parties ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.watch_party_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.anilist_connections ENABLE ROW LEVEL SECURITY;
 

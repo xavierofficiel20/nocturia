@@ -16,7 +16,6 @@ import {
   Target,
   ThumbsUp,
   Trophy,
-  Tv,
 } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
@@ -37,9 +36,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/communaute")({
   head: () =>
     buildPublicPageHead({
-      title: "Communauté Discord, Avis & Watch Party — Nocturia",
+      title: "Communauté Discord & Avis — Nocturia",
       description:
-        "Avis récents des membres, séances Watch Party, sondages de la saison, actualités animé et QG Discord Nocturia.",
+        "Avis récents des membres, sondages de la saison, actualités animé et QG Discord Nocturia.",
       path: "/communaute",
       breadcrumbs: [
         { name: "Accueil", path: "/" },
@@ -269,40 +268,17 @@ function Communaute() {
 
   return (
     <div className="pb-16">
-      <PageHeader eyebrow="Hub social" title="Communauté">
-        Avis récents des membres, séances Watch Party, sondages et actualités francophones.
+      <PageHeader eyebrow="Communauté" title="Communauté">
+        Avis récents des membres, sondages de la saison et actualités francophones.
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
-          {/* ——— COLONNE GAUCHE : Watch Party, Avis récents, Sondage vedette ——— */}
-          <div className="space-y-6">
-            {/* Carte Watch Party */}
-            <section className="flex flex-col justify-between gap-4 rounded-2xl border border-primary/30 bg-surface p-6 sm:flex-row sm:items-center">
-              <div className="min-w-0">
-                <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-primary">
-                  Séance partagée en direct
-                </p>
-                <h2 className="mt-1 font-serif text-2xl font-medium text-foreground">
-                  Lance une Watch Party entre amis
-                </h2>
-                <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-muted-foreground">
-                  Crée un salon privé en 1 clic avec lecteur protégé anti-pub, horloge synchronisée
-                  et chat temps réel.
-                </p>
-              </div>
-              <Link
-                to="/watch-party"
-                className="nx-gradient-btn inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full px-6 text-xs font-semibold"
-              >
-                <Tv className="h-4 w-4" />
-                Ouvrir un salon
-              </Link>
-            </section>
-
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)] lg:items-start">
+          {/* ——— COLONNE GAUCHE : Avis récents & Sondages ——— */}
+          <div className="space-y-10">
             {/* Fil d'avis récents de la communauté */}
-            <section className="rounded-2xl border border-white/[0.09] bg-surface p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <section>
+              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-3.5">
                 <div>
                   <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-primary">
                     Critiques &amp; discussions
@@ -311,41 +287,35 @@ function Communaute() {
                     Avis récents des membres
                   </h2>
                 </div>
-                <Link
-                  to="/catalogue"
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
+                <Link to="/catalogue" className="text-xs font-medium text-primary hover:underline">
                   Noter un animé →
                 </Link>
               </div>
 
               {recentReviews.length === 0 ? (
-                <div className="mt-5 rounded-xl border border-white/[0.07] bg-background/45 p-6 text-center">
-                  <MessageSquare className="mx-auto h-6 w-6 text-primary/70" />
-                  <p className="mt-2 text-sm font-medium text-foreground">
+                <div className="py-12 text-center">
+                  <MessageSquare className="mx-auto h-6 w-6 text-primary/65" />
+                  <p className="mt-2.5 text-sm font-medium text-foreground">
                     Aucun avis publié pour l'instant
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
                     Ouvre n'importe quelle fiche animé (onglet « Mon avis ») pour publier la
                     première critique avec masquage anti-spoiler.
                   </p>
                 </div>
               ) : (
-                <div className="mt-5 space-y-3">
+                <div className="divide-y divide-white/[0.07]">
                   {recentReviews.map((review) => {
                     const isHidden = review.hasSpoilers && !revealedSpoilers[review.id];
                     return (
-                      <article
-                        key={review.id}
-                        className="rounded-xl border border-white/[0.08] bg-background/50 p-4"
-                      >
+                      <article key={review.id} className="py-5 first:pt-4">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <Link
                               to="/anime/$id"
                               params={{ id: String(review.animeId) }}
                               search={{ season: undefined, episode: undefined }}
-                              className="font-serif text-base font-medium text-foreground hover:text-primary"
+                              className="font-serif text-lg font-medium text-foreground transition-colors hover:text-primary"
                             >
                               {review.animeTitle}
                             </Link>
@@ -372,7 +342,7 @@ function Communaute() {
                         ) : null}
 
                         {isHidden ? (
-                          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs">
+                          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3.5 py-2 text-xs">
                             <span className="text-amber-200">Avis contenant un spoiler masqué</span>
                             <button
                               type="button"
@@ -385,12 +355,12 @@ function Communaute() {
                             </button>
                           </div>
                         ) : (
-                          <p className="mt-2 text-sm leading-relaxed text-foreground/85">
+                          <p className="mt-2 text-sm leading-relaxed text-foreground/82">
                             {review.body}
                           </p>
                         )}
 
-                        <div className="mt-2.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                        <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
                           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                             <ThumbsUp className="h-3 w-3" />
                             {review.helpfulCount} utile{review.helpfulCount > 1 ? "s" : ""}
@@ -399,7 +369,7 @@ function Communaute() {
                             to="/anime/$id"
                             params={{ id: String(review.animeId) }}
                             search={{ season: undefined, episode: undefined }}
-                            className="hover:text-primary"
+                            className="transition-colors hover:text-primary"
                           >
                             Voir la fiche →
                           </Link>
@@ -411,26 +381,26 @@ function Communaute() {
               )}
             </section>
 
-            {/* Sondage communautaire vedette (1 seul sondage affiché à la fois avec onglets) */}
-            <section className="rounded-2xl border border-white/[0.09] bg-surface p-6">
+            {/* Sondage communautaire vedette */}
+            <section className="border-t border-white/[0.08] pt-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <BarChart3 className="h-4 w-4 text-primary" />
                   <h2 className="font-serif text-xl font-medium text-foreground">
-                    Sondages de la salle
+                    Sondages de la communauté
                   </h2>
                 </div>
-                <div className="flex gap-1 rounded-full border border-white/[0.09] bg-background/60 p-1">
+                <div className="flex items-center gap-4 border-b border-white/[0.08]">
                   {COMMUNITY_POLLS.map((p, idx) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => setActivePollIdx(idx)}
                       className={cn(
-                        "h-7 rounded-full px-3 text-[11px] font-semibold transition-colors",
+                        "-mb-px border-b-2 pb-1.5 text-xs font-medium transition-colors",
                         activePollIdx === idx
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:text-foreground",
+                          ? "border-primary text-foreground"
+                          : "border-transparent text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {p.shortLabel}
@@ -439,16 +409,16 @@ function Communaute() {
                 </div>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-foreground">{activePoll.question}</p>
+                  <p className="text-sm font-medium text-foreground">{activePoll.question}</p>
                   {useLiveTotals ? (
                     <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
                       {serverTotal} votes
                     </span>
                   ) : null}
                 </div>
-                <div className="mt-3 space-y-2">
+                <div className="mt-3.5 space-y-2">
                   {activePoll.options.map((opt) => {
                     const isVoted = userVote === opt.id;
                     const count = useLiveTotals
@@ -462,16 +432,16 @@ function Communaute() {
                         type="button"
                         onClick={() => void handlePollVote(activePoll.id, opt.id)}
                         className={cn(
-                          "relative w-full overflow-hidden rounded-xl border px-4 py-2.5 text-left text-xs transition-all",
+                          "relative w-full overflow-hidden rounded-xl border px-4 py-3 text-left text-xs transition-all",
                           isVoted
-                            ? "border-primary bg-primary/14 text-foreground"
-                            : "border-white/[0.09] bg-background/45 text-foreground/85 hover:border-white/25",
+                            ? "border-primary/70 bg-primary/12 text-foreground"
+                            : "border-white/[0.08] bg-surface/50 text-foreground/85 hover:border-white/20",
                         )}
                       >
                         {userVote || useLiveTotals ? (
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none absolute inset-y-0 left-0 bg-primary/20 transition-all duration-500"
+                            className="pointer-events-none absolute inset-y-0 left-0 bg-primary/18 transition-all duration-500"
                             style={{ width: `${pct}%` }}
                           />
                         ) : null}
@@ -494,13 +464,13 @@ function Communaute() {
             </section>
           </div>
 
-          {/* ——— COLONNE DROITE : Discord HQ, Classement, Bingo pliable, Actualités FR ——— */}
-          <aside className="space-y-6">
+          {/* ——— COLONNE DROITE : Discord HQ, Bingo pliable, Actualités FR ——— */}
+          <aside className="space-y-8">
             {/* QG Discord + Stats + Objectif 1 000 */}
-            <section className="rounded-2xl border border-white/[0.09] bg-surface p-6">
+            <section className="rounded-2xl border border-white/[0.08] bg-surface/70 p-6">
               <div className="flex items-center gap-3.5">
-                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-discord text-discord-foreground">
-                  <DiscordIcon className="h-6 w-6" />
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-discord text-discord-foreground">
+                  <DiscordIcon className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
                   <Logo />
@@ -565,7 +535,7 @@ function Communaute() {
             </section>
 
             {/* Bingo saisonnier pliable */}
-            <section className="rounded-2xl border border-white/[0.09] bg-surface p-5">
+            <section className="border-t border-white/[0.08] pt-6">
               <button
                 type="button"
                 onClick={() => setBingoOpen((v) => !v)}
@@ -601,10 +571,10 @@ function Communaute() {
                           type="button"
                           onClick={() => handleToggleBingo(idx)}
                           className={cn(
-                            "flex min-h-[78px] flex-col items-center justify-center rounded-xl border p-2 text-center text-[11px] font-medium leading-snug transition-colors",
+                            "flex min-h-[76px] flex-col items-center justify-center rounded-xl border p-2 text-center text-[11px] font-medium leading-snug transition-colors",
                             checked
-                              ? "border-primary bg-primary/20 text-foreground"
-                              : "border-white/[0.08] bg-background/50 text-muted-foreground hover:text-foreground",
+                              ? "border-primary bg-primary/18 text-foreground"
+                              : "border-white/[0.08] bg-surface/50 text-muted-foreground hover:text-foreground",
                           )}
                         >
                           {checked ? <Check className="mb-1 h-3.5 w-3.5 text-primary" /> : null}
@@ -637,7 +607,7 @@ function Communaute() {
 
             {/* Actualités Animé FR en direct */}
             {liveNews.length > 0 ? (
-              <section className="rounded-2xl border border-white/[0.09] bg-surface p-5">
+              <section className="border-t border-white/[0.08] pt-6">
                 <div className="mb-4 flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Newspaper className="h-4 w-4 text-primary" />

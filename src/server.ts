@@ -121,7 +121,7 @@ export default {
       const externalHubResponse = await handleExternalHubRoutes(request);
       if (externalHubResponse) return externalHubResponse;
 
-      // 6d. Fonctionnalités Pro (Avis communauté, Watch Party SSE, Synchro AniList, Vitrine Profil)
+      // 6d. Fonctionnalités Pro (Avis communauté, Synchro AniList, Vitrine Profil)
       const proFeaturesResponse = await handleProFeaturesRoutes(request);
       if (proFeaturesResponse) return proFeaturesResponse;
 

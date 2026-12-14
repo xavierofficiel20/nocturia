@@ -4,12 +4,13 @@ import {
   Bookmark,
   ChevronDown,
   Compass,
+  Gamepad2,
   LogIn,
   LogOut,
   Search,
   Settings,
   Shield,
-  Tv,
+  Sparkles,
   User,
   Users,
 } from "lucide-react";
@@ -27,7 +28,7 @@ import { advanceLogoClickWindow, dispatchEasterEggTrigger } from "@/lib/easter-e
 import { cn } from "@/lib/utils";
 
 const linkCls =
-  "flex h-9 items-center whitespace-nowrap shrink-0 rounded-full px-3.5 text-[13.5px] font-medium text-muted-foreground transition-colors duration-200 hover:bg-white/[0.06] hover:text-foreground";
+  "flex h-9 items-center whitespace-nowrap shrink-0 rounded-full px-3.5 text-[13.5px] font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground";
 const activeCls = "nx-nav-active";
 
 export function Navbar() {
@@ -289,44 +290,57 @@ export function Navbar() {
                   <Link
                     to="/profil"
                     onClick={() => setDevOpen(false)}
-                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
                   >
                     <User className="h-4 w-4 text-muted-foreground" /> Mon Profil
                   </Link>
                   <Link
                     to="/ma-liste"
                     onClick={() => setDevOpen(false)}
-                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
                   >
                     <Bookmark className="h-4 w-4 text-muted-foreground" /> Ma Liste
                   </Link>
                   <Link
-                    to="/ia"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Compass className="h-4 w-4 text-primary" /> Assistant
-                  </Link>
-                  <Link
-                    to="/watch-party"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Tv className="h-4 w-4 text-primary" /> Watch Party
-                  </Link>
-                  <Link
                     to="/parametres"
                     onClick={() => setDevOpen(false)}
-                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
                   >
                     <Settings className="h-4 w-4 text-muted-foreground" /> Paramètres
+                  </Link>
+
+                  <div className="my-1.5 h-px bg-white/[0.08]" />
+                  <p className="px-3 pb-1 pt-1 font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                    Plus
+                  </p>
+                  <Link
+                    to="/jeux"
+                    onClick={() => setDevOpen(false)}
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                  >
+                    <Gamepad2 className="h-4 w-4 text-muted-foreground" /> Mini-Jeux
+                  </Link>
+                  <Link
+                    to="/outils"
+                    search={{ tab: undefined }}
+                    onClick={() => setDevOpen(false)}
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                  >
+                    <Sparkles className="h-4 w-4 text-muted-foreground" /> Atelier &amp; Outils
+                  </Link>
+                  <Link
+                    to="/ia"
+                    onClick={() => setDevOpen(false)}
+                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                  >
+                    <Compass className="h-4 w-4 text-primary" /> Assistant
                   </Link>
                   <PWAInstallButton onClickAfter={() => setDevOpen(false)} />
                   {user?.canAccessAdmin ? (
                     <a
                       href="/admin"
                       onClick={() => setDevOpen(false)}
-                      className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-amber-300 transition-colors hover:bg-white/[0.07]"
+                      className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-amber-300 transition-colors hover:bg-white/[0.07]"
                     >
                       <Shield className="h-4 w-4 text-amber-400" /> Panel Admin
                     </a>

@@ -20,7 +20,6 @@ import {
   Sparkles,
   Timer,
   Tv,
-  Users,
 } from "lucide-react";
 import { buildHeiwaIframeSandbox, isSuspiciousAdUrl, type AdShieldLevel } from "@/lib/nocturia-pro";
 import { useProfile } from "@/lib/profiles";
@@ -992,13 +991,6 @@ function AnimePlayer({
                     {mode.label}
                   </button>
                 ))}
-                <a
-                  href={`/watch-party?animeId=${animeId}&title=${encodeURIComponent(displayTitle)}&season=${currentProgress?.season ?? targetSeason}&episode=${currentProgress?.episode ?? 1}&total=${totalEpisodes}${coverImage ? `&cover=${encodeURIComponent(coverImage)}` : ""}`}
-                  className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-primary/25"
-                >
-                  <Users className="h-3.5 w-3.5 text-primary" />
-                  Watch Party
-                </a>
               </div>
             </div>
           </div>
@@ -1055,6 +1047,7 @@ function AnimePlayer({
               sandbox={buildHeiwaIframeSandbox(adShieldLevel)}
               referrerPolicy="origin"
               allow="autoplay; fullscreen; picture-in-picture"
+              allowFullScreen
               onLoad={resumeSavedProgress}
               className="block h-full w-full border-0 bg-[#09090d]"
               style={

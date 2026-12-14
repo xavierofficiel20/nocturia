@@ -18,7 +18,6 @@ import {
   Star,
   Tag,
   Trash2,
-  Users,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -37,7 +36,6 @@ import AnimePlayer from "@/components/nocturia/AnimePlayer";
 import { AnimeAiPanel } from "@/components/nocturia/AnimeAiPanel";
 import { AnimeIntelPanel } from "@/components/nocturia/AnimeIntelPanel";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
-import { WatchOrderTimeline } from "@/components/nocturia/WatchOrderTimeline";
 import { CommunityReviewsPanel } from "@/components/nocturia/CommunityReviewsPanel";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { CinemaAmbientBlur, CinemaReveal } from "@/components/nocturia/CinemaMotion";
@@ -795,87 +793,87 @@ function AnimeView({ media }: { media: MediaDetail }) {
               <button
                 type="button"
                 onClick={handleWatchClick}
-                className="nx-gradient-btn inline-flex h-12 items-center justify-center gap-2.5 rounded-full px-7 text-sm font-semibold whitespace-nowrap"
+                className="nx-gradient-btn inline-flex h-11 items-center justify-center gap-2.5 rounded-full px-6 text-sm font-semibold whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" /> Lancer la séance
               </button>
               <button
                 type="button"
                 onClick={() => void handleListToggle()}
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/[0.15] bg-black/35 px-5 text-sm font-medium text-foreground whitespace-nowrap backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-white/[0.15] bg-black/35 px-5 text-sm font-medium text-foreground whitespace-nowrap backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
               >
                 {inList ? <Check className="h-4 w-4 text-primary" /> : <Plus className="h-4 w-4" />}
                 {inList ? "Dans ma liste" : "Ma Liste"}
               </button>
-              <button
-                type="button"
-                onClick={() => void handleFavoriteToggle()}
-                aria-label="Favori"
-                aria-pressed={fav}
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/[0.15] bg-black/35 backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
-              >
-                <Heart className={cn("h-4 w-4", fav && "fill-primary text-primary")} />
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleCompare}
-                aria-pressed={isCompared}
-                className={cn(
-                  "inline-flex h-12 items-center justify-center gap-2 rounded-full border px-5 text-sm font-medium whitespace-nowrap backdrop-blur-xl transition-colors",
-                  isCompared
-                    ? "border-primary bg-primary/20 text-foreground"
-                    : "border-white/[0.15] bg-black/35 text-foreground hover:border-white/30 hover:bg-white/[0.09]",
-                )}
-              >
-                <Scale className="h-4 w-4 text-primary" />
-                {isCompared ? "Dans le duel" : "Comparer"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyTitle()}
-                title="Copier le titre"
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/[0.15] bg-black/35 text-foreground backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
-              >
-                {copiedTitle ? (
-                  <Check className="h-4 w-4 text-primary" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleShare()}
-                aria-label="Partager cet animé"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/[0.15] bg-black/35 px-5 text-sm font-medium text-foreground whitespace-nowrap backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
-              >
-                {shared ? (
-                  <Check className="h-4 w-4 text-primary" />
-                ) : (
-                  <Share2 className="h-4 w-4" />
-                )}
-                {shared ? "Copié" : "Partager"}
-              </button>
-              <button
-                type="button"
-                onClick={handleAnalyzeClick}
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/[0.15] bg-black/35 px-5 text-sm font-medium text-foreground whitespace-nowrap backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
-              >
-                <FileText className="h-4 w-4 text-primary" /> Notes
-              </button>
-              <Link
-                to="/watch-party"
-                search={{
-                  animeId: media.id,
-                  title,
-                  cover: posterImage || undefined,
-                  season: historyProgress?.season ?? media.seriesRoot.targetSeason,
-                  episode: historyProgress?.episode ?? listEntry?.episode ?? 1,
-                  total,
-                }}
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/[0.15] bg-black/35 px-5 text-sm font-medium text-foreground whitespace-nowrap backdrop-blur-xl transition-colors hover:border-primary/45 hover:bg-primary/15"
-              >
-                <Users className="h-4 w-4 text-primary" /> Watch Party
-              </Link>
+
+              <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-white/[0.12] sm:block" />
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleFavoriteToggle()}
+                  aria-label="Favori"
+                  title={fav ? "Retirer des favoris" : "Ajouter aux favoris"}
+                  aria-pressed={fav}
+                  className={cn(
+                    "grid h-11 w-11 shrink-0 place-items-center rounded-full border bg-black/35 backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]",
+                    fav ? "border-primary/50 text-primary" : "border-white/[0.14] text-foreground",
+                  )}
+                >
+                  <Heart className={cn("h-4 w-4", fav && "fill-primary text-primary")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShare()}
+                  aria-label="Partager cet animé"
+                  title={shared ? "Lien copié" : "Partager"}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/[0.14] bg-black/35 text-foreground backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
+                >
+                  {shared ? (
+                    <Check className="h-4 w-4 text-primary" />
+                  ) : (
+                    <Share2 className="h-4 w-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAnalyzeClick}
+                  aria-label="Notes et analyse"
+                  title="Notes & analyse"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/[0.14] bg-black/35 text-foreground backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
+                >
+                  <FileText className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleCompare}
+                  aria-pressed={isCompared}
+                  aria-label={isCompared ? "Retirer du comparateur" : "Comparer cet animé"}
+                  title={isCompared ? "Dans le comparateur" : "Comparer"}
+                  className={cn(
+                    "grid h-11 w-11 shrink-0 place-items-center rounded-full border backdrop-blur-xl transition-colors",
+                    isCompared
+                      ? "border-primary bg-primary/20 text-primary"
+                      : "border-white/[0.14] bg-black/35 text-foreground hover:border-white/30 hover:bg-white/[0.09]",
+                  )}
+                >
+                  <Scale className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTitle()}
+                  aria-label="Copier le titre"
+                  title={copiedTitle ? "Titre copié" : "Copier le titre"}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/[0.14] bg-black/35 text-foreground backdrop-blur-xl transition-colors hover:border-white/30 hover:bg-white/[0.09]"
+                >
+                  {copiedTitle ? (
+                    <Check className="h-4 w-4 text-primary" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
               {showTrailer && trailerUrl ? (
                 <button
                   type="button"
@@ -885,7 +883,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
                       ? "Activer le son de la bande-annonce"
                       : "Couper le son de la bande-annonce"
                   }
-                  className="ml-auto grid h-12 w-12 place-items-center rounded-full border border-white/[0.15] bg-black/40 backdrop-blur-xl transition-colors hover:border-white/30"
+                  className="ml-auto grid h-11 w-11 place-items-center rounded-full border border-white/[0.14] bg-black/40 backdrop-blur-xl transition-colors hover:border-white/30"
                 >
                   {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                 </button>
@@ -897,11 +895,10 @@ function AnimeView({ media }: { media: MediaDetail }) {
 
       {/* ——— ONGLETS & CONTENU (Lecteur, Personnages, Recommandations, Analyse) ——— */}
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        <WatchOrderTimeline media={media} />
         <div
           role="tablist"
           ref={tabsRef}
-          className="no-scrollbar inline-flex max-w-full scroll-mt-24 gap-1.5 overflow-x-auto rounded-full border border-white/[0.09] bg-[#111116]/90 p-1.5 backdrop-blur-md"
+          className="no-scrollbar flex scroll-mt-24 items-center gap-1 overflow-x-auto border-b border-white/[0.08]"
         >
           {TABS.filter((t) => t !== "Musiques & Infos" || preferences.showAnimeIntel).map((t) => {
             const active = tab === t;
@@ -913,13 +910,17 @@ function AnimeView({ media }: { media: MediaDetail }) {
                 aria-selected={active}
                 onClick={() => setTab(t)}
                 className={cn(
-                  "h-10 shrink-0 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                  "relative h-12 shrink-0 whitespace-nowrap px-4 text-sm font-medium transition-colors",
+                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground/85",
                 )}
               >
                 {t}
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary"
+                  />
+                ) : null}
               </button>
             );
           })}

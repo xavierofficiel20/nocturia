@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
-  Award,
   BarChart3,
   Bookmark,
   Camera,
@@ -10,10 +9,10 @@ import {
   Crown,
   Disc3,
   Download,
+  ExternalLink,
   Flame,
   HelpCircle,
   Image as ImageIcon,
-  Languages,
   Lock,
   Play,
   RefreshCw,
@@ -425,67 +424,75 @@ function ProfilPage() {
                     <h1 className="mt-1 truncate font-serif text-3xl font-medium tracking-tight text-foreground sm:text-4xl">
                       {activeProfile.name}
                     </h1>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/18 px-3 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-                        <Award className="h-3 w-3" />
-                        Rang {arcadeRank.level}/{arcadeRank.maxLevel} · {arcadeRank.label} ·{" "}
-                        {extras.gameStats.totalXp.toLocaleString("fr-FR")} XP
+                    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                      <span className="font-semibold text-primary">
+                        Rang {arcadeRank.level} · {arcadeRank.label}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-foreground/90">
-                        <Crown className="h-3 w-3 text-amber-400" />
-                        {equippedTitle.label}
+                      <span aria-hidden="true" className="opacity-45">
+                        ·
                       </span>
+                      <span className="text-foreground/90">{equippedTitle.label}</span>
                       {featuredBadge ? (
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                            BADGE_RARITY_META[featuredBadge.rarity].borderClass,
-                            BADGE_RARITY_META[featuredBadge.rarity].bgClass,
-                            BADGE_RARITY_META[featuredBadge.rarity].textClass,
-                          )}
-                        >
-                          <Star className="h-3 w-3 fill-current" />
-                          {featuredBadge.title}
-                        </span>
+                        <>
+                          <span aria-hidden="true" className="opacity-45">
+                            ·
+                          </span>
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 font-medium",
+                              BADGE_RARITY_META[featuredBadge.rarity].textClass,
+                            )}
+                          >
+                            <Star className="h-3 w-3 fill-current" />
+                            {featuredBadge.title}
+                          </span>
+                        </>
                       ) : null}
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                        <Languages className="h-3 w-3 text-primary" />
-                        {preferredLanguage}
+                      <span aria-hidden="true" className="opacity-45">
+                        ·
                       </span>
-                    </div>
+                      <span className="font-mono text-[11px]">{preferredLanguage}</span>
+                    </p>
                     {activeProfile.bio ? (
-                      <p className="mt-1.5 line-clamp-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
+                      <p className="mt-2 line-clamp-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
                         {activeProfile.bio}
                       </p>
                     ) : null}
                   </div>
                 </div>
 
-                {/* Boutons arrondis */}
-                <div className="flex flex-wrap items-center gap-2.5">
+                {/* Actions claires : 2 principales + icônes compactes */}
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setWrappedOpen(true)}
-                    className="nx-gradient-btn inline-flex h-11 items-center gap-2 rounded-full px-5 text-xs font-semibold active:scale-95"
+                    className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold active:scale-95"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    <span>Nocturia Wrapped</span>
+                    <span>Wrapped</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setSyncModalOpen(true)}
-                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-white/[0.1] active:scale-95"
+                    className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-white/[0.08] active:scale-95"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-primary" />
-                    <span>Synchro AniList</span>
+                    <span>AniList</span>
                   </button>
+
+                  <span
+                    aria-hidden="true"
+                    className="mx-0.5 hidden h-5 w-px bg-white/[0.1] sm:block"
+                  />
+
                   <Link
                     to="/membre/$id"
                     params={{ id: activeProfile.id }}
-                    className="inline-flex h-11 items-center gap-2 rounded-full border border-primary/35 bg-primary/14 px-5 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 active:scale-95"
+                    aria-label="Voir le profil public"
+                    title="Profil public"
+                    className="grid h-10 w-10 place-items-center rounded-full border border-white/[0.1] bg-white/[0.03] text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95"
                   >
-                    <Sparkles className="h-3.5 w-3.5 text-primary" />
-                    <span>Profil public</span>
+                    <ExternalLink className="h-4 w-4" />
                   </Link>
                   <button
                     type="button"
@@ -499,28 +506,36 @@ function ProfilPage() {
                         })
                         .catch(() => {});
                     }}
-                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"
+                    aria-label={copiedPublicUrl ? "Lien du profil copié" : "Partager le profil"}
+                    title={copiedPublicUrl ? "Lien copié" : "Partager le profil"}
+                    className={cn(
+                      "grid h-10 w-10 place-items-center rounded-full border transition-colors active:scale-95",
+                      copiedPublicUrl
+                        ? "border-primary/50 bg-primary/15 text-primary"
+                        : "border-white/[0.1] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                    )}
                   >
                     {copiedPublicUrl ? (
-                      <Check className="h-3.5 w-3.5 text-primary" />
+                      <Check className="h-4 w-4" />
                     ) : (
-                      <Share2 className="h-3.5 w-3.5 text-primary" />
+                      <Share2 className="h-4 w-4" />
                     )}
-                    <span>{copiedPublicUrl ? "Lien copié" : "Partager"}</span>
                   </button>
                   <Link
                     to="/profils"
-                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"
+                    aria-label="Changer de profil"
+                    title="Changer de profil"
+                    className="grid h-10 w-10 place-items-center rounded-full border border-white/[0.1] bg-white/[0.03] text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95"
                   >
-                    <Users className="h-3.5 w-3.5 text-primary" />
-                    <span>Changer de profil</span>
+                    <Users className="h-4 w-4" />
                   </Link>
                   <Link
                     to="/parametres"
-                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-5 text-xs font-semibold text-foreground transition-colors hover:border-white/25 hover:bg-white/[0.1] active:scale-95"
+                    aria-label="Paramètres"
+                    title="Paramètres"
+                    className="grid h-10 w-10 place-items-center rounded-full border border-white/[0.1] bg-white/[0.03] text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95"
                   >
-                    <Settings className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>Paramètres</span>
+                    <Settings className="h-4 w-4" />
                   </Link>
                 </div>
               </div>
@@ -528,32 +543,27 @@ function ProfilPage() {
           </div>
         </CinemaReveal>
 
-        {/* Bandeau de statistiques */}
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {/* Bandeau de statistiques épuré */}
+        <div className="mt-7 grid grid-cols-2 gap-6 border-y border-white/[0.08] py-5 sm:grid-cols-4">
           {STATS.map(({ label, value, icon: Icon }) => (
-            <div
-              key={label}
-              className="flex items-center gap-3.5 rounded-2xl border border-white/[0.09] bg-surface/80 p-4 backdrop-blur-xl sm:p-5"
-            >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/14 text-primary">
-                <Icon className="h-4 w-4" />
-              </span>
+            <div key={label} className="flex items-center gap-3">
+              <Icon className="h-4 w-4 shrink-0 text-primary/80" />
               <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium text-muted-foreground">{label}</p>
-                <p className="mt-0.5 font-serif text-2xl font-medium tabular-nums text-foreground">
+                <p className="font-serif text-2xl font-medium leading-none tabular-nums text-foreground">
                   {value}
                 </p>
+                <p className="mt-1 truncate text-[11px] text-muted-foreground">{label}</p>
               </div>
             </div>
           ))}
         </div>
 
-        {/* Sélecteur d'onglets arrondi */}
-        <div className="mt-8">
+        {/* Onglets éditoriaux */}
+        <div className="mt-7">
           <div
             role="tablist"
             aria-label="Sections du profil"
-            className="inline-flex w-full gap-1.5 rounded-full border border-white/[0.09] bg-black/30 p-1.5 sm:w-auto"
+            className="no-scrollbar flex gap-6 overflow-x-auto border-b border-white/[0.08]"
           >
             {TABS.map((t) => {
               const active = activeTab === t.id;
@@ -565,10 +575,10 @@ function ProfilPage() {
                   aria-selected={active}
                   onClick={() => setActiveTab(t.id)}
                   className={cn(
-                    "min-h-[40px] flex-1 whitespace-nowrap rounded-full px-5 py-2 text-xs font-semibold transition-all sm:flex-initial sm:text-sm",
+                    "-mb-px shrink-0 whitespace-nowrap border-b-2 pb-3 text-sm font-medium transition-colors",
                     active
-                      ? "bg-primary text-primary-foreground shadow-[0_8px_20px_-10px_var(--primary)]"
-                      : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
+                      ? "border-primary text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {t.label}

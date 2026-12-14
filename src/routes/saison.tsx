@@ -313,14 +313,14 @@ function Saison() {
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* Barre principale : Précédente / Saisons / Suivante / Année */}
-        <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-2">
+        {/* Barre 1 : Navigation de saison + Mode d'affichage */}
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => goShift(-1)}
               aria-label="Saison précédente"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 sm:h-11 sm:w-11"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface/70 text-foreground transition-colors hover:border-white/25"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -328,7 +328,7 @@ function Saison() {
             <div
               role="tablist"
               aria-label="Saison"
-              className="no-scrollbar flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full border border-white/[0.09] bg-[#111116]/90 p-1 backdrop-blur-md sm:gap-1 sm:p-1.5 lg:flex-none"
+              className="no-scrollbar flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full border border-white/[0.09] bg-surface/70 p-1 lg:flex-none"
             >
               {SEASONS.map((s) => (
                 <button
@@ -343,10 +343,10 @@ function Saison() {
                     })
                   }
                   className={cn(
-                    "h-8 flex-1 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold transition-colors sm:h-9 sm:flex-none sm:px-4 sm:text-sm",
+                    "h-8 flex-1 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-colors lg:flex-none sm:px-3.5",
                     s === season
-                      ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]"
-                      : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground",
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {SEASON_LABELS[s]}
@@ -358,10 +358,23 @@ function Saison() {
               type="button"
               onClick={() => goShift(1)}
               aria-label="Saison suivante"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 sm:h-11 sm:w-11"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface/70 text-foreground transition-colors hover:border-white/25"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
+
+            <GlassSelect
+              label="Année"
+              className="w-24"
+              value={String(year)}
+              onChange={(v) =>
+                navigate({
+                  to: ".",
+                  search: (prev) => ({ ...prev, year: Number(v), page: undefined }),
+                })
+              }
+              options={years.map((y) => ({ value: y, label: y }))}
+            />
 
             {!isCurrentSeason ? (
               <button
@@ -372,23 +385,22 @@ function Saison() {
                     search: { season: now.season, year: now.year, page: undefined },
                   })
                 }
-                className="hidden h-10 shrink-0 whitespace-nowrap rounded-full border border-primary/35 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/25 sm:inline-flex sm:items-center"
+                className="text-xs font-medium text-primary hover:underline"
               >
-                Saison actuelle
+                Aujourd'hui
               </button>
             ) : null}
           </div>
 
-          <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-            {/* Switch Grille / Calendrier / Mon Planning */}
-            <div className="inline-flex shrink-0 flex-nowrap rounded-full border border-white/[0.1] bg-surface p-1">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:overflow-visible sm:pb-0">
+            <div className="inline-flex shrink-0 flex-nowrap rounded-full border border-white/[0.09] bg-surface/70 p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
                 className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors",
                   viewMode === "grid"
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-white/[0.12] text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -399,9 +411,9 @@ function Saison() {
                 type="button"
                 onClick={() => setViewMode("calendar")}
                 className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors",
                   viewMode === "calendar"
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-white/[0.12] text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -412,17 +424,17 @@ function Saison() {
                 type="button"
                 onClick={() => setViewMode("personal")}
                 className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors",
                   viewMode === "personal"
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-white/[0.12] text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <BellRing className="h-3.5 w-3.5" />
-                Mon Planning
+                Planning
                 {watchingEntries.length > 0 ? (
-                  <span className="ml-0.5 rounded-full bg-black/25 px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
-                    {watchingEntries.length}
+                  <span className="font-mono text-[10px] text-primary tabular-nums">
+                    ({watchingEntries.length})
                   </span>
                 ) : null}
               </button>
@@ -494,122 +506,92 @@ function Saison() {
                   ? personalItems.every((it) => !it.nextAiring)
                   : seasonStats.airingCount === 0
               }
-              title="Exporter les prochaines sorties dans Google Calendar ou Apple Calendrier"
-              className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 disabled:opacity-40"
+              title="Exporter les prochaines sorties (.ics)"
+              aria-label="Exporter le calendrier .ics"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.1] bg-surface/70 px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground disabled:opacity-40"
             >
               <CalendarPlus className="h-3.5 w-3.5 text-primary" />
-              {viewMode === "personal" ? "Export .ics perso" : "Export .ics"}
+              .ics
             </button>
-
-            <GlassSelect
-              label="Année"
-              className="w-32"
-              value={String(year)}
-              onChange={(v) =>
-                navigate({
-                  to: ".",
-                  search: (prev) => ({ ...prev, year: Number(v), page: undefined }),
-                })
-              }
-              options={years.map((y) => ({ value: y, label: y }))}
-            />
           </div>
         </div>
 
-        {/* Bandeau Stats de la saison + Surprise de la saison */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/[0.08] bg-surface/80 px-4 py-3.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+        {/* Barre 2 : Stats en ligne + Recherche + Format + Tri + Surprise */}
+        <div className="mb-8 flex flex-col gap-3 border-y border-white/[0.08] py-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
             <span>
-              <strong className="font-mono text-sm text-foreground tabular-nums">
-                {seasonStats.total}
-              </strong>{" "}
-              <span className="text-muted-foreground">titres</span>
+              <strong className="font-mono text-foreground">{seasonStats.total}</strong> titres
+            </span>
+            <span aria-hidden="true" className="opacity-40">
+              ·
             </span>
             <span>
-              <strong className="font-mono text-sm text-primary tabular-nums">
-                {seasonStats.avgScore}
-              </strong>{" "}
-              <span className="text-muted-foreground">note moyenne</span>
+              ★ <strong className="font-mono text-foreground">{seasonStats.avgScore}</strong> moy.
             </span>
-            <span>
-              <strong className="text-foreground">{seasonStats.topGenre}</strong>{" "}
-              <span className="text-muted-foreground">genre #1</span>
+            <span aria-hidden="true" className="opacity-40">
+              ·
             </span>
+            <span className="text-foreground/85">{seasonStats.topGenre}</span>
             {seasonStats.airingCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <Clock className="h-3.5 w-3.5 text-primary" />
-                <strong className="font-mono text-foreground tabular-nums">
-                  {seasonStats.airingCount}
-                </strong>{" "}
-                en diffusion hebdo
-              </span>
+              <>
+                <span aria-hidden="true" className="opacity-40">
+                  ·
+                </span>
+                <span>
+                  <strong className="font-mono text-primary">{seasonStats.airingCount}</strong> en
+                  cours
+                </span>
+              </>
             ) : null}
           </div>
 
-          <button
-            type="button"
-            disabled={!data?.media.length}
-            onClick={handleSeasonSurprise}
-            className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-primary/18 disabled:opacity-40"
-          >
-            <Shuffle className="h-3.5 w-3.5 text-primary" />
-            Surprise de la saison
-          </button>
-        </div>
-
-        {/* Filtres rapides : Recherche locale, Format, Tri */}
-        <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={localQuery}
-              onChange={(e) => setLocalQuery(e.target.value)}
-              placeholder="Filtrer dans cette saison…"
-              aria-label="Filtrer dans cette saison"
-              className="h-10 w-full rounded-full border border-white/[0.1] bg-surface pl-10 pr-4 text-xs text-foreground outline-hidden placeholder:text-muted-foreground/75 focus:border-primary/50"
-            />
-          </div>
-
           <div className="flex flex-wrap items-center gap-2">
-            {(["ALL", "TV", "MOVIE", "ONA"] as const).map((fmt) => (
-              <button
-                key={fmt}
-                type="button"
-                onClick={() => setFormatFilter(fmt)}
-                className={cn(
-                  "h-9 rounded-full border px-3.5 text-xs font-semibold transition-colors",
-                  formatFilter === fmt
-                    ? "border-primary bg-primary/20 text-foreground"
-                    : "border-white/[0.09] bg-surface text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {fmt === "ALL" ? "Tous formats" : (FORMAT_LABELS[fmt] ?? fmt)}
-              </button>
-            ))}
-
-            <div className="ml-1 inline-flex rounded-full border border-white/[0.09] bg-surface p-0.5">
-              {(
-                [
-                  { id: "POPULARITY", label: "Populaire" },
-                  { id: "SCORE", label: "Note" },
-                  { id: "AIRING", label: "Prochain ép." },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSortBy(s.id)}
-                  className={cn(
-                    "h-8 rounded-full px-3 text-[11px] font-semibold transition-colors",
-                    sortBy === s.id
-                      ? "bg-white/[0.12] text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {s.label}
-                </button>
-              ))}
+            <div className="relative min-w-[180px] flex-1 sm:w-52 sm:flex-none">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={localQuery}
+                onChange={(e) => setLocalQuery(e.target.value)}
+                placeholder="Filtrer cette saison…"
+                aria-label="Filtrer dans cette saison"
+                className="h-9 w-full rounded-full border border-white/[0.1] bg-surface/70 pl-9 pr-3.5 text-xs text-foreground outline-hidden placeholder:text-muted-foreground/70 focus:border-primary/50"
+              />
             </div>
+
+            <GlassSelect
+              label="Format"
+              className="w-36"
+              value={formatFilter}
+              onChange={(v) => setFormatFilter(v as "ALL" | "TV" | "MOVIE" | "ONA")}
+              options={[
+                { value: "ALL", label: "Tous formats" },
+                { value: "TV", label: FORMAT_LABELS["TV"] ?? "Série TV" },
+                { value: "MOVIE", label: FORMAT_LABELS["MOVIE"] ?? "Film" },
+                { value: "ONA", label: FORMAT_LABELS["ONA"] ?? "ONA" },
+              ]}
+            />
+
+            <GlassSelect
+              label="Tri"
+              className="w-36"
+              value={sortBy}
+              onChange={(v) => setSortBy(v as "POPULARITY" | "SCORE" | "AIRING")}
+              options={[
+                { value: "POPULARITY", label: "Populaire" },
+                { value: "SCORE", label: "Mieux notés" },
+                { value: "AIRING", label: "Prochain ép." },
+              ]}
+            />
+
+            <button
+              type="button"
+              disabled={!data?.media.length}
+              onClick={handleSeasonSurprise}
+              title="Ouvrir un animé au hasard de cette saison"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-primary/14 disabled:opacity-40"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-primary" />
+              Surprise
+            </button>
           </div>
         </div>
 

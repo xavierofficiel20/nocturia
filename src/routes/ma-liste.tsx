@@ -9,7 +9,6 @@ import {
   Clock,
   Folder,
   FolderPlus,
-  Layers,
   LayoutGrid,
   List,
   Play,
@@ -344,8 +343,8 @@ function MaListe() {
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* Bandeau supérieur compact & épuré : stats typographiques + objectif + 3 actions clés */}
-        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-white/[0.08] bg-surface/80 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
+        {/* Résumé typographique aéré + 2 actions principales */}
+        <div className="mb-6 flex flex-col gap-3 border-b border-white/[0.08] pb-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
             <span className="tabular-nums">
               <strong className="font-mono text-sm font-semibold text-foreground">
@@ -383,17 +382,11 @@ function MaListe() {
             <button
               type="button"
               onClick={() => setShowGoalPicker((v) => !v)}
-              className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
+              className="inline-flex items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
               title="Modifier l'objectif annuel d'épisodes"
             >
               <Target className="h-3.5 w-3.5 text-primary" />
               <span className="font-mono tabular-nums text-foreground">Objectif {goalPct}%</span>
-              <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-white/[0.08] sm:inline-block">
-                <span
-                  className="block h-full rounded-full bg-primary transition-all"
-                  style={{ width: `${goalPct}%` }}
-                />
-              </span>
             </button>
           </div>
 
@@ -417,14 +410,6 @@ function MaListe() {
               <ArrowUpDown className="h-3.5 w-3.5 text-primary" />
               Importer / Exporter
             </button>
-            <Link
-              to="/outils"
-              search={{ tab: "tierlist" }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-white/25"
-            >
-              <Layers className="h-3.5 w-3.5 text-primary" />
-              Tier List
-            </Link>
           </div>
         </div>
 
@@ -547,13 +532,13 @@ function MaListe() {
           </div>
         ) : null}
 
-        {/* Barre principale : Onglets + Recherche + Tri + Vue + Toggle Collections (affiches visibles dès la ligne de flottaison) */}
-        <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Barre principale : Onglets sobres + Recherche + Tri + Vue */}
+        <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
             {!activeCollection ? (
               <div
                 role="tablist"
-                className="no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/[0.09] bg-surface/90 p-1 backdrop-blur-md"
+                className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto"
               >
                 {TABS.map((t) => {
                   const count = watchList.filter((e) => e.status === t).length;
@@ -566,10 +551,10 @@ function MaListe() {
                       aria-selected={active}
                       onClick={() => setTab(t)}
                       className={cn(
-                        "h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors",
+                        "h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
                         active
                           ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:text-foreground",
+                          : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
                       )}
                     >
                       {t}
@@ -583,7 +568,7 @@ function MaListe() {
                 })}
               </div>
             ) : (
-              <div className="inline-flex items-center gap-2 rounded-full border border-primary/35 bg-primary/14 px-4 py-2 text-xs font-semibold text-foreground">
+              <div className="inline-flex items-center gap-2 rounded-full border border-primary/35 bg-primary/14 px-4 py-1.5 text-xs font-semibold text-foreground">
                 <Folder className="h-3.5 w-3.5 text-primary" />
                 <span>
                   {activeCollection.name} ({items.length})
@@ -603,10 +588,10 @@ function MaListe() {
               type="button"
               onClick={() => setShowCollectionsBar((v) => !v)}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors",
+                "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
                 showCollectionsBar || selectedCollectionId || selectedTag
-                  ? "border-primary/40 bg-primary/15 text-foreground"
-                  : "border-white/[0.09] bg-surface text-muted-foreground hover:text-foreground",
+                  ? "bg-primary/15 text-foreground"
+                  : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
               )}
             >
               <Folder className="h-3.5 w-3.5 text-primary" />
@@ -621,7 +606,7 @@ function MaListe() {
 
           {watchList.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 sm:w-48 sm:flex-none">
+              <div className="relative flex-1 sm:w-52 sm:flex-none">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   value={filterText}
@@ -631,7 +616,7 @@ function MaListe() {
                   className="h-9 w-full rounded-full border border-white/[0.1] bg-surface pl-9 pr-3 text-xs text-foreground outline-hidden placeholder:text-muted-foreground/75 focus:border-primary/50"
                 />
               </div>
-              <div className="inline-flex rounded-full border border-white/[0.09] bg-surface p-0.5">
+              <div className="inline-flex rounded-full bg-white/[0.04] p-0.5">
                 {(
                   [
                     ["recent", "Récents"],
@@ -646,7 +631,7 @@ function MaListe() {
                     className={cn(
                       "h-8 rounded-full px-2.5 text-xs font-medium transition-colors",
                       sortBy === mode
-                        ? "bg-primary text-primary-foreground"
+                        ? "bg-white/[0.12] text-foreground"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -654,34 +639,18 @@ function MaListe() {
                   </button>
                 ))}
               </div>
-              <div className="inline-flex rounded-full border border-white/[0.09] bg-surface p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("grid")}
-                  aria-label="Vue grille"
-                  className={cn(
-                    "grid h-8 w-8 place-items-center rounded-full transition-colors",
-                    viewMode === "grid"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  aria-label="Vue liste compacte"
-                  className={cn(
-                    "grid h-8 w-8 place-items-center rounded-full transition-colors",
-                    viewMode === "list"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
+              <button
+                type="button"
+                onClick={() => setViewMode((v) => (v === "grid" ? "list" : "grid"))}
+                aria-label={viewMode === "grid" ? "Passer en vue liste" : "Passer en vue grille"}
+                className="grid h-9 w-9 place-items-center rounded-full border border-white/[0.1] bg-surface text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {viewMode === "grid" ? (
                   <List className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                ) : (
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                )}
+              </button>
             </div>
           ) : null}
         </div>

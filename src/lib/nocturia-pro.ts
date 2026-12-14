@@ -1,4 +1,4 @@
-import type { AniListRelationMedia, Media, MediaDetail } from "./anilist";
+import type { Media } from "./anilist";
 import type { WatchListEntry, HistoryItem } from "./profiles";
 import type { AnimePersonalNote } from "./anime-notes";
 import type { DecadeId } from "./nocturia-wave2";
@@ -52,150 +52,7 @@ export function isSuspiciousAdUrl(url: string | undefined | null): boolean {
 }
 
 /* ============================================================================
-   2. Ordre de visionnage (Watch Order) d'une franchise AniList
-   ============================================================================ */
-
-export interface WatchOrderStep {
-  id: number;
-  title: string;
-  format: string;
-  relationLabel: string;
-  year: number | null;
-  episodes: number | null;
-  status: string | null;
-  isCurrent: boolean;
-  isMainline: boolean;
-  userStatus: WatchListEntry["status"] | null;
-  userEpisode: number;
-}
-
-const RELATION_FR: Record<string, string> = {
-  PREQUEL: "Préquelle",
-  SEQUEL: "Suite",
-  SIDE_STORY: "Hors-série",
-  SPIN_OFF: "Spin-off",
-  ALTERNATIVE: "Version alternative",
-  SUMMARY: "Film récapitulatif",
-  PARENT: "Série principale",
-};
-
-const WATCHABLE_FORMATS = new Set(["TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"]);
-
-export function buildFranchiseWatchOrder(
-  media: Pick<
-    MediaDetail,
-    "id" | "title" | "format" | "seasonYear" | "startDate" | "episodes" | "status" | "relations"
-  >,
-  watchList: readonly WatchListEntry[] = [],
-): WatchOrderStep[] {
-  const watchMap = new Map<number, WatchListEntry>(watchList.map((e) => [e.animeId, e]));
-  const collected = new Map<
-    number,
-    {
-      node: Pick<
-        AniListRelationMedia,
-        "id" | "title" | "format" | "seasonYear" | "startDate" | "episodes" | "status"
-      >;
-      relationType: string;
-      depth: number;
-      isMainline: boolean;
-    }
-  >();
-
-  const rootNode = {
-    id: media.id,
-    title: media.title,
-    format: media.format,
-    seasonYear: media.seasonYear,
-    startDate: media.startDate ?? null,
-    episodes: media.episodes,
-    status: media.status,
-  };
-  collected.set(media.id, {
-    node: rootNode,
-    relationType: "CURRENT",
-    depth: 0,
-    isMainline: true,
-  });
-
-  const walk = (
-    edges: { relationType: string; node: AniListRelationMedia }[] | undefined,
-    parentDepth: number,
-  ) => {
-    if (!edges) return;
-    for (const edge of edges) {
-      const node = edge.node;
-      if (!node || !WATCHABLE_FORMATS.has(node.format ?? "")) continue;
-      if (
-        !["PREQUEL", "SEQUEL", "SIDE_STORY", "SPIN_OFF", "PARENT", "SUMMARY"].includes(
-          edge.relationType,
-        )
-      ) {
-        continue;
-      }
-      const delta =
-        edge.relationType === "PREQUEL"
-          ? -1
-          : edge.relationType === "SEQUEL"
-            ? 1
-            : edge.relationType === "PARENT"
-              ? -0.5
-              : 0.5;
-      const nextDepth = parentDepth + delta;
-      const isMainline =
-        (edge.relationType === "PREQUEL" || edge.relationType === "SEQUEL") &&
-        (node.format === "TV" || node.format === "TV_SHORT" || node.format === "MOVIE");
-
-      if (!collected.has(node.id)) {
-        collected.set(node.id, {
-          node,
-          relationType: edge.relationType,
-          depth: nextDepth,
-          isMainline,
-        });
-        if (node.relations?.edges) {
-          walk(node.relations.edges, nextDepth);
-        }
-      }
-    }
-  };
-
-  walk(media.relations?.edges, 0);
-
-  if (collected.size <= 1) return [];
-
-  return [...collected.values()]
-    .sort((a, b) => {
-      const yearA = a.node.seasonYear ?? a.node.startDate?.year ?? 9999;
-      const yearB = b.node.seasonYear ?? b.node.startDate?.year ?? 9999;
-      if (yearA !== yearB) return yearA - yearB;
-      if (a.depth !== b.depth) return a.depth - b.depth;
-      return a.node.id - b.node.id;
-    })
-    .slice(0, 14)
-    .map(({ node, relationType, isMainline }) => {
-      const entry = watchMap.get(node.id);
-      const displayTitle =
-        node.title.english ?? node.title.userPreferred ?? node.title.romaji ?? "Sans titre";
-      return {
-        id: node.id,
-        title: displayTitle,
-        format: node.format ?? "TV",
-        relationLabel:
-          node.id === media.id ? "Fiche actuelle" : (RELATION_FR[relationType] ?? "Lié"),
-        year: node.seasonYear ?? node.startDate?.year ?? null,
-        episodes: node.episodes ?? null,
-        status: node.status ?? null,
-        isCurrent: node.id === media.id,
-        isMainline,
-        userStatus: entry?.status ?? null,
-        userEpisode: entry?.episode ?? 0,
-      };
-    });
-}
-
-/* ============================================================================
-   3. Filtres serveur AniList pour le Catalogue
+   2. Filtres serveur AniList pour le Catalogue
    ============================================================================ */
 
 export interface AniListServerFilterInput {
@@ -424,7 +281,7 @@ export function computeProfileAnalytics(
 
 export interface NotificationItem {
   id: string;
-  kind: "episode" | "upcoming" | "review" | "watch_party" | "system";
+  kind: "episode" | "upcoming" | "review" | "system";
   title: string;
   body: string;
   linkPath: string;
@@ -499,57 +356,6 @@ export function buildEpisodeNotifications(
   }
 
   return items.sort((a, b) => Number(a.read) - Number(b.read) || b.createdAt - a.createdAt);
-}
-
-/* ============================================================================
-   6. Helpers Watch Party (codes de salle, chrono synchronisé, messages)
-   ============================================================================ */
-
-const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-export function generateRoomCode(length = 6): string {
-  let out = "";
-  for (let i = 0; i < length; i += 1) {
-    out += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)]!;
-  }
-  return out;
-}
-
-export function normalizeRoomCode(raw: string | undefined | null): string | null {
-  if (!raw || typeof raw !== "string") return null;
-  const clean = raw
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "");
-  if (clean.length < 6 || clean.length > 10) return null;
-  return clean;
-}
-
-export function computeSyncedPlaybackTime(
-  baseSeconds: number,
-  isPlaying: boolean,
-  syncedAtMs: number,
-  nowMs = Date.now(),
-): number {
-  const safeBase = Number.isFinite(baseSeconds) && baseSeconds > 0 ? baseSeconds : 0;
-  if (!isPlaying) return safeBase;
-  const elapsed = Math.max(0, (nowMs - syncedAtMs) / 1000);
-  return Math.round((safeBase + elapsed) * 10) / 10;
-}
-
-export function formatPlaybackClock(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
-  const hrs = Math.floor(total / 3600);
-  const mins = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  if (hrs > 0) {
-    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-export function sanitizeChatMessage(raw: string): string {
-  return raw.replace(/\s+/g, " ").trim().slice(0, 400);
 }
 
 export function computeRecentHistoryStreakHours(history: readonly HistoryItem[]): number {

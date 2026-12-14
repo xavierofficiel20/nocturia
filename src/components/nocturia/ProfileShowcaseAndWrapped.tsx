@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Award, ChevronLeft, ChevronRight, Download, Pin, Plus, Sparkles, X } from "lucide-react";
+import { Award, ChevronLeft, ChevronRight, Download, Pin, Plus, X } from "lucide-react";
 import { mediaByIdsQuery, genreLabel, type Media } from "@/lib/anilist";
 import { useProfile, type WatchListEntry } from "@/lib/profiles";
 import { useAllAnimeNotes } from "@/lib/anime-notes";
@@ -153,7 +153,6 @@ export function ProfileShowcaseAndAnalytics({
   rankLabel,
   rankLevel,
   streakDays,
-  onOpenWrapped,
 }: ProfileShowcaseProps) {
   const { watchList } = useProfile();
   const allNotes = useAllAnimeNotes();
@@ -257,37 +256,26 @@ export function ProfileShowcaseAndAnalytics({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top 4 Animés Épinglés (façon Letterboxd) */}
-      <section className="rounded-2xl border border-white/[0.09] bg-surface/85 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-10">
+      {/* Top 4 Animés Épinglés */}
+      <section>
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-primary">
               Vitrine personnelle
             </p>
-            <h2 className="mt-0.5 font-serif text-xl font-medium text-foreground">
-              Mes 4 animés favoris épinglés
+            <h2 className="mt-0.5 font-serif text-2xl font-medium text-foreground">
+              Mes 4 animés favoris
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportCard}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground hover:border-primary/45"
-            >
-              <Download className="h-3.5 w-3.5 text-primary" />
-              Carte Membre PNG
-            </button>
-            <button
-              type="button"
-              onClick={onOpenWrapped}
-              data-testid="open-wrapped-btn"
-              className="nx-gradient-btn inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Nocturia Wrapped
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleExportCard}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-4 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
+          >
+            <Download className="h-3.5 w-3.5 text-primary" />
+            Exporter en PNG
+          </button>
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -390,10 +378,10 @@ export function ProfileShowcaseAndAnalytics({
         ) : null}
       </section>
 
-      {/* Visual Analytics Recharts : Genres favoris, Répartition statuts, Courbe des notes */}
+      {/* Visual Analytics Recharts : Genres favoris & Statuts */}
       {watchList.length > 0 ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="rounded-2xl border border-white/[0.09] bg-surface/85 p-6">
+        <div className="grid gap-6 border-t border-white/[0.08] pt-8 lg:grid-cols-2">
+          <section className="rounded-2xl border border-white/[0.07] bg-surface/45 p-5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-serif text-lg font-medium text-foreground">
@@ -407,7 +395,7 @@ export function ProfileShowcaseAndAnalytics({
               </div>
               <span className="font-mono text-xs text-primary">{analytics.persona.title}</span>
             </div>
-            <div className="mt-4 h-56 w-full">
+            <div className="mt-4 h-52 w-full">
               {analytics.topGenres.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
@@ -450,7 +438,7 @@ export function ProfileShowcaseAndAnalytics({
             </div>
           </section>
 
-          <section className="rounded-2xl border border-white/[0.09] bg-surface/85 p-6">
+          <section className="rounded-2xl border border-white/[0.07] bg-surface/45 p-5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-serif text-lg font-medium text-foreground">

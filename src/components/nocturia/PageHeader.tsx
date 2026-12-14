@@ -11,13 +11,17 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="relative mx-auto max-w-[1440px] px-4 pb-7 pt-20 sm:px-8 sm:pb-9 sm:pt-28 lg:px-10 lg:pt-32">
-      <CinemaReveal immediate y={14}>
+    <header className="relative mx-auto max-w-[1440px] px-4 pb-6 pt-20 sm:px-8 sm:pb-7 sm:pt-24 lg:px-10 lg:pt-28">
+      <CinemaReveal immediate y={12}>
         <p className="nx-eyebrow text-primary">{eyebrow}</p>
-        <h1 className="nx-title-rule mt-2.5 text-3xl font-medium tracking-tight text-balance sm:text-5xl lg:text-[54px] lg:leading-[1.04]">
+        <h1 className="nx-title-rule mt-2 text-3xl font-medium tracking-tight text-balance sm:text-4xl lg:text-[46px] lg:leading-[1.06]">
           {title}
         </h1>
-        {children ? <div className="nx-lede mt-4 max-w-2xl">{children}</div> : null}
+        {children ? (
+          <div className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+            {children}
+          </div>
+        ) : null}
       </CinemaReveal>
     </header>
   );

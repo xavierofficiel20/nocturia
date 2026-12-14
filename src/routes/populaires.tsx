@@ -248,40 +248,38 @@ function Populaires() {
         {currentTab.subtitle}
       </PageHeader>
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* Sélecteur de classement arrondi */}
-        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div
-            role="tablist"
-            aria-label="Type de classement"
-            className="no-scrollbar inline-flex max-w-full gap-1.5 overflow-x-auto rounded-full border border-white/[0.09] bg-surface/90 p-1.5 backdrop-blur-md"
-          >
-            {CHART_TABS.map((t) => {
-              const active = t.id === chartTab;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setChartTab(t.id)}
-                  className={cn(
-                    "h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors sm:h-10 sm:text-sm sm:font-medium",
-                    active
-                      ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
+        {/* Onglets de classement éditoriaux */}
+        <div
+          role="tablist"
+          aria-label="Type de classement"
+          className="no-scrollbar mb-4 flex gap-6 overflow-x-auto border-b border-white/[0.08]"
+        >
+          {CHART_TABS.map((t) => {
+            const active = t.id === chartTab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setChartTab(t.id)}
+                className={cn(
+                  "-mb-px shrink-0 whitespace-nowrap border-b-2 pb-3 text-sm font-medium transition-colors",
+                  active
+                    ? "border-primary text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t.label}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Filtre par époque + Barre de complétion personnelle */}
-        <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-surface/75 p-4 backdrop-blur-md lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+        {/* Filtre par époque + Progression discrète + Actions */}
+        <div className="mb-8 flex flex-col gap-3 border-b border-white/[0.08] pb-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex flex-wrap items-center gap-1">
               {DECADE_OPTIONS.map((opt) => {
                 const active = decade === opt.id;
                 return (
@@ -292,8 +290,8 @@ function Populaires() {
                     className={cn(
                       "h-8 rounded-full px-3 text-xs font-medium transition-colors",
                       active
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-foreground",
+                        ? "bg-primary/18 text-primary"
+                        : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground",
                     )}
                   >
                     {opt.label}
@@ -301,31 +299,23 @@ function Populaires() {
                 );
               })}
             </div>
+
             {stats.total > 0 ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l border-white/[0.08] pl-3 text-xs text-muted-foreground tabular-nums">
+                <span className="inline-flex items-center gap-1.5">
                   <Trophy className="h-3.5 w-3.5 text-primary" />
-                  Tu suis{" "}
-                  <strong className="font-mono tabular-nums">
+                  <strong className="font-mono text-foreground">
                     {stats.watchedCount}/{stats.total}
-                  </strong>{" "}
-                  œuvres ({stats.completionPct}%)
+                  </strong>
+                  <span>suivis</span>
                 </span>
-                <div className="h-1.5 w-28 overflow-hidden rounded-full bg-white/[0.08]">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-500"
-                    style={{ width: `${stats.completionPct}%` }}
-                  />
-                </div>
                 {stats.averageScore ? (
-                  <span className="font-mono tabular-nums">
-                    Moyenne ★ {stats.averageScore.toFixed(1)}
-                  </span>
-                ) : null}
-                {stats.scoreGapTop2 !== null && stats.scoreGapTop2 > 0 ? (
-                  <span className="hidden font-mono tabular-nums sm:inline">
-                    Écart #1/#2 : +{stats.scoreGapTop2.toFixed(1)}
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="opacity-40">
+                      ·
+                    </span>
+                    <span className="font-mono">★ {stats.averageScore.toFixed(1)}</span>
+                  </>
                 ) : null}
               </div>
             ) : null}
@@ -337,21 +327,21 @@ function Populaires() {
               onClick={() => setHideSeen((v) => !v)}
               aria-pressed={hideSeen}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
                 hideSeen
-                  ? "border-primary/45 bg-primary/18 text-foreground"
-                  : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                  ? "border-primary/45 bg-primary/14 text-foreground"
+                  : "border-white/[0.1] bg-transparent text-muted-foreground hover:border-white/25 hover:text-foreground",
               )}
             >
               <EyeOff className="h-3.5 w-3.5" />
-              {hideSeen ? "Déjà suivis masqués" : "Masquer déjà suivis"}
+              {hideSeen ? "Suivis masqués" : "Masquer suivis"}
             </button>
 
             <button
               type="button"
               onClick={handleComparePodium}
               disabled={!first || !second}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24 active:scale-95 disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-primary/12 disabled:opacity-40"
             >
               <Scale className="h-3.5 w-3.5 text-primary" />
               Comparer #1 vs #2
