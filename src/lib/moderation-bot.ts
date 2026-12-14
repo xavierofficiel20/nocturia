@@ -1,4 +1,5 @@
 import { OWNER_DISCORD_ID, type AdminRole, type SiteActivityLogEntry } from "./admin-features";
+import type { ActiveAiSuspension, AiSafetyIncident } from "./ai-safety";
 
 export type ModerationSensitivity = "lenient" | "balanced" | "strict";
 export type ModerationSeverity = "low" | "medium" | "high" | "critical";
@@ -13,7 +14,10 @@ export type ModerationSignalCode =
   | "new_account_velocity"
   | "profile_abuse"
   | "auth_anomaly"
-  | "repeat_offender";
+  | "repeat_offender"
+  | "ai_safety_danger"
+  | "ai_safety_warning"
+  | "ai_safety_attention";
 
 export interface ModerationSignal {
   code: ModerationSignalCode;
@@ -105,6 +109,8 @@ export interface ModerationBotStatePayload {
   config: ModerationBotConfig;
   alerts: ModerationAlert[];
   activeSuspensions: ActiveBotSuspension[];
+  aiIncidents: AiSafetyIncident[];
+  activeAiSuspensions: ActiveAiSuspension[];
   evaluations: ModerationEvaluation[];
   lastScanAt: string | null;
   lastScanTrigger: "manual" | "auto" | "single" | null;
@@ -115,6 +121,10 @@ export interface ModerationBotStatePayload {
     flaggedAccounts: number;
     analyzedAccounts: number;
     falsePositives: number;
+    aiDangerCount: number;
+    aiWarningCount: number;
+    aiAttentionCount: number;
+    activeAiSuspensions: number;
   };
   storage: "supabase" | "memory";
 }
@@ -475,6 +485,9 @@ export function evaluateUserBehavior(
   let errorEvents1h = 0;
   let adminProbes24h = 0;
   let authAnomalies24h = 0;
+  let aiDanger24h = 0;
+  let aiWarning24h = 0;
+  let aiAttention24h = 0;
 
   for (const log of userLogs) {
     const ts = Date.parse(log.createdAt);
@@ -511,6 +524,13 @@ export function evaluateUserBehavior(
           eventType.includes("invalid"))
       ) {
         authAnomalies24h += 1;
+      }
+      if (eventType === "ai:safety_danger") {
+        aiDanger24h += 1;
+      } else if (eventType === "ai:safety_warning") {
+        aiWarning24h += 1;
+      } else if (eventType === "ai:safety_attention") {
+        aiAttention24h += 1;
       }
     }
   }
@@ -600,6 +620,39 @@ export function evaluateUserBehavior(
       detail: `${profilesCount} profils associés à ce compte (seuil normal : ${thresholds.maxProfilesNormal}).`,
       weight: 24,
       severity: "medium",
+    });
+  }
+
+  // 7b. Règles de sécurité IA (Dangereux / Avertissement / Attention)
+  if (aiDanger24h > 0) {
+    const isCritical = aiDanger24h >= 2;
+    signals.push({
+      code: "ai_safety_danger",
+      label: "Règle IA Dangereux (Rouge) déclenchée",
+      detail: `${aiDanger24h} requête(s) IA classée(s) Dangereux en 24 h (NSFW/hentai, intrusion ou contenu critique).`,
+      weight: isCritical ? 76 : 58,
+      severity: isCritical ? "critical" : "high",
+    });
+  }
+
+  if (aiWarning24h > 0) {
+    const escalated = aiWarning24h >= 3;
+    signals.push({
+      code: "ai_safety_warning",
+      label: "Avertissements IA (Orange) détectés",
+      detail: `${aiWarning24h} avertissement(s) IA en 24 h (contournement, abus ou suggestif).`,
+      weight: escalated ? 48 : 22 + Math.min(20, (aiWarning24h - 1) * 10),
+      severity: escalated ? "high" : "medium",
+    });
+  }
+
+  if (aiAttention24h >= 2) {
+    signals.push({
+      code: "ai_safety_attention",
+      label: "Alertes Attention IA répétées (Jaune)",
+      detail: `${aiAttention24h} signalement(s) préventif(s) Jaune enregistrés en 24 h.`,
+      weight: 16,
+      severity: "low",
     });
   }
 

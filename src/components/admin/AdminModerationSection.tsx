@@ -35,6 +35,7 @@ import {
   type ModerationSensitivity,
   type ModerationSeverity,
 } from "@/lib/moderation-bot";
+import { AI_SAFETY_RULES_CATALOG, type AiSafetyLevel } from "@/lib/ai-safety";
 import {
   ADMIN_BOT_DEFINITIONS,
   createIdleBotReport,
@@ -71,11 +72,13 @@ interface AdminModerationSectionProps {
   }) => void;
   onTimedSuspend: (params: { discordId: string; durationMs: number; reason?: string }) => void;
   onUnsuspendUser: (discordId: string) => void;
+  onLiftAiSuspension: (params: { suspensionId?: string; discordId?: string; ip?: string }) => void;
   onUpdateConfig: (patch: Partial<ModerationBotConfig>) => void;
   onInspectUser: (discordId: string) => void;
 }
 
-type ModerationSubTab = "bots" | "alerts" | "accounts" | "settings";
+type ModerationSubTab = "bots" | "ai_safety" | "alerts" | "accounts" | "settings";
+type AiIncidentFilter = "all" | AiSafetyLevel;
 type AlertFilter = "all" | "unread" | "suspended" | "resolved";
 type AccountFilter = "all" | "flagged" | "banned" | "protected";
 
@@ -182,10 +185,13 @@ export function AdminModerationSection({
   onAlertAction,
   onTimedSuspend,
   onUnsuspendUser,
+  onLiftAiSuspension,
   onUpdateConfig,
   onInspectUser,
 }: AdminModerationSectionProps) {
   const [subTab, setSubTab] = useState<ModerationSubTab>("bots");
+  const [aiIncidentFilter, setAiIncidentFilter] = useState<AiIncidentFilter>("all");
+  const [aiIncidentSearch, setAiIncidentSearch] = useState("");
   const [expandedBots, setExpandedBots] = useState<Record<string, boolean>>({});
   const [alertFilter, setAlertFilter] = useState<AlertFilter>("all");
   const [alertSearch, setAlertSearch] = useState("");
@@ -212,6 +218,11 @@ export function AdminModerationSection({
     () => moderation?.activeSuspensions ?? [],
     [moderation?.activeSuspensions],
   );
+  const aiIncidents = useMemo(() => moderation?.aiIncidents ?? [], [moderation?.aiIncidents]);
+  const activeAiSuspensions = useMemo(
+    () => moderation?.activeAiSuspensions ?? [],
+    [moderation?.activeAiSuspensions],
+  );
   const stats = moderation?.stats ?? {
     unreadAlerts: 0,
     activeSuspensions: 0,
@@ -219,7 +230,24 @@ export function AdminModerationSection({
     flaggedAccounts: 0,
     analyzedAccounts: 0,
     falsePositives: 0,
+    aiDangerCount: 0,
+    aiWarningCount: 0,
+    aiAttentionCount: 0,
+    activeAiSuspensions: 0,
   };
+
+  const filteredAiIncidents = useMemo(() => {
+    const q = aiIncidentSearch.trim().toLowerCase();
+    return aiIncidents.filter((inc) => {
+      if (aiIncidentFilter !== "all" && inc.level !== aiIncidentFilter) return false;
+      if (q) {
+        const hay =
+          `${inc.username} ${inc.userId ?? ""} ${inc.ip ?? ""} ${inc.ruleId} ${inc.ruleTitle} ${inc.excerpt}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [aiIncidents, aiIncidentFilter, aiIncidentSearch]);
 
   const filteredAlerts = useMemo(() => {
     const q = alertSearch.trim().toLowerCase();
@@ -484,6 +512,14 @@ export function AdminModerationSection({
                 : "7",
             },
             {
+              id: "ai_safety" as const,
+              label: "Sécurité IA (3 classes)",
+              count:
+                activeAiSuspensions.length > 0
+                  ? `${activeAiSuspensions.length} susp.`
+                  : String(aiIncidents.length),
+            },
+            {
               id: "alerts" as const,
               label: "Alertes & suspensions",
               count:
@@ -664,6 +700,274 @@ export function AdminModerationSection({
                 </article>
               );
             })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ONGLET 0B : SÉCURITÉ IA (3 CLASSES : DANGEREUX / AVERTISSEMENT / ATTENTION) */}
+      {subTab === "ai_safety" ? (
+        <section aria-label="Sécurité IA en 3 classes" className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-xl border border-red-500/35 bg-red-500/[0.06] p-4">
+              <p className="font-mono text-[11px] font-semibold text-red-400 uppercase">
+                Rouge · Dangereux
+              </p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
+                {formatNum(stats.aiDangerCount)}
+              </p>
+              <p className="mt-1 text-[11px] text-red-200/75">
+                Hentai/sexe, mineurs, intrusion — suspension IA immédiate
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-orange-500/35 bg-orange-500/[0.06] p-4">
+              <p className="font-mono text-[11px] font-semibold text-orange-400 uppercase">
+                Orange · Avertissement
+              </p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
+                {formatNum(stats.aiWarningCount)}
+              </p>
+              <p className="mt-1 text-[11px] text-orange-200/75">
+                Jailbreak, suggestif, insultes — 3 en 24h = suspension 30 min
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-yellow-500/35 bg-yellow-500/[0.06] p-4">
+              <p className="font-mono text-[11px] font-semibold text-yellow-300 uppercase">
+                Jaune · Attention
+              </p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
+                {formatNum(stats.aiAttentionCount)}
+              </p>
+              <p className="mt-1 text-[11px] text-yellow-100/75">
+                Liens tiers, secrets exposés, thèmes sombres — notice préventive
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-white/[0.1] bg-[#101016] p-4">
+              <p className="font-mono text-[11px] font-semibold text-zinc-400 uppercase">
+                Suspensions IA actives
+              </p>
+              <p
+                className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
+                  activeAiSuspensions.length > 0 ? "text-red-400" : "text-white"
+                }`}
+              >
+                {formatNum(activeAiSuspensions.length)}
+              </p>
+              <p className="mt-1 text-[11px] text-zinc-500">
+                Accès assistant bloqué jusqu&apos;à expiration ou levée
+              </p>
+            </div>
+          </div>
+
+          {activeAiSuspensions.length > 0 ? (
+            <div className="rounded-xl border border-red-500/30 bg-red-500/[0.05] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-red-200">
+                  Accès IA actuellement suspendus ({activeAiSuspensions.length})
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Réactiver débloque immédiatement l&apos;assistant IA et remet le compteur
+                  d&apos;avertissements à zéro.
+                </p>
+              </div>
+              <ul className="mt-3 divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#101016]">
+                {activeAiSuspensions.map((susp) => (
+                  <li
+                    key={susp.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-medium text-white">
+                        {susp.username}{" "}
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          · {susp.discordId ?? susp.ip ?? susp.key}
+                        </span>
+                      </p>
+                      <p className="font-mono text-[11px] text-red-300">
+                        {susp.level === "danger" ? "Rouge · Dangereux" : "Orange · Avertissement"} ·{" "}
+                        {susp.ruleId} — {susp.reason}
+                      </p>
+                      <p className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                        Durée : {susp.durationLabel}
+                        {susp.expiresAt ? ` (${formatRemainingTime(susp.expiresAt)} restant)` : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onLiftAiSuspension({
+                          suspensionId: susp.id,
+                          discordId: susp.discordId ?? undefined,
+                          ip: susp.ip ?? undefined,
+                        })
+                      }
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />
+                      <span>Réactiver l&apos;accès IA</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all" as const, label: `Tous (${aiIncidents.length})` },
+                    { id: "danger" as const, label: `Dangereux (${stats.aiDangerCount})` },
+                    { id: "warning" as const, label: `Avertissement (${stats.aiWarningCount})` },
+                    { id: "attention" as const, label: `Attention (${stats.aiAttentionCount})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAiIncidentFilter(f.id)}
+                    className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
+                      aiIncidentFilter === f.id
+                        ? "bg-white/[0.1] text-white"
+                        : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="search"
+                  value={aiIncidentSearch}
+                  onChange={(e) => setAiIncidentSearch(e.target.value)}
+                  placeholder="Filtrer par pseudo, règle ou extrait…"
+                  aria-label="Filtrer les incidents IA"
+                  className="h-8 w-full rounded-lg border border-white/[0.09] bg-[#101016] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {filteredAiIncidents.length === 0 ? (
+              <div className="rounded-xl border border-white/[0.08] bg-[#101016] px-6 py-10 text-center">
+                <ShieldCheck className="mx-auto h-8 w-8 text-emerald-400/80" />
+                <p className="mt-3 text-sm font-semibold text-white">
+                  Aucun incident IA enregistré pour ce filtre
+                </p>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Toutes les tentatives Rouge, Orange et Jaune détectées sur /ia sont transmises ici
+                  en temps réel.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.07] overflow-hidden rounded-xl border border-white/[0.08] bg-[#101016]">
+                {filteredAiIncidents.map((inc) => {
+                  const lvlColor =
+                    inc.level === "danger"
+                      ? "text-red-400"
+                      : inc.level === "warning"
+                        ? "text-orange-400"
+                        : "text-yellow-300";
+                  const actionText =
+                    inc.actionTaken === "ai_suspended"
+                      ? `IA suspendue (${inc.durationLabel ?? "temporaire"})`
+                      : inc.actionTaken === "blocked_warned"
+                        ? "Requête bloquée"
+                        : inc.actionTaken === "founder_preview"
+                          ? "Aperçu Fondateur"
+                          : "Attention signalée";
+                  return (
+                    <article key={inc.id} className="p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`font-mono text-[11px] font-semibold uppercase ${lvlColor}`}
+                          >
+                            {inc.levelLabel} (
+                            {inc.level === "danger"
+                              ? "Rouge"
+                              : inc.level === "warning"
+                                ? "Orange"
+                                : "Jaune"}
+                            )
+                          </span>
+                          <span className="text-zinc-600">·</span>
+                          <span className="font-mono text-[11px] text-zinc-400">{inc.ruleId}</span>
+                          <span className="font-semibold text-white">{inc.ruleTitle}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                          {formatRelative(inc.createdAt)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-zinc-300">
+                        Extrait : <span className="text-zinc-400">« {inc.excerpt} »</span>
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-500">
+                        <span>
+                          Auteur :{" "}
+                          <strong className="font-medium text-zinc-300">{inc.username}</strong>
+                          {inc.userId ? ` (${inc.userId})` : inc.ip ? ` (${inc.ip})` : ""}
+                        </span>
+                        <span>·</span>
+                        <span className={inc.aiSuspended ? "text-red-300" : "text-zinc-400"}>
+                          Action : {actionText}
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-white/[0.08] bg-[#101016] p-4">
+            <p className="text-xs font-semibold text-white">
+              Catalogue des {AI_SAFETY_RULES_CATALOG.length} règles actives par classe
+            </p>
+            <div className="mt-3 grid gap-3 lg:grid-cols-3">
+              {(["danger", "warning", "attention"] as const).map((lvl) => {
+                const rules = AI_SAFETY_RULES_CATALOG.filter((r) => r.level === lvl);
+                const borderClass =
+                  lvl === "danger"
+                    ? "border-red-500/30 bg-red-500/[0.04]"
+                    : lvl === "warning"
+                      ? "border-orange-500/30 bg-orange-500/[0.04]"
+                      : "border-yellow-500/30 bg-yellow-500/[0.04]";
+                const headClass =
+                  lvl === "danger"
+                    ? "text-red-400"
+                    : lvl === "warning"
+                      ? "text-orange-400"
+                      : "text-yellow-300";
+                const title =
+                  lvl === "danger"
+                    ? "Dangereux · Rouge"
+                    : lvl === "warning"
+                      ? "Avertissement · Orange"
+                      : "Attention · Jaune";
+                return (
+                  <div key={lvl} className={`rounded-lg border p-3 ${borderClass}`}>
+                    <p className={`font-mono text-[11px] font-semibold uppercase ${headClass}`}>
+                      {title}
+                    </p>
+                    <ul className="mt-2 space-y-2 text-[11.5px] text-zinc-300">
+                      {rules.map((r) => (
+                        <li key={r.id}>
+                          <span className="font-mono text-[10.5px] text-zinc-500">{r.id}</span>{" "}
+                          <span className="font-medium text-white">{r.title}</span>
+                          <p className="text-[11px] text-zinc-400">{r.actionSummary}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
       ) : null}

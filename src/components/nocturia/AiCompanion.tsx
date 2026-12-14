@@ -86,6 +86,8 @@ export function AiCompanion({ pathname }: { pathname: string }) {
     if (isAuthenticated && !isCloudReady) return;
     if (fetchedRef.current) return;
 
+    let cancelled = false;
+
     try {
       if (window.sessionStorage.getItem(DISMISSED_KEY) === "1") {
         fetchedRef.current = true;
@@ -96,10 +98,27 @@ export function AiCompanion({ pathname }: { pathname: string }) {
         const cached = JSON.parse(cachedRaw) as ProactiveAiMessage;
         if (cached && cached.message && cached.headline) {
           fetchedRef.current = true;
-          if (cached.anime?.id) seenAnimeIdsRef.current.push(cached.anime.id);
-          setProactive(cached);
-          setVisible(true);
-          return;
+          void fetch("/api/ai/status", { credentials: "same-origin", cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((statusPayload: { aiAccessStatus?: { suspended?: boolean } } | null) => {
+              if (cancelled) return;
+              if (statusPayload?.aiAccessStatus?.suspended) {
+                window.sessionStorage.removeItem(CACHED_MSG_KEY);
+                return;
+              }
+              if (cached.anime?.id) seenAnimeIdsRef.current.push(cached.anime.id);
+              setProactive(cached);
+              setVisible(true);
+            })
+            .catch(() => {
+              if (cancelled) return;
+              if (cached.anime?.id) seenAnimeIdsRef.current.push(cached.anime.id);
+              setProactive(cached);
+              setVisible(true);
+            });
+          return () => {
+            cancelled = true;
+          };
         }
       }
     } catch {
@@ -107,7 +126,6 @@ export function AiCompanion({ pathname }: { pathname: string }) {
     }
 
     fetchedRef.current = true;
-    let cancelled = false;
 
     const timer = window.setTimeout(() => {
       void fetchProactiveMessage({ clientContext: buildContext() })
@@ -125,7 +143,11 @@ export function AiCompanion({ pathname }: { pathname: string }) {
           }
         })
         .catch(() => {
-          /* silencieux si l'API est temporairement indisponible */
+          try {
+            window.sessionStorage.removeItem(CACHED_MSG_KEY);
+          } catch {
+            /* ignore */
+          }
         });
     }, 3200);
 

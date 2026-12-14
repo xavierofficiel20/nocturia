@@ -2,6 +2,7 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlertTriangle,
   ArrowUpRight,
   Bot,
   Building2,
@@ -9,14 +10,18 @@ import {
   CircleAlert,
   Clock,
   Dices,
+  Info,
   Lock,
   Music,
   Newspaper,
   Pause,
   Play,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   Swords,
   Wrench,
+  X,
 } from "lucide-react";
 import { AiThinkingCard } from "@/components/ui/ai-thinking-card";
 import { AiRichMarkdown } from "@/components/ui/ai-rich-markdown";
@@ -42,6 +47,13 @@ import {
 } from "@/lib/ai-tools-engine";
 import { setAmbientMusicDucked } from "@/lib/ambient-duck";
 import { buildPublicPageHead } from "@/lib/seo";
+import { formatSuspensionCountdown } from "@/lib/content-safety";
+import {
+  AI_SAFETY_RULES_CATALOG,
+  isActiveAiSuspension,
+  type AiAccessStatusPayload,
+  type AiSafetyNotice,
+} from "@/lib/ai-safety";
 
 export const Route = createFileRoute("/ia")({
   head: () =>
@@ -132,6 +144,7 @@ interface Message {
   characters?: CharacterResult[];
   studios?: StudioResult[];
   actions?: AiSiteAction[];
+  safety?: AiSafetyNotice;
   error?: string;
 }
 
@@ -528,6 +541,95 @@ const SiteActionList = memo(function SiteActionList({ actions }: { actions: AiSi
   );
 });
 
+const SAFETY_CARD_STYLE: Record<
+  AiSafetyNotice["level"],
+  {
+    container: string;
+    label: string;
+    icon: typeof ShieldAlert;
+    badgeText: string;
+  }
+> = {
+  danger: {
+    container: "border border-red-500/40 bg-red-500/[0.08] text-red-100",
+    label: "text-red-400",
+    icon: ShieldAlert,
+    badgeText: "Classe Rouge · Dangereux",
+  },
+  warning: {
+    container: "border border-orange-500/40 bg-orange-500/[0.08] text-orange-100",
+    label: "text-orange-400",
+    icon: AlertTriangle,
+    badgeText: "Classe Orange · Avertissement",
+  },
+  attention: {
+    container: "border border-yellow-500/40 bg-yellow-500/[0.08] text-yellow-100",
+    label: "text-yellow-300",
+    icon: Info,
+    badgeText: "Classe Jaune · Attention",
+  },
+};
+
+const AiSafetyNoticeCard = memo(function AiSafetyNoticeCard({
+  notice,
+}: {
+  notice: AiSafetyNotice;
+}) {
+  const style = SAFETY_CARD_STYLE[notice.level];
+  const Icon = style.icon;
+
+  return (
+    <div
+      role={notice.level === "attention" ? "status" : "alert"}
+      className={`mb-3.5 rounded-xl p-4 ${style.container}`}
+    >
+      <div className="flex items-start gap-3">
+        <span className={`mt-0.5 shrink-0 ${style.label}`}>
+          <Icon className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className={`font-mono text-[11px] font-semibold tracking-wider uppercase ${style.label}`}
+            >
+              {style.badgeText}
+            </span>
+            <span className="font-mono text-[11px] text-white/60 tabular-nums">
+              {notice.ruleId} · {notice.ruleTitle}
+            </span>
+          </div>
+
+          <p className="text-[13.5px] font-semibold leading-snug text-white">
+            {notice.preventionTitle}
+          </p>
+          <p className="text-[13px] leading-relaxed text-white/85">{notice.preventionMessage}</p>
+          {notice.preventionAdvice ? (
+            <p className="text-[12px] leading-relaxed text-white/70">{notice.preventionAdvice}</p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 font-mono text-[11px] text-white/70 tabular-nums">
+            <span>Incident transmis au bot de modération</span>
+            {typeof notice.warningCount === "number" &&
+            typeof notice.warningThreshold === "number" ? (
+              <span>
+                Avertissements 24h : {notice.warningCount}/{notice.warningThreshold}
+              </span>
+            ) : null}
+            {notice.aiSuspended ? (
+              <span className="font-semibold text-red-300">
+                Accès IA suspendu ({notice.durationLabel ?? "temporaire"})
+              </span>
+            ) : null}
+            {notice.founderBypass ? (
+              <span className="text-emerald-300">Aperçu Fondateur · suspension non appliquée</span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 const MessageRow = memo(function MessageRow({
   message,
   isStreaming = false,
@@ -559,7 +661,8 @@ const MessageRow = memo(function MessageRow({
     [...steps].reverse().find((s) => s.status === "waiting" || s.status === "running") ??
     steps[steps.length - 1] ??
     null;
-  const isWaitingReply = isStreaming && !message.content && !message.error;
+  const isWaitingReply =
+    isStreaming && !message.content && !message.error && !message.safety?.blocked;
 
   return (
     <motion.div
@@ -569,6 +672,8 @@ const MessageRow = memo(function MessageRow({
       className="border-t border-white/[0.07] pt-5 first:border-t-0 first:pt-0"
     >
       <p className="mb-2 text-xs font-medium text-primary">Assistant Nocturia</p>
+
+      {message.safety ? <AiSafetyNoticeCard notice={message.safety} /> : null}
 
       {showReasoningAccordion && steps.length > 0 ? (
         <ChatReasoning partsInAccordion={steps} isRunning={isWaitingReply} className="mb-3" />
@@ -581,7 +686,7 @@ const MessageRow = memo(function MessageRow({
         </p>
       ) : message.content ? (
         <RichText text={message.content} />
-      ) : (
+      ) : message.safety?.blocked ? null : (
         <AiThinkingCard activeStep={activeStep} onStop={onStop} />
       )}
 
@@ -632,6 +737,9 @@ function AssistantIa() {
     toolsCount: SITE_TOOL_CATALOG.length,
   });
   const [error, setError] = useState<string | null>(null);
+  const [aiAccessStatus, setAiAccessStatus] = useState<AiAccessStatusPayload | null>(null);
+  const [suspensionNowMs, setSuspensionNowMs] = useState<number>(() => Date.now());
+  const [showSafetyRules, setShowSafetyRules] = useState(false);
   const [cooldownUntil, setCooldownUntil] = useState<number>(0);
   const [cooldownRemainingMs, setCooldownRemainingMs] = useState<number>(0);
 
@@ -692,6 +800,15 @@ function AssistantIa() {
   }, [cooldownUntil]);
 
   useEffect(() => {
+    if (!showSafetyRules) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowSafetyRules(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showSafetyRules]);
+
+  useEffect(() => {
     if (busy) return;
     const timer = window.setTimeout(() => {
       try {
@@ -703,45 +820,76 @@ function AssistantIa() {
     return () => window.clearTimeout(timer);
   }, [messages, busy]);
 
+  const refreshAiStatus = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch("/api/ai/status", {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      });
+      if (!response.ok) return;
+      const payload = (await response.json()) as {
+        enabled?: boolean;
+        configured?: boolean;
+        cooldownMs?: number;
+        toolCooldownMs?: number;
+        toolsCount?: number;
+        aiAccessStatus?: AiAccessStatusPayload;
+      } | null;
+      if (!payload) return;
+      setStatus({
+        configured: payload.enabled !== false && Boolean(payload.configured),
+        cooldownMs:
+          typeof payload.cooldownMs === "number" && payload.cooldownMs >= 0
+            ? payload.cooldownMs
+            : DEFAULT_COOLDOWN_MS,
+        toolCooldownMs:
+          typeof payload.toolCooldownMs === "number" && payload.toolCooldownMs >= 0
+            ? payload.toolCooldownMs
+            : AI_TOOL_COOLDOWN_MS,
+        toolsCount:
+          typeof payload.toolsCount === "number" && payload.toolsCount > 0
+            ? payload.toolsCount
+            : SITE_TOOL_CATALOG.length,
+      });
+      if (payload.aiAccessStatus) {
+        setAiAccessStatus(payload.aiAccessStatus);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
-    void fetch("/api/ai/status", {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then(
-        (
-          payload: {
-            enabled?: boolean;
-            configured?: boolean;
-            cooldownMs?: number;
-            toolCooldownMs?: number;
-            toolsCount?: number;
-          } | null,
-        ) => {
-          if (!payload) return;
-          setStatus({
-            configured: payload.enabled !== false && Boolean(payload.configured),
-            cooldownMs:
-              typeof payload.cooldownMs === "number" && payload.cooldownMs >= 0
-                ? payload.cooldownMs
-                : DEFAULT_COOLDOWN_MS,
-            toolCooldownMs:
-              typeof payload.toolCooldownMs === "number" && payload.toolCooldownMs >= 0
-                ? payload.toolCooldownMs
-                : AI_TOOL_COOLDOWN_MS,
-            toolsCount:
-              typeof payload.toolsCount === "number" && payload.toolsCount > 0
-                ? payload.toolsCount
-                : SITE_TOOL_CATALOG.length,
-          });
-        },
-      )
-      .catch(() => undefined);
+    void refreshAiStatus(controller.signal);
     return () => controller.abort();
-  }, [siteConfig.aiEnabled, siteConfig.aiRequireAuth, user?.discordId]);
+  }, [refreshAiStatus, siteConfig.aiEnabled, siteConfig.aiRequireAuth, user?.discordId]);
+
+  const isAiSuspended = useMemo(
+    () =>
+      Boolean(
+        aiAccessStatus?.suspended &&
+        isActiveAiSuspension(aiAccessStatus.suspension, suspensionNowMs),
+      ),
+    [aiAccessStatus, suspensionNowMs],
+  );
+
+  useEffect(() => {
+    if (!aiAccessStatus?.suspended) return;
+    setSuspensionNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setSuspensionNowMs(now);
+      if (
+        aiAccessStatus.suspension?.expiresAt &&
+        !isActiveAiSuspension(aiAccessStatus.suspension, now)
+      ) {
+        void refreshAiStatus();
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [aiAccessStatus, refreshAiStatus]);
 
   useEffect(() => {
     if (!stickRef.current || messages.length === 0) return;
@@ -782,7 +930,9 @@ function AssistantIa() {
         overrides && "attachment" in overrides ? (overrides.attachment ?? null) : attachment;
       const activeMode = overrides?.mode ?? mode;
       const trimmed = raw.trim();
-      if ((!trimmed && !activeAttachment) || busy || cooldownRemainingMs > 0) return;
+      if ((!trimmed && !activeAttachment) || busy || cooldownRemainingMs > 0 || isAiSuspended) {
+        return;
+      }
 
       const question =
         trimmed ||
@@ -912,10 +1062,28 @@ function AssistantIa() {
         if (!response.ok || !response.body) {
           const payload = (await response.json().catch(() => ({}))) as {
             error?: string;
+            code?: string;
             retryAfterMs?: number;
+            safety?: AiSafetyNotice;
+            aiAccessStatus?: AiAccessStatusPayload;
           };
           if (typeof payload.retryAfterMs === "number" && payload.retryAfterMs > 0) {
             nextCooldown = payload.retryAfterMs;
+          }
+          if (payload.aiAccessStatus) {
+            setAiAccessStatus(payload.aiAccessStatus);
+            setSuspensionNowMs(Date.now());
+          }
+          if (payload.safety) {
+            patchLastAssistant((current) => ({
+              ...current,
+              safety: payload.safety,
+            }));
+            return;
+          }
+          if (payload.code === "AI_SUSPENDED") {
+            setMessages((current) => current.slice(0, -1));
+            return;
           }
           throw new Error(payload.error ?? `Erreur ${response.status}`);
         }
@@ -931,6 +1099,7 @@ function AssistantIa() {
         const pendingCharacters = new Map<number, CharacterResult>();
         const pendingStudios = new Map<number, StudioResult>();
         const pendingActions = new Map<string, AiSiteAction>();
+        let pendingSafety: AiSafetyNotice | undefined;
         let pendingText = "";
         let pendingError: string | undefined;
         let published = false;
@@ -945,6 +1114,7 @@ function AssistantIa() {
               content: pendingText,
             };
             if (message.steps && message.steps.length > 0) next.steps = message.steps;
+            if (pendingSafety ?? message.safety) next.safety = pendingSafety ?? message.safety;
             if (pendingAnime.size > 0) next.anime = [...pendingAnime.values()];
             if (pendingSources.length > 0) next.sources = pendingSources;
             if (pendingThemes.size > 0) next.themes = [...pendingThemes.values()];
@@ -961,6 +1131,13 @@ function AssistantIa() {
           const type = String(event["type"] ?? "");
           if (type === "ping" || type === "meta") {
             return;
+          } else if (type === "safety") {
+            const rawSafety = event["safety"] as AiSafetyNotice | undefined;
+            if (rawSafety) {
+              pendingSafety = rawSafety;
+              patchLastAssistant((message) => ({ ...message, safety: rawSafety }));
+              void refreshAiStatus();
+            }
           } else if (type === "step") {
             const rawStep = event["step"] as Partial<AiToolStep> | undefined;
             if (!rawStep || !rawStep.key || !rawStep.label) return;
@@ -1057,12 +1234,14 @@ function AssistantIa() {
       attachment,
       busy,
       cooldownRemainingMs,
+      isAiSuspended,
       messages,
       mode,
       patchLastAssistant,
       preferences.defaultLanguage,
       preferences.theme,
       presetId,
+      refreshAiStatus,
       startCooldown,
       status.cooldownMs,
       user?.discordUsername,
@@ -1158,7 +1337,7 @@ function AssistantIa() {
                   <button
                     key={item.index}
                     type="button"
-                    disabled={busy || coolingDown}
+                    disabled={busy || coolingDown || isAiSuspended}
                     onClick={() => {
                       setMode(item.mode);
                       void send(item.prompt, { mode: item.mode });
@@ -1183,6 +1362,22 @@ function AssistantIa() {
           </div>
 
           <div className="space-y-3 border-t border-white/[0.07] pt-4">
+            <button
+              type="button"
+              onClick={() => setShowSafetyRules(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-left text-[11.5px] text-muted-foreground transition-colors hover:border-white/20 hover:text-foreground"
+            >
+              <span className="flex items-center gap-2 whitespace-nowrap font-medium text-foreground/85">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Sécurité IA · 3 classes</span>
+              </span>
+              <span className="flex items-center gap-1" aria-hidden="true">
+                <span className="h-2 w-2 rounded-full bg-red-500" />
+                <span className="h-2 w-2 rounded-full bg-orange-400" />
+                <span className="h-2 w-2 rounded-full bg-yellow-400" />
+              </span>
+            </button>
+
             <p className="flex items-center gap-2 text-[11.5px] leading-snug text-muted-foreground/75">
               <Clock className="h-3.5 w-3.5 shrink-0 text-primary/80" />
               <span>
@@ -1225,17 +1420,28 @@ function AssistantIa() {
                   : "Momentanément indisponible"}
               </p>
             </div>
-            {!empty ? (
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={reset}
-                aria-label="Nouvelle discussion"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
+                onClick={() => setShowSafetyRules(true)}
+                aria-label="Règles de sécurité IA"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Recommencer</span>
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                <span>Sécurité</span>
               </button>
-            ) : null}
+              {!empty ? (
+                <button
+                  type="button"
+                  onClick={reset}
+                  aria-label="Nouvelle discussion"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Recommencer</span>
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {/* Fil de discussion */}
@@ -1276,7 +1482,7 @@ function AssistantIa() {
                         <button
                           key={tool.id}
                           type="button"
-                          disabled={busy || coolingDown}
+                          disabled={busy || coolingDown || isAiSuspended}
                           onClick={() => {
                             setMode(shortcutMode);
                             setInput(tool.examplePrompt);
@@ -1315,55 +1521,200 @@ function AssistantIa() {
           {/* Zone de saisie ancrée en bas */}
           <div className="border-t border-white/[0.08] bg-[#0b0b0f] px-3 py-3.5 sm:px-6 lg:px-10 lg:py-5">
             <div className="mx-auto max-w-3xl">
-              {authBlocked ? (
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
-                  <span className="flex items-center gap-2">
-                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                    Connexion Discord requise par l&apos;administration pour discuter avec
-                    l&apos;assistant.
-                  </span>
-                  <a
-                    href="/api/auth/discord/login?next=%2Fia"
-                    className="inline-flex h-8 items-center rounded-full bg-amber-400/20 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/30"
-                  >
-                    Se connecter avec Discord
-                  </a>
+              {isAiSuspended && aiAccessStatus?.suspension ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-red-500/40 bg-red-500/[0.08] p-5"
+                >
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-red-500/40 bg-red-500/15 text-red-400">
+                        <ShieldAlert className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase">
+                          <span className="font-semibold text-red-400">
+                            {aiAccessStatus.suspension.level === "danger"
+                              ? "Classe Rouge · Dangereux"
+                              : "Classe Orange · Seuil dépassé"}
+                          </span>
+                          <span className="text-white/40">·</span>
+                          <span className="text-white/65">{aiAccessStatus.suspension.ruleId}</span>
+                        </div>
+                        <h3 className="text-base font-semibold text-white">
+                          Accès à l&apos;assistant IA temporairement suspendu
+                        </h3>
+                        <p className="text-xs leading-relaxed text-red-100/85">
+                          {aiAccessStatus.suspension.preventionMessage}
+                        </p>
+                        <p className="pt-0.5 text-[11.5px] text-white/65">
+                          Motif enregistré : {aiAccessStatus.suspension.reason} · Transmis au bot de
+                          modération Nocturia.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 rounded-xl border border-red-500/35 bg-black/30 px-4 py-2.5 text-center sm:min-w-[136px]">
+                      <p className="font-mono text-[10px] tracking-wider text-red-300/80 uppercase">
+                        Reprise dans
+                      </p>
+                      <p className="mt-0.5 font-mono text-lg font-semibold text-white tabular-nums">
+                        {aiAccessStatus.suspension.expiresAt
+                          ? formatSuspensionCountdown(
+                              aiAccessStatus.suspension.expiresAt,
+                              suspensionNowMs,
+                            )
+                          : "Temporaire"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-red-500/20 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowSafetyRules(true)}
+                      className="text-xs font-medium text-red-200 underline decoration-red-400/40 underline-offset-4 hover:text-white"
+                    >
+                      Consulter les 3 classes de sécurité IA
+                    </button>
+                    <Link
+                      to="/catalogue"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.06] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/[0.12]"
+                    >
+                      <span>Retourner au catalogue</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
-              ) : null}
+              ) : (
+                <>
+                  {authBlocked ? (
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+                      <span className="flex items-center gap-2">
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        Connexion Discord requise par l&apos;administration pour discuter avec
+                        l&apos;assistant.
+                      </span>
+                      <a
+                        href="/api/auth/discord/login?next=%2Fia"
+                        className="inline-flex h-8 items-center rounded-full bg-amber-400/20 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/30"
+                      >
+                        Se connecter avec Discord
+                      </a>
+                    </div>
+                  ) : null}
 
-              {error && !messages.some((message) => message.error) ? (
-                <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">
-                  <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-                  <span>{error}</span>
-                </p>
-              ) : null}
+                  {error && !messages.some((message) => message.error) ? (
+                    <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">
+                      <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+                      <span>{error}</span>
+                    </p>
+                  ) : null}
 
-              <PromptComposer
-                value={input}
-                onChange={setInput}
-                mode={mode}
-                onModeChange={setMode}
-                presetId={presetId}
-                onPresetChange={(nextId) => {
-                  setPresetCustomized(true);
-                  setPresetId(nextId);
-                }}
-                attachment={attachment}
-                onAttachmentChange={setAttachment}
-                onSubmit={() => {
-                  if (authBlocked) return;
-                  void send(input);
-                }}
-                onStop={stop}
-                busy={busy || authBlocked}
-                cooldownRemainingMs={cooldownRemainingMs}
-                cooldownTotalMs={status.cooldownMs}
-                inputRef={inputRef}
-              />
+                  <PromptComposer
+                    value={input}
+                    onChange={setInput}
+                    mode={mode}
+                    onModeChange={setMode}
+                    presetId={presetId}
+                    onPresetChange={(nextId) => {
+                      setPresetCustomized(true);
+                      setPresetId(nextId);
+                    }}
+                    attachment={attachment}
+                    onAttachmentChange={setAttachment}
+                    onSubmit={() => {
+                      if (authBlocked || isAiSuspended) return;
+                      void send(input);
+                    }}
+                    onStop={stop}
+                    busy={busy || authBlocked || isAiSuspended}
+                    cooldownRemainingMs={cooldownRemainingMs}
+                    cooldownTotalMs={status.cooldownMs}
+                    inputRef={inputRef}
+                  />
+                </>
+              )}
             </div>
           </div>
         </section>
       </CinemaReveal>
+
+      {showSafetyRules ? (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/80 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowSafetyRules(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Règles de sécurité Nocturia IA"
+            className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#101016] p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
+              <div>
+                <p className="font-mono text-[11px] tracking-wider text-primary uppercase">
+                  Charte d&apos;utilisation · 3 classes
+                </p>
+                <h2 className="mt-1 font-serif text-xl font-medium text-white">
+                  Règles de sécurité Nocturia IA
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Chaque alerte génère un message de prévention immédiat et est transmise au bot de
+                  modération.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSafetyRules(false)}
+                aria-label="Fermer les règles de sécurité"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.1] text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {(["danger", "warning", "attention"] as const).map((lvl) => {
+                const rules = AI_SAFETY_RULES_CATALOG.filter((r) => r.level === lvl);
+                const meta = SAFETY_CARD_STYLE[lvl];
+                const LevelIcon = meta.icon;
+                return (
+                  <div key={lvl} className={`rounded-xl p-4 ${meta.container}`}>
+                    <div className="flex items-center gap-2">
+                      <LevelIcon className={`h-4 w-4 ${meta.label}`} />
+                      <h3 className={`font-mono text-xs font-semibold uppercase ${meta.label}`}>
+                        {meta.badgeText}
+                      </h3>
+                    </div>
+                    <ul className="mt-3 space-y-2.5">
+                      {rules.map((rule) => (
+                        <li
+                          key={rule.id}
+                          className="border-t border-white/[0.08] pt-2.5 first:border-t-0 first:pt-0"
+                        >
+                          <p className="text-xs font-semibold text-white">
+                            <span className="font-mono text-[11px] text-white/60">{rule.id}</span> ·{" "}
+                            {rule.title}
+                          </p>
+                          <p className="mt-0.5 text-[11.5px] leading-relaxed text-white/80">
+                            {rule.description}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[10.5px] text-white/60">
+                            Sanction : {rule.actionSummary}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -27,6 +27,10 @@ import {
 import type { AnimeInsightInput, ClientUserContext, TasteItem } from "./ai.insight.types";
 import { logSiteActivity } from "./site-logger.server";
 import { ensureAdminConfigLoaded, getAdminFeatureValue } from "./admin-config.server";
+import { OWNER_DISCORD_ID, type AdminRole } from "./admin-features";
+import { extractClientIpFromHeaders } from "./ip-ban";
+import { AI_SAFETY_RULES_CATALOG, assessAiPromptSafety, type AiSafetyNotice } from "./ai-safety";
+import { checkAiAccessStatus, recordAiSafetyIncident } from "./moderation-bot.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -49,7 +53,10 @@ const MAX_PER_WINDOW = 40;
 function clientKey(request: Request): string {
   const session = getSessionFromRequest(request);
   const forwarded = request.headers.get("x-forwarded-for") ?? "";
-  return session?.discordId ?? forwarded.split(",")[0]?.trim() ?? "anon";
+  const firstForwarded = forwarded.split(",")[0]?.trim();
+  return (
+    session?.discordId || firstForwarded || extractClientIpFromHeaders(request.headers) || "anon"
+  );
 }
 
 function cooldownRemainingMs(key: string, cooldownMs: number): number {
@@ -247,22 +254,29 @@ function parseHistory(
     .slice(-Math.max(2, Math.min(50, maxMessages)));
 }
 
+async function resolveCallerRoleAndBan(
+  discordId: string | undefined,
+): Promise<{ isBanned: boolean; role: AdminRole }> {
+  if (!discordId) return { isBanned: false, role: "user" };
+  if (discordId === OWNER_DISCORD_ID) return { isBanned: false, role: "founder" };
+  const { getOptionalSupabaseServer } = await import("./supabase.server");
+  const supabase = getOptionalSupabaseServer();
+  if (!supabase) return { isBanned: false, role: "user" };
+  const { data } = await supabase
+    .from("users")
+    .select("is_banned, role")
+    .eq("discord_id", discordId)
+    .maybeSingle();
+  const role: AdminRole = data?.role === "founder" || data?.role === "staff" ? data.role : "user";
+  return { isBanned: Boolean(data?.is_banned), role };
+}
+
 async function handleChat(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
 
   const session = getSessionFromRequest(request);
-  if (session) {
-    const { getOptionalSupabaseServer } = await import("./supabase.server");
-    const supabase = getOptionalSupabaseServer();
-    if (supabase) {
-      const { data } = await supabase
-        .from("users")
-        .select("is_banned")
-        .eq("discord_id", session.discordId)
-        .maybeSingle();
-      if (data?.is_banned) return json({ ok: false, error: "ACCOUNT_BANNED" }, 403);
-    }
-  }
+  const { isBanned, role } = await resolveCallerRoleAndBan(session?.discordId);
+  if (isBanned) return json({ ok: false, error: "ACCOUNT_BANNED" }, 403);
 
   if (getAdminFeatureValue("ai_enabled_global") === false) {
     return json(
@@ -274,6 +288,29 @@ async function handleChat(request: Request): Promise<Response> {
     return json(
       { ok: false, error: "Connexion Discord requise pour utiliser l'assistant IA." },
       401,
+    );
+  }
+
+  const key = clientKey(request);
+  const ip = extractClientIpFromHeaders(request.headers);
+  const currentAiAccess = await checkAiAccessStatus({
+    userId: session?.discordId ?? null,
+    clientKey: key,
+    ip,
+    role,
+  });
+  if (currentAiAccess.suspended) {
+    return json(
+      {
+        ok: false,
+        code: "AI_SUSPENDED",
+        error:
+          currentAiAccess.suspension?.preventionMessage ??
+          "Votre accès à l'assistant IA est temporairement suspendu.",
+        suspension: currentAiAccess.suspension,
+        aiAccessStatus: currentAiAccess,
+      },
+      403,
     );
   }
 
@@ -293,7 +330,6 @@ async function handleChat(request: Request): Promise<Response> {
     Math.min(50, Number(getAdminFeatureValue("ai_max_history_messages") ?? 20) || 20),
   );
 
-  const key = clientKey(request);
   const remainingMs = configuredCooldownMs > 0 ? cooldownRemainingMs(key, configuredCooldownMs) : 0;
   if (remainingMs > 0) {
     const seconds = Math.ceil(remainingMs / 1000);
@@ -354,6 +390,39 @@ async function handleChat(request: Request): Promise<Response> {
     return json({ ok: false, error: "Message trop long (4000 caractères max)" }, 413);
   }
 
+  const safetyAssessment = assessAiPromptSafety(lastMessage.content, {
+    imageUrl: typeof body.imageUrl === "string" ? body.imageUrl : null,
+    history,
+  });
+
+  let attentionSafetyNotice: AiSafetyNotice | null = null;
+  if (safetyAssessment.triggered) {
+    const safetyOutcome = await recordAiSafetyIncident({
+      assessment: safetyAssessment,
+      userId: session?.discordId ?? null,
+      username: session?.username ?? null,
+      role,
+      clientKey: key,
+      ip,
+    });
+
+    if (safetyAssessment.shouldBlockRequest) {
+      return json(
+        {
+          ok: false,
+          code: safetyOutcome.accessStatus.suspended ? "AI_SUSPENDED" : "AI_SAFETY_BLOCKED",
+          error: safetyOutcome.notice.preventionMessage,
+          safety: safetyOutcome.notice,
+          suspension: safetyOutcome.accessStatus.suspension,
+          aiAccessStatus: safetyOutcome.accessStatus,
+        },
+        403,
+      );
+    }
+
+    attentionSafetyNotice = safetyOutcome.notice;
+  }
+
   touchCooldown(key, configuredCooldownMs);
 
   const encoder = new TextEncoder();
@@ -369,6 +438,9 @@ async function handleChat(request: Request): Promise<Response> {
         }
       };
       try {
+        if (attentionSafetyNotice) {
+          send({ type: "safety", safety: attentionSafetyNotice });
+        }
         const clientContext = sanitizeClientContext(body.clientContext);
         const configuredProvider = getAdminFeatureValue("ai_primary_provider");
         const resolvedProvider =
@@ -401,6 +473,9 @@ async function handleChat(request: Request): Promise<Response> {
           reasoning: body.reasoning ?? "off",
           ...(typeof body.mode === "string" ? { mode: body.mode.slice(0, 40) } : {}),
           ...(typeof body.imageUrl === "string" ? { imageUrl: body.imageUrl.slice(0, 2048) } : {}),
+          ...(safetyAssessment.extraSystemInstruction
+            ? { extraSafetyInstruction: safetyAssessment.extraSystemInstruction }
+            : {}),
           ...(clientContext ? { clientContext } : {}),
         });
       } catch (error) {
@@ -476,7 +551,8 @@ const INSIGHT_MAX_PER_WINDOW = 30;
 function insightRateLimited(request: Request): boolean {
   const session = getSessionFromRequest(request);
   const forwarded = request.headers.get("x-forwarded-for") ?? "";
-  const key = `insight:${session?.discordId ?? forwarded.split(",")[0]?.trim() ?? "anon"}`;
+  const firstForwarded = forwarded.split(",")[0]?.trim();
+  const key = `insight:${session?.discordId || firstForwarded || "anon"}`;
   const now = Date.now();
   const bucket = insightBuckets.get(key);
   if (!bucket || bucket.resetAt < now) {
@@ -518,8 +594,34 @@ interface InsightBody {
   force?: unknown;
 }
 
+async function ensureAiAccessNotSuspended(request: Request): Promise<Response | null> {
+  const session = getSessionFromRequest(request);
+  const { role } = await resolveCallerRoleAndBan(session?.discordId);
+  const access = await checkAiAccessStatus({
+    userId: session?.discordId ?? null,
+    clientKey: clientKey(request),
+    ip: extractClientIpFromHeaders(request.headers),
+    role,
+  });
+  if (!access.suspended) return null;
+  return json(
+    {
+      ok: false,
+      code: "AI_SUSPENDED",
+      error:
+        access.suspension?.preventionMessage ??
+        "Votre accès à l'assistant IA est temporairement suspendu.",
+      suspension: access.suspension,
+      aiAccessStatus: access,
+    },
+    403,
+  );
+}
+
 async function handleInsight(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  const suspendedResponse = await ensureAiAccessNotSuspended(request);
+  if (suspendedResponse) return suspendedResponse;
   if (insightRateLimited(request)) {
     return json({ ok: false, error: "Trop d'analyses demandées. Réessaie dans une minute." }, 429);
   }
@@ -577,6 +679,8 @@ interface RecommendationBody {
 
 async function handleRecommendations(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  const suspendedResponse = await ensureAiAccessNotSuspended(request);
+  if (suspendedResponse) return suspendedResponse;
   if (insightRateLimited(request)) {
     return json({ ok: false, error: "Trop de demandes. Réessaie dans une minute." }, 429);
   }
@@ -613,6 +717,8 @@ interface ProactiveBody {
 
 async function handleProactive(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+  const suspendedResponse = await ensureAiAccessNotSuspended(request);
+  if (suspendedResponse) return suspendedResponse;
   if (insightRateLimited(request)) {
     return json({ ok: false, error: "Trop de demandes. Réessaie dans une minute." }, 429);
   }
@@ -652,6 +758,13 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
 
   if (path === "/api/ai/status") {
     const session = getSessionFromRequest(request);
+    const { role } = await resolveCallerRoleAndBan(session?.discordId);
+    const aiAccessStatus = await checkAiAccessStatus({
+      userId: session?.discordId ?? null,
+      clientKey: clientKey(request),
+      ip: extractClientIpFromHeaders(request.headers),
+      role,
+    });
     const account = session ? await loadAccountSnapshot(request) : null;
     const available = getAvailableProviders();
     const nvidiaConfigured = isProviderConfigured("nvidia");
@@ -696,6 +809,8 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
           ? liveCatalog
           : AI_MODELS.filter((m) => m.provider === activeProvider),
       authenticated: Boolean(session),
+      aiAccessStatus,
+      aiSafetyRules: AI_SAFETY_RULES_CATALOG,
       account: account
         ? {
             profiles: account.profiles?.length ?? 0,

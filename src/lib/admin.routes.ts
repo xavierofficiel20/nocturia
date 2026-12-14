@@ -37,6 +37,7 @@ import {
   applyModerationAlertAction,
   clearModerationSuspensionsForUser,
   getModerationBotState,
+  liftAiSuspension,
   manualTimedSuspendFromBot,
   markAllModerationAlertsRead,
   recordManualAdminSuspension,
@@ -2040,6 +2041,38 @@ async function handleModerationUnsuspend(request: Request) {
   return json({ ok: true, ...result.state });
 }
 
+async function handleModerationAiUnsuspend(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+  let body: { suspensionId?: string; discordId?: string; ip?: string; clientKey?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+  if (!body.suspensionId && !body.discordId && !body.ip && !body.clientKey) {
+    return json({ ok: false, error: "Identifiant de suspension IA requis" }, 400);
+  }
+  const actorName = callerActorName(caller);
+  const result = await liftAiSuspension({
+    suspensionId: body.suspensionId ?? null,
+    discordId: body.discordId ?? null,
+    ip: body.ip ?? null,
+    clientKey: body.clientKey ?? null,
+    actorName,
+  });
+  pushAudit({
+    actorId: caller.session?.discordId ?? "unknown",
+    actorName,
+    actorRole: caller.role,
+    action: "moderation:ai_unsuspend",
+    target: String(body.discordId || body.ip || body.suspensionId || "ai"),
+    details: `Accès IA réactivé manuellement (${result.liftedCount} suspension(s) levée(s))`,
+    severity: "success",
+  });
+  return json({ ok: true, liftedCount: result.liftedCount, ...result.state });
+}
+
 async function handleAdminBotsGet(request: Request) {
   const { response } = await requireAdmin(request);
   if (response) return response;
@@ -2308,6 +2341,8 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
       return await handleModerationTimedSuspend(request);
     if (path === "/api/admin/moderation/unsuspend" && request.method === "POST")
       return await handleModerationUnsuspend(request);
+    if (path === "/api/admin/moderation/ai-unsuspend" && request.method === "POST")
+      return await handleModerationAiUnsuspend(request);
     if (path === "/api/admin/bots" && request.method === "GET")
       return await handleAdminBotsGet(request);
     if (path === "/api/admin/bots/run" && request.method === "POST")

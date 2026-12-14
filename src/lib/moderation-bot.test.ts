@@ -508,3 +508,38 @@ test("after lifting a bot suspension, rescanning does not re-suspend from pre-un
   const evalEntry = stateAfter.evaluations.find((e) => e.discordId === targetId);
   assert.equal(evalEntry?.isCurrentlyBanned, false);
 });
+
+test("evaluateUserBehavior scores AI safety danger and warning signals in moderation analysis", () => {
+  const userId = "987654321098765432";
+  const logs: SiteActivityLogEntry[] = [
+    makeLog({
+      userId,
+      category: "ai",
+      level: "error",
+      eventType: "ai:safety_danger",
+      path: "/api/ai/chat",
+      statusCode: 403,
+      createdAt: new Date(NOW - 30_000).toISOString(),
+    }),
+    makeLog({
+      userId,
+      category: "ai",
+      level: "warning",
+      eventType: "ai:safety_warning",
+      path: "/api/ai/chat",
+      statusCode: 403,
+      createdAt: new Date(NOW - 60_000).toISOString(),
+    }),
+  ];
+
+  const evalRes = evaluateUserBehavior(
+    makeUser({ discordId: userId, logs }),
+    DEFAULT_MODERATION_CONFIG,
+    NOW,
+  );
+  assert.equal(evalRes.shouldFlag, true);
+  assert.ok(evalRes.signals.some((s) => s.code === "ai_safety_danger"));
+  assert.ok(evalRes.signals.some((s) => s.code === "ai_safety_warning"));
+  assert.ok(evalRes.riskScore >= 56);
+  assert.equal(evalRes.shouldSuspend, true);
+});

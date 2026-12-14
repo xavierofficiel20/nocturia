@@ -21,13 +21,28 @@ import {
 import { logSiteActivity, readSiteActivityLogs } from "./site-logger.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { liftBanShield, registerBanShield } from "./ip-ban.server";
+import {
+  AI_WARNING_SUSPENSION_THRESHOLD,
+  AI_WARNING_WINDOW_MS,
+  AI_WARNING_ESCALATION_DURATION_MS,
+  buildAiSafetyNoticeFromAssessment,
+  isActiveAiSuspension,
+  type ActiveAiSuspension,
+  type AiAccessStatusPayload,
+  type AiSafetyAssessment,
+  type AiSafetyIncident,
+  type AiSafetyNotice,
+} from "./ai-safety";
 
 interface ModerationPersistedStore {
   config: ModerationBotConfig;
   alerts: ModerationAlert[];
   activeSuspensions: ActiveBotSuspension[];
+  aiIncidents: AiSafetyIncident[];
+  activeAiSuspensions: ActiveAiSuspension[];
   offenseCounts: Record<string, number>;
   manualUnbanAt: Record<string, string>;
+  aiUnbanAt: Record<string, string>;
   lastScanAt: string | null;
   lastScanTrigger: "manual" | "auto" | "single" | null;
 }
@@ -49,8 +64,11 @@ function createEmptyStore(): ModerationPersistedStore {
     config: { ...DEFAULT_MODERATION_CONFIG, whitelistUserIds: [] },
     alerts: [],
     activeSuspensions: [],
+    aiIncidents: [],
+    activeAiSuspensions: [],
     offenseCounts: {},
     manualUnbanAt: {},
+    aiUnbanAt: {},
     lastScanAt: null,
     lastScanTrigger: null,
   };
@@ -122,6 +140,22 @@ function hydrateFromBlob(blob: Record<string, unknown> | null): void {
       manualUnbanAt[key] = value;
     }
   }
+  const aiIncidents = Array.isArray(blob["aiIncidents"])
+    ? (blob["aiIncidents"] as AiSafetyIncident[]).slice(0, MAX_STORED_ALERTS)
+    : [];
+  const activeAiSuspensions = Array.isArray(blob["activeAiSuspensions"])
+    ? (blob["activeAiSuspensions"] as ActiveAiSuspension[]).slice(0, 200)
+    : [];
+  const rawAiUnbanAt =
+    blob["aiUnbanAt"] && typeof blob["aiUnbanAt"] === "object" && !Array.isArray(blob["aiUnbanAt"])
+      ? (blob["aiUnbanAt"] as Record<string, unknown>)
+      : {};
+  const aiUnbanAt: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rawAiUnbanAt)) {
+    if (key.length > 0 && typeof value === "string" && Number.isFinite(Date.parse(value))) {
+      aiUnbanAt[key] = value;
+    }
+  }
   const lastScanAt = typeof blob["lastScanAt"] === "string" ? blob["lastScanAt"] : null;
   const rawTrigger = blob["lastScanTrigger"];
   const lastScanTrigger =
@@ -131,8 +165,11 @@ function hydrateFromBlob(blob: Record<string, unknown> | null): void {
     config,
     alerts,
     activeSuspensions,
+    aiIncidents,
+    activeAiSuspensions,
     offenseCounts,
     manualUnbanAt,
+    aiUnbanAt,
     lastScanAt,
     lastScanTrigger,
   };
@@ -160,8 +197,11 @@ async function persistStore(actorName?: string): Promise<void> {
       config: store.config,
       alerts: store.alerts.slice(0, MAX_STORED_ALERTS),
       activeSuspensions: store.activeSuspensions.slice(0, 200),
+      aiIncidents: store.aiIncidents.slice(0, MAX_STORED_ALERTS),
+      activeAiSuspensions: store.activeAiSuspensions.slice(0, 200),
       offenseCounts: store.offenseCounts,
       manualUnbanAt: store.manualUnbanAt,
+      aiUnbanAt: store.aiUnbanAt,
       lastScanAt: store.lastScanAt,
       lastScanTrigger: store.lastScanTrigger,
     },
@@ -283,6 +323,15 @@ export async function clearModerationSuspensionsForUser(
     changed = true;
   }
 
+  const nextAiSuspensions = store.activeAiSuspensions.filter(
+    (item) => item.discordId !== discordId,
+  );
+  if (nextAiSuspensions.length !== store.activeAiSuspensions.length) {
+    store.activeAiSuspensions = nextAiSuspensions;
+    store.aiUnbanAt[discordId] = nowIso;
+    changed = true;
+  }
+
   for (const alert of store.alerts) {
     if (
       alert.discordId === discordId &&
@@ -373,6 +422,34 @@ export async function sweepExpiredBotSuspensions(): Promise<number> {
     }
   }
   store.activeSuspensions = remaining;
+
+  const remainingAi: ActiveAiSuspension[] = [];
+  for (const aiItem of store.activeAiSuspensions) {
+    if (!isActiveAiSuspension(aiItem, nowMs)) {
+      liftedCount += 1;
+      if (aiItem.alertId) {
+        const matchingAlert = store.alerts.find((a) => a.id === aiItem.alertId);
+        if (matchingAlert && matchingAlert.status === "active") {
+          matchingAlert.status = "expired";
+          matchingAlert.updatedAt = new Date(nowMs).toISOString();
+        }
+      }
+      logSiteActivity({
+        category: "ai",
+        level: "info",
+        eventType: "moderation:ai_auto_unban",
+        userId: aiItem.discordId,
+        username: aiItem.username,
+        path: "/api/ai/chat",
+        method: "SYSTEM",
+        statusCode: 200,
+        details: `Fin automatique de la suspension IA (${aiItem.durationLabel}) pour ${aiItem.username}`,
+      });
+    } else {
+      remainingAi.push(aiItem);
+    }
+  }
+  store.activeAiSuspensions = remainingAi;
 
   // Also check Supabase directly in case a cold start missed an activeSuspension record
   const supabase = getOptionalSupabaseServer();
@@ -489,16 +566,25 @@ async function fetchUsersForAnalysis(
 }
 
 export function buildModerationStatePayload(): ModerationBotStatePayload {
+  const nowMs = Date.now();
   const unreadAlerts = store.alerts.filter((a) => !a.read).length;
   const flaggedAccounts = lastEvaluationsCache.filter(
     (e) => e.shouldFlag || e.riskScore >= 30,
   ).length;
   const falsePositives = store.alerts.filter((a) => a.status === "false_positive").length;
+  const activeAiSuspensions = store.activeAiSuspensions.filter((s) =>
+    isActiveAiSuspension(s, nowMs),
+  );
+  const aiDangerCount = store.aiIncidents.filter((i) => i.level === "danger").length;
+  const aiWarningCount = store.aiIncidents.filter((i) => i.level === "warning").length;
+  const aiAttentionCount = store.aiIncidents.filter((i) => i.level === "attention").length;
 
   return {
     config: store.config,
     alerts: store.alerts,
     activeSuspensions: store.activeSuspensions,
+    aiIncidents: store.aiIncidents,
+    activeAiSuspensions,
     evaluations: lastEvaluationsCache,
     lastScanAt: store.lastScanAt,
     lastScanTrigger: store.lastScanTrigger,
@@ -509,6 +595,10 @@ export function buildModerationStatePayload(): ModerationBotStatePayload {
       flaggedAccounts,
       analyzedAccounts: lastEvaluationsCache.length,
       falsePositives,
+      aiDangerCount,
+      aiWarningCount,
+      aiAttentionCount,
+      activeAiSuspensions: activeAiSuspensions.length,
     },
     storage: storageMode,
   };
@@ -867,6 +957,17 @@ export async function applyModerationAlertAction(params: {
     store.activeSuspensions = store.activeSuspensions.filter(
       (item) => item.discordId !== alert.discordId,
     );
+    store.activeAiSuspensions = store.activeAiSuspensions.filter(
+      (item) =>
+        item.discordId !== alert.discordId &&
+        item.key !== alert.discordId &&
+        item.key !== `uid:${alert.discordId}` &&
+        item.alertId !== alert.id,
+    );
+    if (alert.discordId) {
+      store.aiUnbanAt[alert.discordId] = nowIso;
+      store.aiUnbanAt[`uid:${alert.discordId}`] = nowIso;
+    }
     const targetStatus = params.action === "false_positive" ? "false_positive" : "resolved";
     const resolvedNote =
       safeNote ??
@@ -1102,6 +1203,494 @@ export async function manualTimedSuspendFromBot(params: {
 
   await persistStore(params.actorName);
   return { ok: true, alert, state: buildModerationStatePayload() };
+}
+
+function buildAiIdentityKeys(params: {
+  userId?: string | null;
+  clientKey?: string | null;
+  ip?: string | null;
+}): string[] {
+  const keys: string[] = [];
+  const uid = params.userId?.trim();
+  const ip = params.ip?.trim();
+  const ck = params.clientKey?.trim() || ip || uid || "anon";
+  if (uid) keys.push(`uid:${uid}`);
+  if (ip) keys.push(`ip:${ip}`);
+  if (ck) keys.push(`ck:${ck}`);
+  return [...new Set(keys)];
+}
+
+function matchesAiIdentity(
+  item: {
+    discordId?: string | null;
+    ip?: string | null;
+    key?: string | null;
+    clientKey?: string | null;
+  },
+  params: { userId?: string | null; clientKey?: string | null; ip?: string | null },
+): boolean {
+  const uid = params.userId?.trim() || null;
+  const ip = params.ip?.trim() || null;
+  const ck = params.clientKey?.trim() || ip || uid || "anon";
+  if (uid && item.discordId && item.discordId === uid) return true;
+  if (ip && item.ip && item.ip === ip) return true;
+  const keys = buildAiIdentityKeys({ userId: uid, clientKey: ck, ip });
+  if (item.key && (keys.includes(item.key) || item.key === uid || item.key === ck)) {
+    return true;
+  }
+  if (item.clientKey && ck && item.clientKey === ck) return true;
+  return false;
+}
+
+function countRecentAiWarnings(
+  params: { userId?: string | null; clientKey?: string | null; ip?: string | null },
+  nowMs = Date.now(),
+): number {
+  let cutoffMs = nowMs - AI_WARNING_WINDOW_MS;
+  const keys = buildAiIdentityKeys(params);
+  for (const k of keys) {
+    const unbanIso = store.aiUnbanAt[k];
+    if (unbanIso) {
+      const ms = Date.parse(unbanIso);
+      if (Number.isFinite(ms) && ms > cutoffMs) cutoffMs = ms;
+    }
+  }
+  if (params.userId && store.aiUnbanAt[params.userId]) {
+    const ms = Date.parse(store.aiUnbanAt[params.userId]!);
+    if (Number.isFinite(ms) && ms > cutoffMs) cutoffMs = ms;
+  }
+  return store.aiIncidents.filter((inc) => {
+    if (inc.level !== "warning") return false;
+    if (
+      !matchesAiIdentity({ discordId: inc.userId, ip: inc.ip, clientKey: inc.clientKey }, params)
+    ) {
+      return false;
+    }
+    const ts = Date.parse(inc.createdAt);
+    return Number.isFinite(ts) && ts > cutoffMs;
+  }).length;
+}
+
+function formatAiDurationFr(ms: number): string {
+  if (ms <= 0) return "Permanente";
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `${mins} minute${mins > 1 ? "s" : ""}`;
+  return formatDurationLabel(ms);
+}
+
+export async function checkAiAccessStatus(params: {
+  userId?: string | null;
+  clientKey?: string | null;
+  ip?: string | null;
+  role?: AdminRole | null;
+}): Promise<AiAccessStatusPayload> {
+  await ensureHydrated({ force: true });
+  const nowMs = Date.now();
+  const hasExpired = store.activeAiSuspensions.some((s) => !isActiveAiSuspension(s, nowMs));
+  if (hasExpired) {
+    await sweepExpiredBotSuspensions();
+  }
+
+  const protectedReason = params.userId
+    ? getProtectedAccountReason(params.userId, params.role ?? "user", store.config.whitelistUserIds)
+    : null;
+  const recentWarningsCount = countRecentAiWarnings(params, nowMs);
+  const totalIncidentsCount = store.aiIncidents.filter((inc) =>
+    matchesAiIdentity({ discordId: inc.userId, ip: inc.ip, clientKey: inc.clientKey }, params),
+  ).length;
+
+  if (protectedReason === "owner" || protectedReason === "founder") {
+    return {
+      suspended: false,
+      suspension: null,
+      recentWarningsCount,
+      warningThreshold: AI_WARNING_SUSPENSION_THRESHOLD,
+      totalIncidentsCount,
+    };
+  }
+
+  const active =
+    store.activeAiSuspensions.find(
+      (s) =>
+        isActiveAiSuspension(s, nowMs) &&
+        matchesAiIdentity({ discordId: s.discordId, ip: s.ip, key: s.key }, params),
+    ) ?? null;
+
+  return {
+    suspended: Boolean(active),
+    suspension: active,
+    recentWarningsCount,
+    warningThreshold: AI_WARNING_SUSPENSION_THRESHOLD,
+    totalIncidentsCount,
+  };
+}
+
+export async function recordAiSafetyIncident(params: {
+  assessment: AiSafetyAssessment;
+  userId?: string | null;
+  username?: string | null;
+  role?: AdminRole | null;
+  clientKey: string;
+  ip?: string | null;
+}): Promise<{
+  incident: AiSafetyIncident;
+  notice: AiSafetyNotice;
+  accessStatus: AiAccessStatusPayload;
+}> {
+  await ensureHydrated({ force: true });
+  const { assessment } = params;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const userId = params.userId?.trim() || null;
+  const ip = params.ip?.trim() || null;
+  const clientKey = params.clientKey.trim() || ip || userId || "anon";
+  const displayUsername =
+    params.username?.trim() ||
+    (userId ? `Utilisateur ${userId.slice(-4)}` : ip ? `Invité (${ip})` : "Invité");
+
+  const level = assessment.level ?? "attention";
+  const color = assessment.color ?? "yellow";
+  const ruleId = assessment.ruleId ?? "AI-ATT-03";
+  const category = assessment.category ?? "sensitive_themes";
+  const ruleTitle = assessment.ruleTitle ?? "Règle de sécurité IA";
+
+  const protectedReason = userId
+    ? getProtectedAccountReason(userId, params.role ?? "user", store.config.whitelistUserIds)
+    : null;
+  const isFounderProtected = protectedReason === "owner" || protectedReason === "founder";
+
+  const priorDangerCount = store.aiIncidents.filter(
+    (inc) =>
+      inc.level === "danger" &&
+      matchesAiIdentity(
+        { discordId: inc.userId, ip: inc.ip, clientKey },
+        { userId, clientKey, ip },
+      ),
+  ).length;
+
+  const eventType =
+    level === "danger"
+      ? "ai:safety_danger"
+      : level === "warning"
+        ? "ai:safety_warning"
+        : "ai:safety_attention";
+
+  logSiteActivity({
+    category: "ai",
+    level: level === "danger" ? "error" : "warning",
+    eventType,
+    userId,
+    username: displayUsername,
+    path: "/api/ai/chat",
+    method: "POST",
+    statusCode: assessment.shouldBlockRequest ? 403 : 200,
+    details: `[${assessment.levelLabel} · ${ruleId}] ${ruleTitle} — « ${assessment.redactedPreview.slice(0, 120)} »`,
+    metadata: {
+      ruleId,
+      level,
+      color,
+      category,
+      ip: ip ?? undefined,
+    },
+  });
+
+  const incidentId = `ai_inc_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+  const alertId = `mod_ai_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const incident: AiSafetyIncident = {
+    id: incidentId,
+    createdAt: nowIso,
+    level,
+    color,
+    levelLabel: assessment.levelLabel,
+    ruleId,
+    category,
+    ruleTitle,
+    userId,
+    username: displayUsername,
+    clientKey,
+    ip,
+    excerpt: assessment.redactedPreview,
+    actionTaken: "attention_flagged",
+    aiSuspended: false,
+    durationLabel: null,
+    suspendedUntil: null,
+    alertId,
+  };
+
+  store.aiIncidents.unshift(incident);
+  if (store.aiIncidents.length > MAX_STORED_ALERTS) {
+    store.aiIncidents.length = MAX_STORED_ALERTS;
+  }
+
+  const recentWarningsCount = countRecentAiWarnings({ userId, clientKey, ip }, nowMs);
+  const warningEscalated =
+    level === "warning" && recentWarningsCount >= AI_WARNING_SUSPENSION_THRESHOLD;
+
+  let shouldSuspendNow = false;
+  let suspensionDurationMs = 0;
+  let durationLabel: string | null = null;
+  let suspendedUntil: string | null = null;
+
+  if (!isFounderProtected) {
+    if (level === "danger" && assessment.shouldSuspendAi) {
+      shouldSuspendNow = true;
+      suspensionDurationMs = assessment.recommendedSuspensionMs;
+      if (priorDangerCount >= 2) {
+        suspensionDurationMs = Math.max(suspensionDurationMs, 24 * HOUR_MS);
+      } else if (priorDangerCount === 1) {
+        suspensionDurationMs = Math.max(suspensionDurationMs, 6 * HOUR_MS);
+      }
+      durationLabel = formatAiDurationFr(suspensionDurationMs);
+      suspendedUntil =
+        suspensionDurationMs > 0 ? new Date(nowMs + suspensionDurationMs).toISOString() : null;
+    } else if (warningEscalated) {
+      shouldSuspendNow = true;
+      suspensionDurationMs = AI_WARNING_ESCALATION_DURATION_MS;
+      durationLabel = formatAiDurationFr(suspensionDurationMs);
+      suspendedUntil = new Date(nowMs + suspensionDurationMs).toISOString();
+    }
+  }
+
+  incident.actionTaken = isFounderProtected
+    ? "founder_preview"
+    : shouldSuspendNow
+      ? "ai_suspended"
+      : assessment.shouldBlockRequest
+        ? "blocked_warned"
+        : "attention_flagged";
+  incident.aiSuspended = shouldSuspendNow;
+  incident.durationLabel = durationLabel;
+  incident.suspendedUntil = suspendedUntil;
+
+  const signalCode =
+    level === "danger"
+      ? "ai_safety_danger"
+      : level === "warning"
+        ? "ai_safety_warning"
+        : "ai_safety_attention";
+  const alertSeverity =
+    level === "danger"
+      ? "critical"
+      : warningEscalated
+        ? "high"
+        : level === "warning"
+          ? "medium"
+          : "low";
+  const riskScore =
+    level === "danger"
+      ? Math.max(82, assessment.severityWeight)
+      : warningEscalated
+        ? 68
+        : level === "warning"
+          ? 42
+          : 18;
+
+  const alertTargetId = userId ?? `guest_${clientKey.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 24)}`;
+  const alert: ModerationAlert = {
+    id: alertId,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    discordId: alertTargetId,
+    username: displayUsername,
+    avatar: null,
+    severity: alertSeverity,
+    riskScore,
+    signals: [
+      {
+        code: signalCode,
+        label: `IA · ${assessment.levelLabel} (${ruleId}) — ${ruleTitle}`,
+        detail: `Extrait : « ${assessment.redactedPreview.slice(0, 140)} »`,
+        weight: assessment.severityWeight,
+        severity: alertSeverity,
+      },
+    ],
+    summary: `[IA ${assessment.levelLabel} · ${ruleId}] ${ruleTitle}`,
+    actionTaken: shouldSuspendNow ? "suspended" : "alert_only",
+    durationMs: shouldSuspendNow ? suspensionDurationMs : null,
+    durationLabel: durationLabel ?? "Alerte préventive",
+    suspendedUntil,
+    status: "active",
+    read: false,
+    resolvedBy: null,
+    resolvedAt: null,
+    resolutionNote: isFounderProtected
+      ? "Compte Fondateur protégé — alerte transmise à titre informatif"
+      : null,
+  };
+
+  store.alerts.unshift(alert);
+  if (store.alerts.length > MAX_STORED_ALERTS) {
+    store.alerts.length = MAX_STORED_ALERTS;
+  }
+
+  let activeSuspension: ActiveAiSuspension | null = null;
+  if (shouldSuspendNow) {
+    const primaryKey = userId ? `uid:${userId}` : ip ? `ip:${ip}` : `ck:${clientKey}`;
+    store.activeAiSuspensions = store.activeAiSuspensions.filter(
+      (s) =>
+        !matchesAiIdentity(
+          { discordId: s.discordId, ip: s.ip, key: s.key },
+          { userId, clientKey, ip },
+        ),
+    );
+    activeSuspension = {
+      id: `ai_susp_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
+      key: primaryKey,
+      discordId: userId,
+      username: displayUsername,
+      ip,
+      ruleId,
+      category,
+      level,
+      reason: ruleTitle,
+      preventionMessage: warningEscalated
+        ? `Vous avez cumulé ${recentWarningsCount}/${AI_WARNING_SUSPENSION_THRESHOLD} avertissements en moins de 24h. Votre accès à l'assistant IA est suspendu (${durationLabel}).`
+        : (assessment.preventionMessage ?? ruleTitle),
+      startedAt: nowIso,
+      expiresAt: suspendedUntil,
+      durationMs: suspensionDurationMs,
+      durationLabel: durationLabel ?? "1 heure",
+      incidentId,
+      alertId,
+    };
+    store.activeAiSuspensions.unshift(activeSuspension);
+    if (store.activeAiSuspensions.length > 200) {
+      store.activeAiSuspensions.length = 200;
+    }
+
+    if (userId && /^\d{5,30}$/.test(userId)) {
+      triggerPassiveModerationCheck(userId);
+    }
+  }
+
+  await persistStore("Bot Modération IA");
+
+  const rawNotice = buildAiSafetyNoticeFromAssessment(assessment, {
+    aiSuspended: shouldSuspendNow,
+    suspendedUntil,
+    durationLabel,
+    warningCount: level === "warning" ? recentWarningsCount : undefined,
+    warningThreshold: level === "warning" ? AI_WARNING_SUSPENSION_THRESHOLD : undefined,
+    founderBypass: isFounderProtected,
+  })!;
+
+  const notice: AiSafetyNotice = warningEscalated
+    ? {
+        ...rawNotice,
+        preventionTitle: "Avertissement répété · Accès IA suspendu temporairement",
+        preventionMessage: `Seuil atteint (${recentWarningsCount}/${AI_WARNING_SUSPENSION_THRESHOLD} avertissements). Par mesure de protection, votre accès à l'assistant IA est suspendu pendant ${durationLabel}.`,
+      }
+    : rawNotice;
+
+  const totalIncidentsCount = store.aiIncidents.filter((inc) =>
+    matchesAiIdentity(
+      { discordId: inc.userId, ip: inc.ip, clientKey: inc.clientKey },
+      { userId, clientKey, ip },
+    ),
+  ).length;
+
+  return {
+    incident,
+    notice,
+    accessStatus: {
+      suspended: shouldSuspendNow,
+      suspension: activeSuspension,
+      recentWarningsCount,
+      warningThreshold: AI_WARNING_SUSPENSION_THRESHOLD,
+      totalIncidentsCount,
+    },
+  };
+}
+
+export async function liftAiSuspension(params: {
+  suspensionId?: string | null;
+  discordId?: string | null;
+  clientKey?: string | null;
+  ip?: string | null;
+  actorName: string;
+}): Promise<{ ok: true; liftedCount: number; state: ModerationBotStatePayload }> {
+  await ensureHydrated({ force: true });
+  const nowIso = new Date().toISOString();
+  const matchedSuspensions: ActiveAiSuspension[] = [];
+  const remaining: ActiveAiSuspension[] = [];
+
+  for (const item of store.activeAiSuspensions) {
+    const matchById = Boolean(params.suspensionId && item.id === params.suspensionId);
+    const matchByIdentity =
+      Boolean(params.discordId || params.clientKey || params.ip) &&
+      matchesAiIdentity(
+        { discordId: item.discordId, ip: item.ip, key: item.key },
+        { userId: params.discordId, clientKey: params.clientKey, ip: params.ip },
+      );
+    if (matchById || matchByIdentity) {
+      matchedSuspensions.push(item);
+    } else {
+      remaining.push(item);
+    }
+  }
+  store.activeAiSuspensions = remaining;
+
+  const keysToReset = new Set<string>(
+    buildAiIdentityKeys({
+      userId: params.discordId,
+      clientKey: params.clientKey,
+      ip: params.ip,
+    }),
+  );
+  if (params.discordId) keysToReset.add(params.discordId);
+
+  const matchedAlertIds = new Set<string>();
+  const matchedUserIds = new Set<string>();
+
+  for (const susp of matchedSuspensions) {
+    keysToReset.add(susp.key);
+    if (susp.discordId) {
+      keysToReset.add(`uid:${susp.discordId}`);
+      keysToReset.add(susp.discordId);
+      matchedUserIds.add(susp.discordId);
+    }
+    if (susp.ip) keysToReset.add(`ip:${susp.ip}`);
+    if (susp.alertId) matchedAlertIds.add(susp.alertId);
+  }
+
+  for (const key of keysToReset) {
+    store.aiUnbanAt[key] = nowIso;
+  }
+
+  for (const alert of store.alerts) {
+    const matchesAlert =
+      matchedAlertIds.has(alert.id) ||
+      (params.discordId && alert.discordId === params.discordId) ||
+      matchedUserIds.has(alert.discordId);
+    if (matchesAlert && (alert.status === "active" || alert.status === "acknowledged")) {
+      alert.read = true;
+      alert.status = "resolved";
+      alert.resolvedBy = params.actorName;
+      alert.resolvedAt = nowIso;
+      alert.resolutionNote = `Accès IA réactivé manuellement par ${params.actorName}`;
+      alert.updatedAt = nowIso;
+    }
+  }
+
+  logSiteActivity({
+    category: "admin",
+    level: "info",
+    eventType: "moderation:ai_unsuspend",
+    userId: params.discordId ?? matchedSuspensions[0]?.discordId ?? null,
+    username: matchedSuspensions[0]?.username ?? params.actorName,
+    path: "/api/admin/moderation/ai-unsuspend",
+    method: "POST",
+    statusCode: 200,
+    details: `Accès IA réactivé par ${params.actorName} (${matchedSuspensions.length} suspension(s) levée(s))`,
+  });
+
+  await persistStore(params.actorName);
+  return {
+    ok: true,
+    liftedCount: matchedSuspensions.length,
+    state: buildModerationStatePayload(),
+  };
 }
 
 export { parseTimedSuspension };

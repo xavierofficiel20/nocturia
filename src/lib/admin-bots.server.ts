@@ -203,7 +203,9 @@ async function executeModerationBot(actorName: string): Promise<AdminBotReport> 
   const status: AdminBotStatus =
     summary.suspendedCount > 0 || state.stats.activeSuspensions > 0
       ? "critical"
-      : summary.flaggedCount > 0 || state.stats.unreadAlerts > 0
+      : summary.flaggedCount > 0 ||
+          state.stats.unreadAlerts > 0 ||
+          state.stats.activeAiSuspensions > 0
         ? "warning"
         : "ok";
 
@@ -212,12 +214,14 @@ async function executeModerationBot(actorName: string): Promise<AdminBotReport> 
     status,
     lastRunAt: new Date().toISOString(),
     durationMs: Date.now() - started,
-    summary: `${summary.scannedCount} compte(s) analysé(s) (membres & Staff) · ${summary.flaggedCount} signalement(s) · ${summary.suspendedCount} suspension(s) appliquée(s).`,
+    summary: `${summary.scannedCount} compte(s) analysé(s) (membres & Staff) · ${summary.flaggedCount} signalement(s) · ${summary.suspendedCount} suspension(s) appliquée(s) · ${state.stats.activeAiSuspensions} suspension(s) IA active(s).`,
     metrics: {
       "Comptes scannés": summary.scannedCount,
       Signalements: summary.flaggedCount,
       "Suspensions auto": summary.suspendedCount,
       "Alertes actives": state.stats.unreadAlerts,
+      "Suspensions IA": state.stats.activeAiSuspensions,
+      "Incidents IA (Rouge)": state.stats.aiDangerCount,
     },
     findings,
   };

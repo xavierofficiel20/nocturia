@@ -261,6 +261,8 @@ export function AdminDashboardShell() {
           config: data.config,
           alerts: data.alerts,
           activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
           evaluations: data.evaluations,
           lastScanAt: data.lastScanAt,
           lastScanTrigger: data.lastScanTrigger,
@@ -365,6 +367,8 @@ export function AdminDashboardShell() {
           config: data.config,
           alerts: data.alerts,
           activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
           evaluations: data.evaluations,
           lastScanAt: data.lastScanAt,
           lastScanTrigger: data.lastScanTrigger,
@@ -406,6 +410,8 @@ export function AdminDashboardShell() {
       config: data.config,
       alerts: data.alerts,
       activeSuspensions: data.activeSuspensions,
+      aiIncidents: data.aiIncidents ?? [],
+      activeAiSuspensions: data.activeAiSuspensions ?? [],
       evaluations: data.evaluations,
       lastScanAt: data.lastScanAt,
       lastScanTrigger: data.lastScanTrigger,
@@ -439,6 +445,8 @@ export function AdminDashboardShell() {
           config: data.config,
           alerts: data.alerts,
           activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
           evaluations: data.evaluations,
           lastScanAt: data.lastScanAt,
           lastScanTrigger: data.lastScanTrigger,
@@ -497,6 +505,8 @@ export function AdminDashboardShell() {
           config: data.config,
           alerts: data.alerts,
           activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
           evaluations: data.evaluations,
           lastScanAt: data.lastScanAt,
           lastScanTrigger: data.lastScanTrigger,
@@ -533,6 +543,8 @@ export function AdminDashboardShell() {
           config: data.config,
           alerts: data.alerts,
           activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
           evaluations: data.evaluations,
           lastScanAt: data.lastScanAt,
           lastScanTrigger: data.lastScanTrigger,
@@ -562,6 +574,41 @@ export function AdminDashboardShell() {
     ],
   );
 
+  const handleLiftAiSuspension = useCallback(
+    async (params: { suspensionId?: string; discordId?: string; ip?: string }) => {
+      try {
+        const res = await fetch("/api/admin/moderation/ai-unsuspend", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible de réactiver l'accès IA", "error");
+          return;
+        }
+        setModeration({
+          config: data.config,
+          alerts: data.alerts,
+          activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
+          evaluations: data.evaluations,
+          lastScanAt: data.lastScanAt,
+          lastScanTrigger: data.lastScanTrigger,
+          stats: data.stats,
+          storage: data.storage,
+        });
+        notify("Accès à l'assistant IA réactivé.");
+        void fetchAudit();
+      } catch {
+        notify("Erreur réseau lors de la réactivation IA", "error");
+      }
+    },
+    [fetchAudit, notify],
+  );
+
   const handleUpdateModerationConfig = useCallback(
     async (patch: Partial<ModerationBotConfig>) => {
       setSavingModerationConfig(true);
@@ -581,6 +628,8 @@ export function AdminDashboardShell() {
           config: data.config,
           alerts: data.alerts,
           activeSuspensions: data.activeSuspensions,
+          aiIncidents: data.aiIncidents ?? [],
+          activeAiSuspensions: data.activeAiSuspensions ?? [],
           evaluations: data.evaluations,
           lastScanAt: data.lastScanAt,
           lastScanTrigger: data.lastScanTrigger,
@@ -1754,6 +1803,7 @@ export function AdminDashboardShell() {
               onAlertAction={(params) => void handleModerationAlertAction(params)}
               onTimedSuspend={(params) => void handleModerationTimedSuspend(params)}
               onUnsuspendUser={(discordId) => void handleModerationUnsuspend(discordId)}
+              onLiftAiSuspension={(params) => void handleLiftAiSuspension(params)}
               onUpdateConfig={(patch) => void handleUpdateModerationConfig(patch)}
               onInspectUser={(discordId) => {
                 setWorkspace("users");
