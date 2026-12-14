@@ -9,11 +9,14 @@ import {
   Search,
   Settings,
   Shield,
+  Tv,
   User,
   Users,
 } from "lucide-react";
 import { DiscordIcon } from "./DiscordIcon";
 import { Logo } from "./Logo";
+import { NotificationCenter } from "./NotificationCenter";
+import { PWAInstallButton } from "./PWAControls";
 import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
@@ -199,6 +202,8 @@ export function Navbar() {
               </kbd>
             </button>
 
+            <NotificationCenter floatingNav={floatingNav} />
+
             <div ref={devRef} className="relative shrink-0">
               <button
                 type="button"
@@ -303,12 +308,20 @@ export function Navbar() {
                     <Compass className="h-4 w-4 text-primary" /> Assistant
                   </Link>
                   <Link
+                    to="/watch-party"
+                    onClick={() => setDevOpen(false)}
+                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                  >
+                    <Tv className="h-4 w-4 text-primary" /> Watch Party
+                  </Link>
+                  <Link
                     to="/parametres"
                     onClick={() => setDevOpen(false)}
                     className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
                   >
                     <Settings className="h-4 w-4 text-muted-foreground" /> Paramètres
                   </Link>
+                  <PWAInstallButton onClickAfter={() => setDevOpen(false)} />
                   {user?.canAccessAdmin ? (
                     <a
                       href="/admin"

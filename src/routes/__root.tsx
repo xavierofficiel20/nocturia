@@ -30,6 +30,7 @@ import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
+import { OfflineIndicator } from "../components/nocturia/PWAControls";
 import { TVProvider, useTV } from "../lib/tv-context";
 import { TVShell } from "../components/tv/TVShell";
 import { ShieldAlert, Tv, X } from "lucide-react";
@@ -158,6 +159,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
       { rel: "sitemap", type: "application/xml", title: "Sitemap", href: "/sitemap.xml" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
@@ -241,6 +244,11 @@ function RootContent({ pathname }: { pathname: string }) {
     enableTVMode,
     updateSettings: updateTvSettings,
   } = useTV();
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  }, []);
 
   if (user?.isBanned && user.id !== "1409981197043372164") {
     const parsedBan = parseTimedSuspension(user.banReason);
@@ -424,6 +432,7 @@ function RootContent({ pathname }: { pathname: string }) {
       </Suspense>
       {isAdminRoute || !siteConfig.enableInfoBanner ? null : <InfoBannerOverlay />}
       {immersive ? null : <GlobalUtilities />}
+      <OfflineIndicator />
     </>
   );
 }

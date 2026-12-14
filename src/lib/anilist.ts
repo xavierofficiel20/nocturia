@@ -579,6 +579,11 @@ export interface BrowseParams {
   sort?: string;
   page: number;
   perPage?: number;
+  averageScoreGreater?: number;
+  genreNotIn?: string[];
+  startDateGreater?: number;
+  startDateLesser?: number;
+  episodesLesser?: number;
 }
 
 export const browseQuery = (p: BrowseParams) =>
@@ -591,10 +596,10 @@ export const browseQuery = (p: BrowseParams) =>
       const requestedPerPage = p.perPage ?? 24;
       const fetchPerPage = Math.min(50, Math.max(36, Math.ceil(requestedPerPage * 1.85)));
       const data = await anilist<PageOf>(
-        `query ($page: Int, $perPage: Int, $search: String, $genre: String, $year: Int, $season: MediaSeason, $format: MediaFormat, $sort: [MediaSort]) {
+        `query ($page: Int, $perPage: Int, $search: String, $genre: String, $year: Int, $season: MediaSeason, $format: MediaFormat, $sort: [MediaSort], $scoreGreater: Int, $genreNotIn: [String], $startDateGreater: FuzzyDateInt, $startDateLesser: FuzzyDateInt, $episodesLesser: Int) {
           Page(page: $page, perPage: $perPage) {
             pageInfo { currentPage lastPage hasNextPage total }
-            media(type: ANIME, isAdult: false, search: $search, genre: $genre, seasonYear: $year, season: $season, format: $format, sort: $sort) { ${CATALOG_MEDIA_FIELDS} }
+            media(type: ANIME, isAdult: false, search: $search, genre: $genre, seasonYear: $year, season: $season, format: $format, sort: $sort, averageScore_greater: $scoreGreater, genre_not_in: $genreNotIn, startDate_greater: $startDateGreater, startDate_lesser: $startDateLesser, episodes_lesser: $episodesLesser) { ${CATALOG_MEDIA_FIELDS} }
           }
         }`,
         {
@@ -606,6 +611,11 @@ export const browseQuery = (p: BrowseParams) =>
           season: p.season,
           format: p.format || undefined,
           sort: [p.sort || (p.search ? "SEARCH_MATCH" : "POPULARITY_DESC")],
+          scoreGreater: p.averageScoreGreater,
+          genreNotIn: p.genreNotIn && p.genreNotIn.length > 0 ? p.genreNotIn : undefined,
+          startDateGreater: p.startDateGreater,
+          startDateLesser: p.startDateLesser,
+          episodesLesser: p.episodesLesser,
         },
       );
       const dedupedMedia = deduplicateOfficialCatalog(data.Page.media, {

@@ -16,6 +16,7 @@ import {
   Languages,
   Lock,
   Play,
+  RefreshCw,
   Settings,
   Share2,
   Sparkles,
@@ -26,6 +27,11 @@ import {
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import {
+  NocturiaWrappedModal,
+  ProfileShowcaseAndAnalytics,
+} from "@/components/nocturia/ProfileShowcaseAndWrapped";
+import { ImportExportModal } from "@/components/nocturia/ImportExportModal";
 import { ProfileMediaPicker, type PickerResult } from "@/components/profiles/ProfileMediaPicker";
 import { useProfile, type WatchListEntry } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
@@ -109,6 +115,8 @@ function ProfilPage() {
   const [badgeFilter, setBadgeFilter] = useState<"all" | "unlocked" | BadgeRarity>("all");
   const [backupDownloaded, setBackupDownloaded] = useState(false);
   const [copiedPublicUrl, setCopiedPublicUrl] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [hydratedNow, setHydratedNow] = useState<number>(0);
   const extras = useNocturiaExtras();
   const allNotes = useAllAnimeNotes();
@@ -455,6 +463,22 @@ function ProfilPage() {
 
                 {/* Boutons arrondis */}
                 <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setWrappedOpen(true)}
+                    className="nx-gradient-btn inline-flex h-11 items-center gap-2 rounded-full px-5 text-xs font-semibold active:scale-95"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Nocturia Wrapped</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSyncModalOpen(true)}
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-white/[0.1] active:scale-95"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-primary" />
+                    <span>Synchro AniList</span>
+                  </button>
                   <Link
                     to="/membre/$id"
                     params={{ id: activeProfile.id }}
@@ -556,6 +580,14 @@ function ProfilPage() {
           {/* Onglet Aperçu */}
           {activeTab === "apercu" ? (
             <div className="mt-8 space-y-10">
+              <ProfileShowcaseAndAnalytics
+                profileId={activeProfile.id}
+                profileName={activeProfile.name}
+                rankLabel={arcadeRank.label}
+                rankLevel={arcadeRank.level}
+                streakDays={extras.streakDays}
+                onOpenWrapped={() => setWrappedOpen(true)}
+              />
               <section>
                 <div className="mb-4 flex items-center justify-between gap-4">
                   <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground">
@@ -1338,6 +1370,23 @@ function ProfilPage() {
           }}
         />
       ) : null}
+
+      {/* Modale Nocturia Wrapped */}
+      <NocturiaWrappedModal
+        open={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        profileName={activeProfile.name}
+        rankLabel={arcadeRank.label}
+        rankLevel={arcadeRank.level}
+        streakDays={extras.streakDays}
+      />
+
+      {/* Modale Synchro AniList / Import-Export */}
+      <ImportExportModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        initialTab="anilist"
+      />
     </div>
   );
 }

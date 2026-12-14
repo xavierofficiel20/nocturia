@@ -12,6 +12,7 @@ import { handleAiRoutes } from "./lib/ai.routes";
 import { handleExtrasRoutes } from "./lib/extras.routes";
 import { handleCommunityHubRoutes } from "./lib/community-hub.routes";
 import { handleExternalHubRoutes } from "./lib/external-apis.routes";
+import { handleProFeaturesRoutes } from "./lib/pro-features.routes";
 import { handleSeoRoutes } from "./lib/seo.routes";
 import { GOOGLE_VERIFICATION_BODY, GOOGLE_VERIFICATION_FILENAME } from "./lib/seo";
 import { logSiteActivity } from "./lib/site-logger.server";
@@ -119,6 +120,10 @@ export default {
       // 6c. Hub API externes (trace.moe, iTunes OP/ED, AniList, Kitsu, AniZip, Wikipedia, Actus FR)
       const externalHubResponse = await handleExternalHubRoutes(request);
       if (externalHubResponse) return externalHubResponse;
+
+      // 6d. Fonctionnalités Pro (Avis communauté, Watch Party SSE, Synchro AniList, Vitrine Profil)
+      const proFeaturesResponse = await handleProFeaturesRoutes(request);
+      if (proFeaturesResponse) return proFeaturesResponse;
 
       // 7. API publiques/admin et verrouillage global
       const adminResponse = await handleAdminRoutes(request);

@@ -14,11 +14,15 @@ import {
   Maximize2,
   Minimize2,
   RefreshCw,
+  ShieldCheck,
+  ShieldOff,
   SlidersHorizontal,
   Sparkles,
   Timer,
   Tv,
+  Users,
 } from "lucide-react";
+import { buildHeiwaIframeSandbox, isSuspiciousAdUrl, type AdShieldLevel } from "@/lib/nocturia-pro";
 import { useProfile } from "@/lib/profiles";
 import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
@@ -175,6 +179,62 @@ function AnimePlayer({
   const [momentSaved, setMomentSaved] = useState(false);
   const [episodeMarked, setEpisodeMarked] = useState(false);
   const [gutterPx, setGutterPx] = useState(0);
+  const [adShieldLevel, setAdShieldLevel] = useState<AdShieldLevel>(() => {
+    if (typeof window === "undefined") return "strict";
+    try {
+      const saved = window.localStorage.getItem("nocturia:ad-shield-level");
+      if (saved === "strict" || saved === "balanced" || saved === "off") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "strict";
+  });
+  const [blockedPopupsCount, setBlockedPopupsCount] = useState(0);
+
+  const updateAdShieldLevel = useCallback((next: AdShieldLevel) => {
+    setAdShieldLevel(next);
+    try {
+      window.localStorage.setItem("nocturia:ad-shield-level", next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const cycleAdShieldLevel = useCallback(() => {
+    const order: AdShieldLevel[] = ["strict", "balanced", "off"];
+    const next = order[(order.indexOf(adShieldLevel) + 1) % order.length] ?? "strict";
+    updateAdShieldLevel(next);
+  }, [adShieldLevel, updateAdShieldLevel]);
+
+  // Bouclier parent-side : intercepte toute tentative d'ouverture de pop-up/pop-under publicitaire
+  useEffect(() => {
+    if (typeof window === "undefined" || adShieldLevel === "off") return;
+    const nativeOpen = window.open;
+    const guardedOpen: typeof window.open = function guardedWindowOpen(url, target, features) {
+      const urlStr = typeof url === "string" ? url : url instanceof URL ? url.toString() : "";
+      const sameOrigin =
+        urlStr.startsWith("/") || (urlStr !== "" && urlStr.startsWith(window.location.origin));
+      if (!sameOrigin && (adShieldLevel === "strict" || !urlStr || isSuspiciousAdUrl(urlStr))) {
+        setBlockedPopupsCount((count) => count + 1);
+        return null;
+      }
+      return nativeOpen.call(window, url, target, features);
+    };
+    try {
+      window.open = guardedOpen;
+    } catch {
+      // ignore read-only window.open in restricted environments
+    }
+    return () => {
+      try {
+        if (window.open === guardedOpen) {
+          window.open = nativeOpen;
+        }
+      } catch {
+        // ignore
+      }
+    };
+  }, [adShieldLevel]);
 
   // HeiwaStream's embed CSS sets `html { scrollbar-gutter: stable }` globally,
   // reserving a ~15px black strip on the right edge on classic scrollbar devices (pointer: fine).
@@ -709,6 +769,45 @@ function AnimePlayer({
                 </button>
                 <button
                   type="button"
+                  onClick={cycleAdShieldLevel}
+                  aria-pressed={adShieldLevel !== "off"}
+                  data-testid="ad-shield-toggle"
+                  title={
+                    adShieldLevel === "strict"
+                      ? "Bouclier Anti-Pub Strict actif (pop-ups et redirections bloqués dans le lecteur)"
+                      : adShieldLevel === "balanced"
+                        ? "Bouclier Anti-Pub Équilibré actif (pop-ups bloqués)"
+                        : "Bouclier Anti-Pub désactivé — cliquer pour réactiver"
+                  }
+                  className={cn(
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    adShieldLevel === "strict"
+                      ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
+                      : adShieldLevel === "balanced"
+                        ? "border-amber-400/45 bg-amber-500/15 text-amber-200"
+                        : "border-white/[0.11] bg-surface text-muted-foreground hover:border-white/25 hover:text-foreground",
+                  )}
+                >
+                  {adShieldLevel === "off" ? (
+                    <ShieldOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  )}
+                  <span>
+                    {adShieldLevel === "strict"
+                      ? "Anti-Pub"
+                      : adShieldLevel === "balanced"
+                        ? "Anti-Pub · Doux"
+                        : "Anti-Pub · Off"}
+                  </span>
+                  {blockedPopupsCount > 0 && adShieldLevel !== "off" ? (
+                    <span className="font-mono text-[10px] tabular-nums opacity-85">
+                      ({blockedPopupsCount})
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setReloadNonce((n) => n + 1)}
                   aria-label="Recharger le lecteur"
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-surface px-3.5 text-xs font-semibold text-foreground/90 transition-colors hover:border-white/25 active:scale-95 sm:h-9"
@@ -856,6 +955,52 @@ function AnimePlayer({
                 ))}
               </div>
             </div>
+
+            <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-3.5 sm:flex-row sm:items-center sm:justify-between lg:col-span-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-emerald-300">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Bouclier Anti-Pub HeiwaStream
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Isole le lecteur via sandbox natif (bloque 100 % des pop-ups, onglets pub et
+                  redirections forcées). Passe en « Off » uniquement si un serveur refuse la
+                  lecture.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "strict", label: "Strict" },
+                    { id: "balanced", label: "Équilibré" },
+                    { id: "off", label: "Désactivé" },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => updateAdShieldLevel(mode.id)}
+                    className={cn(
+                      "h-8 rounded-full px-3 text-xs font-medium transition-colors",
+                      adShieldLevel === mode.id
+                        ? mode.id === "off"
+                          ? "bg-white/15 text-foreground"
+                          : "bg-emerald-500 text-black font-semibold"
+                        : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+                <a
+                  href={`/watch-party?animeId=${animeId}&title=${encodeURIComponent(displayTitle)}&season=${currentProgress?.season ?? targetSeason}&episode=${currentProgress?.episode ?? 1}&total=${totalEpisodes}${coverImage ? `&cover=${encodeURIComponent(coverImage)}` : ""}`}
+                  className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-primary/25"
+                >
+                  <Users className="h-3.5 w-3.5 text-primary" />
+                  Watch Party
+                </a>
+              </div>
+            </div>
           </div>
         ) : null}
 
@@ -903,14 +1048,15 @@ function AnimePlayer({
           >
             <iframe
               ref={iframeRef}
-              key={`${embedUrl}#${reloadNonce}`}
+              key={`${embedUrl}#${reloadNonce}#${adShieldLevel}`}
               src={embedUrl}
               title={displayTitle}
               scrolling="no"
+              sandbox={buildHeiwaIframeSandbox(adShieldLevel)}
+              referrerPolicy="origin"
               allow="autoplay; fullscreen; picture-in-picture"
-              allowFullScreen
               onLoad={resumeSavedProgress}
-              className="block h-full w-full border-0"
+              className="block h-full w-full border-0 bg-[#09090d]"
               style={
                 gutterPx > 0 ? { width: `calc(100% + ${gutterPx}px)`, maxWidth: "none" } : undefined
               }

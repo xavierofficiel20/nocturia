@@ -18,6 +18,7 @@ import {
   Star,
   Tag,
   Trash2,
+  Users,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -36,6 +37,8 @@ import AnimePlayer from "@/components/nocturia/AnimePlayer";
 import { AnimeAiPanel } from "@/components/nocturia/AnimeAiPanel";
 import { AnimeIntelPanel } from "@/components/nocturia/AnimeIntelPanel";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
+import { WatchOrderTimeline } from "@/components/nocturia/WatchOrderTimeline";
+import { CommunityReviewsPanel } from "@/components/nocturia/CommunityReviewsPanel";
 import { ErrorNote } from "@/components/nocturia/PageHeader";
 import { CinemaAmbientBlur, CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { setTrailerMuted, trailerEmbedUrl, trailerProvider } from "@/lib/trailers";
@@ -121,7 +124,7 @@ function AnimeSeoInitialView({ seo }: { seo: AnimeSeoSummary }) {
   const backdrop = seo.bannerImage ?? seo.coverImage ?? "";
 
   return (
-    <article className="relative isolate overflow-hidden pb-16 pt-28 lg:pt-32">
+    <article className="nx-hero-stage relative isolate overflow-hidden bg-background pb-16 pt-28 lg:pt-32">
       {backdrop ? (
         <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
           <img
@@ -130,7 +133,8 @@ function AnimeSeoInitialView({ seo }: { seo: AnimeSeoSummary }) {
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#08080a]/55 via-[#08080a]/85 to-[#08080a]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-background/55 via-background/85 to-background" />
+          <div className="nx-hero-scrim-bottom absolute inset-x-0 bottom-0 h-44" />
         </div>
       ) : null}
 
@@ -502,9 +506,10 @@ function AnimeView({ media }: { media: MediaDetail }) {
   return (
     <div className="overflow-x-clip">
       {/* ——— EN-TÊTE MOBILE DÉDIÉ : affiche verticale immersive + boutons sous le pouce ——— */}
-      <section className="relative isolate overflow-hidden pb-8 pt-16 lg:hidden">
+      <section className="nx-hero-stage relative isolate overflow-hidden bg-background pb-8 pt-16 lg:hidden">
         <CinemaAmbientBlur src={posterImage || fallbackImage} intensity="rich" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#08080a]/55 via-[#08080a]/75 to-[#08080a]" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/50 via-background/72 to-background" />
+        <div className="nx-hero-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-48" />
 
         <CinemaReveal immediate className="relative z-10 px-4 pt-3">
           <div className="mx-auto w-44 overflow-hidden rounded-2xl border border-white/15 bg-surface shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)]">
@@ -641,7 +646,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
       </section>
 
       {/* ——— EN-TÊTE DESKTOP PC DÉDIÉ : salle de projection panoramique + fiche technique ——— */}
-      <section className="relative isolate hidden min-h-[38rem] overflow-hidden pb-14 pt-32 lg:block">
+      <section className="nx-hero-stage relative isolate hidden min-h-[38rem] overflow-hidden bg-background pb-14 pt-32 lg:block">
         <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
           {fallbackImage ? (
             <img
@@ -666,8 +671,9 @@ function AnimeView({ media }: { media: MediaDetail }) {
             </div>
           ) : null}
           <div className="cinema-vignette absolute inset-0 z-10" />
-          <div className="absolute inset-0 z-10 bg-gradient-to-b from-[#08080a]/45 via-[#08080a]/80 to-[#08080a]" />
-          <div className="absolute inset-0 z-10 bg-gradient-to-r from-[#08080a]/92 via-[#08080a]/45 to-transparent" />
+          <div className="nx-hero-scrim-t absolute inset-0 z-10" />
+          <div className="nx-hero-scrim-r absolute inset-0 z-10" />
+          <div className="nx-hero-scrim-bottom absolute inset-x-0 bottom-0 z-10 h-64" />
         </div>
 
         <CinemaReveal
@@ -856,6 +862,20 @@ function AnimeView({ media }: { media: MediaDetail }) {
               >
                 <FileText className="h-4 w-4 text-primary" /> Notes
               </button>
+              <Link
+                to="/watch-party"
+                search={{
+                  animeId: media.id,
+                  title,
+                  cover: posterImage || undefined,
+                  season: historyProgress?.season ?? media.seriesRoot.targetSeason,
+                  episode: historyProgress?.episode ?? listEntry?.episode ?? 1,
+                  total,
+                }}
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/[0.15] bg-black/35 px-5 text-sm font-medium text-foreground whitespace-nowrap backdrop-blur-xl transition-colors hover:border-primary/45 hover:bg-primary/15"
+              >
+                <Users className="h-4 w-4 text-primary" /> Watch Party
+              </Link>
               {showTrailer && trailerUrl ? (
                 <button
                   type="button"
@@ -877,6 +897,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
 
       {/* ——— ONGLETS & CONTENU (Lecteur, Personnages, Recommandations, Analyse) ——— */}
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
+        <WatchOrderTimeline media={media} />
         <div
           role="tablist"
           ref={tabsRef}
@@ -1256,6 +1277,14 @@ function AnimeView({ media }: { media: MediaDetail }) {
                   </ul>
                 ) : null}
               </div>
+            </div>
+            <div className="lg:col-span-2">
+              <CommunityReviewsPanel
+                animeId={media.id}
+                animeTitle={title}
+                animeCover={posterImage || null}
+                totalEpisodes={total}
+              />
             </div>
           </div>
         ) : null}

@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Nocturia — Streaming & Catalogue d'Animés",
+  "short_name": "Nocturia",
+  "description": "Catalogue d'animés VOSTFR & VF, suivi de liste, Watch Party synchronisées et mini-jeux.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "fr",
+  "theme_color": "#08080a",
+  "background_color": "#08080a",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

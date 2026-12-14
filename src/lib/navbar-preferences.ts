@@ -56,6 +56,14 @@ export const NAVBAR_CATALOG = [
     group: "pages",
   },
   {
+    id: "watch-party",
+    label: "Watch Party",
+    description: "Regarder des animés synchronisés entre amis",
+    to: "/watch-party",
+    exact: false,
+    group: "pages",
+  },
+  {
     id: "assistant",
     label: "Assistant",
     description: "Conseiller animé interactif",
