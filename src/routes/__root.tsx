@@ -177,7 +177,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     scripts: [
       buildRootJsonLd(),
       {
-        children: `(function(){var K="nocturia:dyn_import_reload";function recover(){try{var t=Number(sessionStorage.getItem(K)||"0");if(Date.now()-t<15000)return;sessionStorage.setItem(K,String(Date.now()));}catch(e){}location.reload();}window.addEventListener("vite:preloadError",function(e){e.preventDefault();recover();});window.addEventListener("unhandledrejection",function(e){var m=String((e&&e.reason&&e.reason.message)||e.reason||"");if(m.indexOf("Failed to fetch dynamically imported module")!==-1||m.indexOf("Importing a module script failed")!==-1){e.preventDefault();recover();}});})();`,
+        children: `(function(){var K="nocturia:dyn_import_reload";function recover(){try{var t=Number(sessionStorage.getItem(K)||"0");if(Date.now()-t<15000)return;sessionStorage.setItem(K,String(Date.now()));}catch(e){}location.reload();}function isDynErr(m){return m.indexOf("Failed to fetch dynamically imported module")!==-1||m.indexOf("Importing a module script failed")!==-1;}window.addEventListener("vite:preloadError",function(e){e.preventDefault();recover();});window.addEventListener("error",function(e){var m=String((e&&e.message)||(e&&e.error&&e.error.message)||"");if(isDynErr(m)){recover();}});window.addEventListener("unhandledrejection",function(e){var m=String((e&&e.reason&&e.reason.message)||e.reason||"");if(isDynErr(m)){e.preventDefault();recover();}});})();`,
       },
     ],
   }),
@@ -247,6 +247,23 @@ function RootContent({ pathname }: { pathname: string }) {
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    if (import.meta.env.DEV) {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => undefined);
+      if ("caches" in window) {
+        void caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys.filter((k) => k.startsWith("nocturia-pwa-")).map((k) => caches.delete(k)),
+            ),
+          )
+          .catch(() => undefined);
+      }
+      return;
+    }
     navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 

@@ -15,9 +15,10 @@ const nitroPreset =
 export default defineConfig({
   nitro: { preset: nitroPreset },
   tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+    // Redirect TanStack Start's bundled server and client entries to src/server.ts and src/client.tsx.
     // nitro/vite builds from this
     server: { entry: "server" },
+    client: { entry: "client" },
   },
   vite: {
     optimizeDeps: {

@@ -1,6 +1,5 @@
-const CACHE_VERSION = "nocturia-pwa-v1";
+const CACHE_VERSION = "nocturia-pwa-v2";
 const STATIC_ASSETS = [
-  "/",
   "/manifest.webmanifest",
   "/favicon.svg",
   "/pwa-192x192.png",
@@ -38,21 +37,35 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Ignore cross-origin, API, SSE streams, and auth routes
+  // Ignore cross-origin, API, SSE streams, auth routes, and Vite dev/module paths
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_server")) return;
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/_server") ||
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/node_modules/") ||
+    url.pathname.startsWith("/src/")
+  ) {
+    return;
+  }
 
-  // Navigation requests: network-first with cached fallback
+  // Navigation requests: network-first with cached fallback (never cache Vite dev HTML)
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
-        .then((response) => {
+        .then(async (response) => {
           if (response.ok) {
             const clone = response.clone();
-            caches
-              .open(CACHE_VERSION)
-              .then((c) => c.put(request, clone))
-              .catch(() => {});
+            const text = await response
+              .clone()
+              .text()
+              .catch(() => "");
+            if (!text.includes("/@id/virtual:tanstack-start-dev-client-entry")) {
+              caches
+                .open(CACHE_VERSION)
+                .then((c) => c.put(request, clone))
+                .catch(() => {});
+            }
           }
           return response;
         })
