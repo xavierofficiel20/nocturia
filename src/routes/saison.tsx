@@ -37,6 +37,8 @@ import { AnimeGrid } from "@/components/nocturia/AnimeCard";
 import { Pagination } from "@/components/nocturia/Pagination";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { buildPublicPageHead } from "@/lib/seo";
+import { useTV } from "@/lib/tv-context";
+import { TVSeasonView } from "@/components/tv/views/TVSeasonAndPopularViews";
 import { cn } from "@/lib/utils";
 
 const SEASONS = Object.keys(SEASON_LABELS) as Season[];
@@ -82,8 +84,14 @@ export const Route = createFileRoute("/saison")({
         { name: "Saison", path: "/saison" },
       ],
     }),
-  component: Saison,
+  component: SaisonRoute,
 });
+
+function SaisonRoute() {
+  const { isTVMode } = useTV();
+  if (isTVMode) return <TVSeasonView />;
+  return <Saison />;
+}
 
 function shiftSeason(
   season: Season,

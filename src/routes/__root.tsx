@@ -30,7 +30,9 @@ import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
-import { ShieldAlert } from "lucide-react";
+import { TVProvider, useTV } from "../lib/tv-context";
+import { TVShell } from "../components/tv/TVShell";
+import { ShieldAlert, Tv, X } from "lucide-react";
 
 const ChristmasSnow = lazy(() =>
   import("../components/nocturia/ChristmasSnow").then((m) => ({ default: m.ChristmasSnow })),
@@ -215,7 +217,9 @@ function RootComponent() {
         <SiteConfigProvider pathname={pathname}>
           <ThemeProvider>
             <ProfileProvider>
-              <RootContent pathname={pathname} />
+              <TVProvider>
+                <RootContent pathname={pathname} />
+              </TVProvider>
             </ProfileProvider>
           </ThemeProvider>
         </SiteConfigProvider>
@@ -230,6 +234,13 @@ function RootContent({ pathname }: { pathname: string }) {
     pathname.startsWith("/profils") || pathname.startsWith("/connexion") || isAdminRoute;
   const { user, signOut } = useAuth();
   const { siteStatus, siteConfig } = useSiteConfig();
+  const {
+    isTVMode,
+    device,
+    settings: tvSettings,
+    enableTVMode,
+    updateSettings: updateTvSettings,
+  } = useTV();
 
   if (user?.isBanned && user.id !== "1409981197043372164") {
     const parsedBan = parseTimedSuspension(user.banReason);
@@ -325,11 +336,63 @@ function RootContent({ pathname }: { pathname: string }) {
     );
   }
 
+  if (isTVMode && !isAdminRoute && !pathname.startsWith("/connexion")) {
+    return (
+      <>
+        <TVShell pathname={pathname}>
+          <Outlet />
+        </TVShell>
+        <CloudExtrasSync />
+      </>
+    );
+  }
+
+  const showSmartTvBanner =
+    device.isSmartTV &&
+    device.canUseTvMode &&
+    !isTVMode &&
+    !tvSettings.autoPromptDismissed &&
+    !isAdminRoute;
+
   return (
     <>
       <CinemaIntro />
       <GeminiSiteGlow />
       <div aria-hidden="true" className="cinema-grain" />
+      {showSmartTvBanner ? (
+        <div
+          role="region"
+          aria-label="Proposition Mode TV"
+          className="fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-3 rounded-2xl border border-primary/40 bg-[#0d0d14]/95 p-4 shadow-2xl backdrop-blur-xl"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/20 text-primary">
+            <Tv className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-foreground">
+              {device.detectedTvPlatform ?? "Smart TV"} détectée
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Passer en interface Mode TV optimisée télécommande ?
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={enableTVMode}
+            className="shrink-0 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground"
+          >
+            Activer
+          </button>
+          <button
+            type="button"
+            onClick={() => updateTvSettings({ autoPromptDismissed: true })}
+            aria-label="Ignorer"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
       {siteStatus.isLocked &&
       user?.role === "founder" &&
       !isAdminRoute &&

@@ -16,6 +16,8 @@ import { clearRecentlyViewed, useNocturiaExtras } from "@/lib/nocturia-extras";
 import { useSiteConfig } from "@/lib/site-config";
 import { buildPublicPageHead } from "@/lib/seo";
 import { fetchSsrHomeData } from "@/lib/seo-fetch";
+import { useTV } from "@/lib/tv-context";
+import { TVHomeView } from "@/components/tv/views/TVHomeView";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -47,12 +49,26 @@ function Index() {
   const { user } = useAuth();
   const { watchList, watchHistory, isCloudReady, removeFromHistory } = useProfile();
   const extras = useNocturiaExtras();
+  const { isTVMode } = useTV();
 
   const trending = data?.trending.media ?? [];
   const season = data?.season.media ?? [];
   const popular = data?.popular.media ?? [];
   const top = data?.top.media ?? [];
   const featured = trending[0];
+
+  if (isTVMode) {
+    return (
+      <TVHomeView
+        trending={trending}
+        season={season}
+        popular={popular}
+        top={top}
+        history={watchHistory}
+        isLoading={isLoading}
+      />
+    );
+  }
 
   const isAuthenticated = Boolean(user);
   const hasResumeData = isAuthenticated && isCloudReady && watchHistory.length > 0;

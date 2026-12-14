@@ -61,6 +61,8 @@ import {
   type AnimeSeoSummary,
 } from "@/lib/seo";
 import { fetchAnimeSeoSummary } from "@/lib/seo-fetch";
+import { useTV } from "@/lib/tv-context";
+import { TVAnimeDetailView } from "@/components/tv/views/TVAnimeDetailView";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/anime/$id")({
@@ -231,9 +233,10 @@ function AnimeSeoInitialView({ seo }: { seo: AnimeSeoSummary }) {
 
 function AnimePage() {
   const { id, seo } = Route.useLoaderData();
+  const { isTVMode } = useTV();
   const { data, isLoading, isError, error } = useQuery(animeQuery(id));
   if (isLoading) {
-    if (seo) return <AnimeSeoInitialView seo={seo} />;
+    if (seo && !isTVMode) return <AnimeSeoInitialView seo={seo} />;
     return <div className="h-[72vh] animate-pulse bg-surface" />;
   }
   if (isError)
@@ -243,6 +246,7 @@ function AnimePage() {
       </div>
     );
   if (!data) return <NotFoundAnime />;
+  if (isTVMode) return <TVAnimeDetailView key={data.id} media={data} />;
   return <AnimeView key={data.id} media={data} />;
 }
 

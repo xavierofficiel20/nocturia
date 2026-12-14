@@ -46,6 +46,8 @@ import {
   getUnlockedProfileTitles,
 } from "@/lib/nocturia-wave2";
 import { buildNoIndexHead } from "@/lib/seo";
+import { useTV } from "@/lib/tv-context";
+import { TVProfileView } from "@/components/tv/views/TVProfileView";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profil")({
@@ -54,8 +56,14 @@ export const Route = createFileRoute("/profil")({
       title: "Mon Profil — Nocturia",
       description: "Ton profil Nocturia : liste, progression et personnalisation.",
     }),
-  component: ProfilPage,
+  component: ProfilRoute,
 });
+
+function ProfilRoute() {
+  const { isTVMode } = useTV();
+  if (isTVMode) return <TVProfileView />;
+  return <ProfilPage />;
+}
 
 function mediaFromEntry(
   entry: Pick<WatchListEntry, "animeId" | "title" | "coverImage" | "totalEpisodes">,

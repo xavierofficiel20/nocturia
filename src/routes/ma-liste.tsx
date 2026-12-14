@@ -39,6 +39,8 @@ import {
 import { decodeCollectionShare, encodeCollectionShare } from "@/lib/nocturia-share";
 import { exportWatchListCsv, exportWatchListMarkdown } from "@/lib/nocturia-tools";
 import { buildNoIndexHead } from "@/lib/seo";
+import { useTV } from "@/lib/tv-context";
+import { TVMyListView } from "@/components/tv/views/TVMyListView";
 import { cn } from "@/lib/utils";
 
 interface MaListeSearch {
@@ -62,8 +64,14 @@ export const Route = createFileRoute("/ma-liste")({
       description:
         "Tes animés en cours, à voir, terminés, favoris, collections et objectif annuel au même endroit.",
     }),
-  component: MaListe,
+  component: MaListeRoute,
 });
+
+function MaListeRoute() {
+  const { isTVMode } = useTV();
+  if (isTVMode) return <TVMyListView />;
+  return <MaListe />;
+}
 
 const TABS = ["En cours", "À voir", "Terminés", "Favoris"] as const;
 type Tab = (typeof TABS)[number];

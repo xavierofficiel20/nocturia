@@ -52,6 +52,8 @@ import {
   type SavedCataloguePreset,
 } from "@/lib/nocturia-wave2";
 import { buildPublicPageHead } from "@/lib/seo";
+import { useTV } from "@/lib/tv-context";
+import { TVCatalogueView } from "@/components/tv/views/TVCatalogueView";
 import { cn } from "@/lib/utils";
 
 interface CatalogueSearch {
@@ -385,6 +387,7 @@ function Catalogue() {
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [copiedList, setCopiedList] = useState(false);
   const page = search.page ?? 1;
+  const { isTVMode } = useTV();
 
   useEffect(() => {
     try {
@@ -563,6 +566,34 @@ function Catalogue() {
       search: { season: undefined, episode: undefined },
     });
   };
+
+  if (isTVMode) {
+    return (
+      <TVCatalogueView
+        filters={{
+          q: search.q,
+          genre: search.genre,
+          year: search.year,
+          season: search.season,
+          format: search.format,
+          sort: search.sort,
+          page,
+        }}
+        media={filteredMedia}
+        pageInfo={data?.pageInfo}
+        isLoading={isLoading}
+        onPatchFilters={(patch) => set(patch)}
+        onResetFilters={resetFilters}
+        onChangePage={(p) =>
+          void navigate({
+            to: ".",
+            search: (prev) => ({ ...prev, page: p > 1 ? p : undefined }),
+          })
+        }
+        onSurprise={handleSurpriseFromResults}
+      />
+    );
+  }
 
   return (
     <div>

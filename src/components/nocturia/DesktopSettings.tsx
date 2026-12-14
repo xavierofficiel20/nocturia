@@ -22,6 +22,7 @@ import {
   Shuffle,
   Sliders,
   Sparkles,
+  Tv,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -68,10 +69,18 @@ import {
   type TextScale,
   type TitleFormat,
 } from "@/lib/theme";
+import { useTV } from "@/lib/tv-context";
+import {
+  DEFAULT_TV_SETTINGS,
+  type TVOverscanPadding,
+  type TVPanelExpandMode,
+  type TVSubtitleSize,
+  type TVUiScale,
+} from "@/lib/tv-utils";
 import { cn } from "@/lib/utils";
 
 type DesktopCategory =
-  "ambiance" | "affichage" | "navigation" | "fonctions" | "accueil" | "lecture" | "outils";
+  "ambiance" | "affichage" | "navigation" | "fonctions" | "accueil" | "lecture" | "tv" | "outils";
 
 const CATEGORIES: {
   id: DesktopCategory;
@@ -126,6 +135,14 @@ const CATEGORIES: {
     icon: MonitorPlay,
     keywords:
       "lecture langue vostfr vf bande annonce trailer son spoiler pause minuteur largeur cinema lumieres tamiser eco donnees batterie outils barre lecteur chrono",
+  },
+  {
+    id: "tv",
+    label: "Mode TV",
+    desc: "Interface salon 10-Foot, télécommande & overscan",
+    icon: Tv,
+    keywords:
+      "tv television smart tv telecommande 10-foot overscan salon clavier fleches dpad veille performance grand ecran",
   },
   {
     id: "outils",
@@ -217,17 +234,32 @@ export function DesktopSettings() {
   const [resetDone, setResetDone] = useState(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const {
+    canUseTvMode,
+    isTVMode,
+    device: tvDevice,
+    settings: tvSettings,
+    enableTVMode,
+    disableTVMode,
+    toggleTVMode,
+    updateSettings: updateTvSettings,
+  } = useTV();
+
+  const availableCategories = useMemo(
+    () => (canUseTvMode ? CATEGORIES : CATEGORIES.filter((c) => c.id !== "tv")),
+    [canUseTvMode],
+  );
 
   const filteredCategories = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return CATEGORIES;
-    return CATEGORIES.filter(
+    if (!q) return availableCategories;
+    return availableCategories.filter(
       (c) =>
         c.label.toLowerCase().includes(q) ||
         c.desc.toLowerCase().includes(q) ||
         c.keywords.includes(q),
     );
-  }, [query]);
+  }, [availableCategories, query]);
 
   const activeCategory: DesktopCategory = filteredCategories.some((c) => c.id === category)
     ? category
@@ -1316,6 +1348,157 @@ export function DesktopSettings() {
                 </section>
               </>
             ) : null}
+
+            {activeCategory === "tv" && canUseTvMode ? (
+              <>
+                <section className="rounded-3xl border border-primary/30 bg-surface p-7">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex items-start gap-3.5">
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/18 text-primary">
+                        <Tv className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">
+                          Interface 10-Foot · {tvDevice.detectedTvPlatform ?? "PC / Grand écran"}
+                        </p>
+                        <h2 className="mt-1 font-serif text-2xl font-medium text-foreground">
+                          Mode TV (Smart TV &amp; Télécommande)
+                        </h2>
+                        <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+                          Transforme Nocturia en interface grand écran contrôlable intégralement aux
+                          flèches directionnelles / télécommande, avec barre latérale déployable,
+                          cartes Push-Expand à dégradé dynamique et lecteur vidéo TV.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleTVMode()}
+                      data-testid="desktop-toggle-tv-mode"
+                      className={cn(
+                        "inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-6 text-sm font-semibold transition-colors",
+                        isTVMode
+                          ? "border border-rose-400/40 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+                          : "nx-gradient-btn",
+                      )}
+                    >
+                      <Tv className="h-4 w-4" />
+                      {isTVMode ? "Quitter le Mode TV" : "Activer le Mode TV"}
+                    </button>
+                  </div>
+
+                  <div className="mt-5">
+                    <SettingSwitchRow
+                      title="Activer le Mode TV sur cet appareil"
+                      description="Raccourci rapide sur PC : Ctrl + Shift + T pour entrer ou sortir à tout moment."
+                      checked={tvSettings.tvMode}
+                      onCheckedChange={(checked) => {
+                        if (checked) enableTVMode();
+                        else disableTVMode();
+                      }}
+                    />
+                  </div>
+                </section>
+
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-7 space-y-6">
+                  <div>
+                    <h3 className="text-base font-semibold text-foreground">
+                      Ergonomie &amp; Affichage Salon
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Prépare tes préférences TV avant ou pendant l&apos;utilisation sur grand
+                      écran.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <SegmentedChoice<string>
+                      label="Marge de sécurité TV (Overscan)"
+                      value={String(tvSettings.overscanPadding)}
+                      onChange={(v) =>
+                        updateTvSettings({ overscanPadding: Number(v) as TVOverscanPadding })
+                      }
+                      options={[
+                        { value: "0", label: "0 px" },
+                        { value: "16", label: "16 px" },
+                        { value: "32", label: "32 px" },
+                        { value: "48", label: "48 px" },
+                      ]}
+                    />
+
+                    <SegmentedChoice<TVUiScale>
+                      label="Taille de l'interface 10-Foot"
+                      value={tvSettings.uiScale}
+                      onChange={(v) => updateTvSettings({ uiScale: v })}
+                      options={[
+                        { value: "standard", label: "Standard" },
+                        { value: "large", label: "Grande" },
+                        { value: "xlarge", label: "Très grande" },
+                      ]}
+                    />
+
+                    <SegmentedChoice<TVPanelExpandMode>
+                      label="Ouverture des cartes Push-Expand"
+                      value={tvSettings.panelExpandMode}
+                      onChange={(v) => updateTvSettings({ panelExpandMode: v })}
+                      options={[
+                        { value: "focus-delay", label: "Focus auto" },
+                        { value: "manual", label: "Bouton OK" },
+                      ]}
+                    />
+
+                    <SegmentedChoice<TVSubtitleSize>
+                      label="Taille des sous-titres TV"
+                      value={tvSettings.subtitleSize}
+                      onChange={(v) => updateTvSettings({ subtitleSize: v })}
+                      options={[
+                        { value: "normal", label: "Normal" },
+                        { value: "large", label: "Grand" },
+                        { value: "xlarge", label: "XL" },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="space-y-3 border-t border-white/[0.08] pt-5">
+                    <SettingSwitchRow
+                      title="Mode Performance TV"
+                      description="Désactive les flous d'arrière-plan et animations lourdes pour les téléviseurs et box TV modestes."
+                      checked={tvSettings.performanceMode}
+                      onCheckedChange={(v) => updateTvSettings({ performanceMode: v })}
+                    />
+                    <SettingSwitchRow
+                      title="Sons subtils de navigation"
+                      description="Retour audio discret aux déplacements et validations à la télécommande."
+                      checked={tvSettings.soundEffects}
+                      onCheckedChange={(v) => updateTvSettings({ soundEffects: v })}
+                    />
+                    <SettingSwitchRow
+                      title="Horloge discrète"
+                      description="Affiche l'heure actuelle en haut à droite pendant la navigation TV."
+                      checked={tvSettings.showClock}
+                      onCheckedChange={(v) => updateTvSettings({ showClock: v })}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/[0.08] pt-4">
+                    <p className="text-xs text-muted-foreground">
+                      Commandes clavier test PC : Flèches, Entrée (OK), Échap (Retour), M (Menu
+                      rapide), Ctrl+Shift+T (Quitter).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateTvSettings({ ...DEFAULT_TV_SETTINGS, tvMode: tvSettings.tvMode })
+                      }
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Réinitialiser TV
+                    </button>
+                  </div>
+                </section>
+              </>
+            ) : null}
           </div>
 
           {/* Colonne 3 : Aperçu en direct sticky + actions fun */}
@@ -1328,6 +1511,19 @@ export function DesktopSettings() {
                 Teste tes effets ou lance une découverte immédiate.
               </p>
               <div className="mt-4 space-y-2">
+                {canUseTvMode ? (
+                  <button
+                    type="button"
+                    onClick={() => enableTVMode()}
+                    className="flex h-10 w-full items-center justify-between rounded-full border border-primary/40 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/24"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Tv className="h-3.5 w-3.5 text-primary" />
+                      Lancer le Mode TV
+                    </span>
+                    <span className="font-mono text-[10px] text-primary">Ctrl+Shift+T</span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={triggerCinemaIntroReplay}

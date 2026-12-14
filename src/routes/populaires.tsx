@@ -16,6 +16,8 @@ import {
   type DecadeId,
 } from "@/lib/nocturia-wave2";
 import { buildAnimeSlugParam, buildPublicPageHead } from "@/lib/seo";
+import { useTV } from "@/lib/tv-context";
+import { TVPopularView } from "@/components/tv/views/TVSeasonAndPopularViews";
 import { cn } from "@/lib/utils";
 
 type ChartTab =
@@ -91,8 +93,14 @@ export const Route = createFileRoute("/populaires")({
         { name: "Classements", path: "/populaires" },
       ],
     }),
-  component: Populaires,
+  component: PopulairesRoute,
 });
+
+function PopulairesRoute() {
+  const { isTVMode } = useTV();
+  if (isTVMode) return <TVPopularView />;
+  return <Populaires />;
+}
 
 function DesktopPodiumCard({
   media,
