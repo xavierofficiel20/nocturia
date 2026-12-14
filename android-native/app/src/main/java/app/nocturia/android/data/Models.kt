@@ -30,6 +30,15 @@ enum class AudioLanguage(val code: String) {
 }
 
 @Serializable
+data class QuickPreferences(
+    val cinemaMode: Boolean = false,
+    val warmFilter: Boolean = false,
+    val spoilerFree: Boolean = false,
+    val privacyMode: Boolean = false,
+    val dataSaver: Boolean = false
+)
+
+@Serializable
 data class AnimeTitle(
     val romaji: String? = null,
     val english: String? = null,
@@ -104,6 +113,9 @@ data class AnimeMedia(
 
     val primaryStudio: String?
         get() = studios?.nodes?.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+
+    val statusLabelFr: String
+        get() = animeStatusFr(status)
 }
 
 @Serializable
@@ -141,6 +153,43 @@ data class AnimeCharacterConnection(
 )
 
 @Serializable
+data class AnimeRelationLeafNode(
+    val id: Int = 0,
+    val format: String? = null
+)
+
+@Serializable
+data class AnimeRelationLeafEdge(
+    val relationType: String? = null,
+    val node: AnimeRelationLeafNode? = null
+)
+
+@Serializable
+data class AnimeRelationLeafConnection(
+    val edges: List<AnimeRelationLeafEdge> = emptyList()
+)
+
+@Serializable
+data class AnimeRelationNode(
+    val id: Int = 0,
+    val format: String? = null,
+    val episodes: Int? = null,
+    val seasonYear: Int? = null,
+    val relations: AnimeRelationLeafConnection? = null
+)
+
+@Serializable
+data class AnimeRelationEdge(
+    val relationType: String? = null,
+    val node: AnimeRelationNode? = null
+)
+
+@Serializable
+data class AnimeRelationConnection(
+    val edges: List<AnimeRelationEdge> = emptyList()
+)
+
+@Serializable
 data class AnimeDetail(
     val id: Int,
     val title: AnimeTitle = AnimeTitle(),
@@ -158,7 +207,8 @@ data class AnimeDetail(
     val studios: AnimeStudioConnection? = null,
     val nextAiringEpisode: NextAiringEpisode? = null,
     val characters: AnimeCharacterConnection = AnimeCharacterConnection(),
-    val recommendations: AnimeRecommendationConnection = AnimeRecommendationConnection()
+    val recommendations: AnimeRecommendationConnection = AnimeRecommendationConnection(),
+    val relations: AnimeRelationConnection = AnimeRelationConnection()
 ) {
     fun toSummary(): AnimeMedia = AnimeMedia(
         id = id,
@@ -176,6 +226,34 @@ data class AnimeDetail(
         studios = studios,
         nextAiringEpisode = nextAiringEpisode
     )
+
+    /**
+     * Walks AniList PREQUEL links (TV / TV_SHORT) to find the root series ID and target season,
+     * mirroring getAniListSeriesRoot() on the Nocturia web app so HeiwaStream resolves multi-season anime accurately.
+     */
+    fun resolveSeriesRoot(): Pair<Int, Int> {
+        if (format == "MOVIE") return id to 1
+        val tvFormats = setOf("TV", "TV_SHORT")
+        var rootId = id
+        var season = 1
+
+        val firstPrequel = relations.edges.firstOrNull { edge ->
+            edge.relationType == "PREQUEL" && edge.node != null && edge.node.format in tvFormats
+        }?.node
+
+        if (firstPrequel != null && firstPrequel.id > 0) {
+            rootId = firstPrequel.id
+            season += 1
+            val secondPrequel = firstPrequel.relations?.edges?.firstOrNull { edge ->
+                edge.relationType == "PREQUEL" && edge.node != null && edge.node.format in tvFormats
+            }?.node
+            if (secondPrequel != null && secondPrequel.id > 0) {
+                rootId = secondPrequel.id
+                season += 1
+            }
+        }
+        return rootId to season
+    }
 }
 
 @Serializable
@@ -255,6 +333,23 @@ data class ResolvedStream(
     val mediaType: String,
     val embedUrl: String
 )
+
+fun animeStatusFr(status: String?): String = when (status) {
+    "RELEASING" -> "En cours"
+    "FINISHED" -> "Terminé"
+    "NOT_YET_RELEASED" -> "À venir"
+    "CANCELLED" -> "Annulé"
+    "HIATUS" -> "En pause"
+    else -> "Animé"
+}
+
+fun seasonLabelFr(season: String): String = when (season.uppercase()) {
+    "WINTER" -> "Hiver"
+    "SPRING" -> "Printemps"
+    "SUMMER" -> "Été"
+    "FALL" -> "Automne"
+    else -> season
+}
 
 fun genreLabelFr(genre: String): String = when (genre) {
     "Action" -> "Action"

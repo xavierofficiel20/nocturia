@@ -31,6 +31,16 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_LANG, language.name).apply()
     }
 
+    fun getQuickPreferences(): QuickPreferences {
+        val raw = prefs.getString(KEY_QUICK_PREFS, null) ?: return QuickPreferences()
+        return runCatching { json.decodeFromString<QuickPreferences>(raw) }
+            .getOrDefault(QuickPreferences())
+    }
+
+    fun setQuickPreferences(quickPreferences: QuickPreferences) {
+        prefs.edit().putString(KEY_QUICK_PREFS, json.encodeToString(quickPreferences)).apply()
+    }
+
     fun getSessionCookie(): String? = prefs.getString(KEY_SESSION_COOKIE, null)?.takeIf { it.isNotBlank() }
 
     fun setSessionCookie(cookie: String?) {
@@ -58,6 +68,7 @@ class LocalStore(context: Context) {
     companion object {
         private const val KEY_THEME = "theme_id"
         private const val KEY_LANG = "default_lang"
+        private const val KEY_QUICK_PREFS = "quick_prefs_json"
         private const val KEY_SESSION_COOKIE = "vercel_session_cookie"
         private const val KEY_WATCH_LIST = "watch_list_json"
         private const val KEY_HISTORY = "watch_history_json"

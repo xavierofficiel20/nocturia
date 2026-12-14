@@ -66,13 +66,19 @@ class StreamResolver {
         parsed
     }
 
+    /**
+     * Resolves an AniList anime (preferring the series root ID when available, matching heiwa.server.ts)
+     * into the official HeiwaStream embed URL.
+     */
     suspend fun resolveStream(
         anilistId: Int,
+        rootAniListId: Int? = null,
         format: String?,
         season: Int,
         episode: Int
     ): ResolvedStream? {
-        val mapping = loadMapping()[anilistId] ?: return null
+        val map = loadMapping()
+        val mapping = (rootAniListId?.let { map[it] }) ?: map[anilistId] ?: return null
         val (tmdbId, mappedType) = mapping
         val mediaType = if (format == "MOVIE") "movie" else mappedType
         val embedUrl = buildEmbedUrl(tmdbId, mediaType, season, episode)

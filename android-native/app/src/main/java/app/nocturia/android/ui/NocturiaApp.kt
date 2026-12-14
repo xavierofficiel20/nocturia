@@ -2,10 +2,12 @@ package app.nocturia.android.ui
 
 import android.app.Application
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -20,19 +22,23 @@ import app.nocturia.android.data.AnimeDetail
 import app.nocturia.android.data.AnimeMedia
 import app.nocturia.android.data.AudioLanguage
 import app.nocturia.android.data.LocalStore
+import app.nocturia.android.data.NocturiaConfig
 import app.nocturia.android.data.NocturiaThemeId
+import app.nocturia.android.data.QuickPreferences
 import app.nocturia.android.data.StreamResolver
 import app.nocturia.android.data.VercelApiClient
 import app.nocturia.android.data.VercelUser
 import app.nocturia.android.data.WatchHistoryItem
 import app.nocturia.android.data.WatchListItem
 import app.nocturia.android.ui.components.AdaptiveNocturiaShell
+import app.nocturia.android.ui.components.NocturiaRoutes
 import app.nocturia.android.ui.components.NocturiaTab
 import app.nocturia.android.ui.screens.AnimeDetailScreen
 import app.nocturia.android.ui.screens.CatalogScreen
+import app.nocturia.android.ui.screens.ConseilScreen
 import app.nocturia.android.ui.screens.HomeScreen
-import app.nocturia.android.ui.screens.PlayerScreen
 import app.nocturia.android.ui.screens.ProfileSettingsScreen
+import app.nocturia.android.ui.screens.SeasonScreen
 import app.nocturia.android.ui.screens.WatchListScreen
 import app.nocturia.android.ui.theme.NocturiaTheme
 import kotlinx.coroutines.async
@@ -45,13 +51,20 @@ import kotlinx.coroutines.launch
 data class NocturiaUiState(
     val themeId: NocturiaThemeId = NocturiaThemeId.VIOLET,
     val defaultLanguage: AudioLanguage = AudioLanguage.VOSTFR,
+    val quickPrefs: QuickPreferences = QuickPreferences(),
     val homeLoading: Boolean = true,
     val homeError: String? = null,
     val trending: List<AnimeMedia> = emptyList(),
     val seasonAnime: List<AnimeMedia> = emptyList(),
+    val topRated: List<AnimeMedia> = emptyList(),
     val popular: List<AnimeMedia> = emptyList(),
     val catalogLoading: Boolean = false,
     val catalogResults: List<AnimeMedia> = emptyList(),
+    val catalogInitialSort: String = "POPULARITY_DESC",
+    val seasonBrowseLoading: Boolean = false,
+    val seasonBrowseResults: List<AnimeMedia> = emptyList(),
+    val conseilLoading: Boolean = false,
+    val conseilPicks: List<AnimeMedia> = emptyList(),
     val detailLoading: Boolean = false,
     val activeDetail: AnimeDetail? = null,
     val watchList: List<WatchListItem> = emptyList(),
@@ -70,6 +83,7 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
         NocturiaUiState(
             themeId = localStore.getTheme(),
             defaultLanguage = localStore.getDefaultLanguage(),
+            quickPrefs = localStore.getQuickPreferences(),
             watchList = localStore.getWatchList(),
             history = localStore.getWatchHistory()
         )
@@ -87,10 +101,20 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 val trendingDef = async { aniList.fetchTrending() }
                 val seasonDef = async { aniList.fetchCurrentSeason() }
-                val popularDef = async { aniList.fetchPopular() }
-                Triple(trendingDef.await(), seasonDef.await(), popularDef.await())
-            }.onSuccess { (trending, season, popular) ->
-                if (trending.isEmpty() && season.isEmpty() && popular.isEmpty()) {
+                val topRatedDef = async { aniList.fetchTopRated() }
+                val popularDef = async { aniList.fetchMostPopular() }
+                listOf(
+                    trendingDef.await(),
+                    seasonDef.await(),
+                    topRatedDef.await(),
+                    popularDef.await()
+                )
+            }.onSuccess { feeds ->
+                val trending = feeds[0]
+                val season = feeds[1]
+                val topRated = feeds[2]
+                val popular = feeds[3]
+                if (trending.isEmpty() && season.isEmpty() && topRated.isEmpty() && popular.isEmpty()) {
                     _state.update {
                         it.copy(
                             homeLoading = false,
@@ -104,6 +128,7 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
                             homeError = null,
                             trending = trending,
                             seasonAnime = season,
+                            topRated = topRated,
                             popular = popular
                         )
                     }
@@ -144,11 +169,51 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun searchCatalog(query: String, genre: String, sort: String) {
+    fun searchCatalog(
+        query: String,
+        genre: String,
+        format: String,
+        sort: String,
+        minScore: Int?,
+        yearGreater: Int?
+    ) {
         viewModelScope.launch {
             _state.update { it.copy(catalogLoading = true) }
-            val results = aniList.searchCatalog(search = query, genre = genre, sort = sort)
+            val results = aniList.searchCatalog(
+                search = query,
+                genre = genre,
+                format = format,
+                minScore = minScore,
+                yearGreater = yearGreater,
+                sort = sort
+            )
             _state.update { it.copy(catalogLoading = false, catalogResults = results) }
+        }
+    }
+
+    fun setCatalogInitialSort(sort: String) {
+        _state.update { it.copy(catalogInitialSort = sort) }
+    }
+
+    fun loadSeasonBrowse(season: String, year: Int, format: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(seasonBrowseLoading = true) }
+            val results = aniList.fetchSeasonBy(season = season, year = year, format = format)
+            _state.update { it.copy(seasonBrowseLoading = false, seasonBrowseResults = results) }
+        }
+    }
+
+    fun loadConseilMood(genre: String, format: String, sort: String, minScore: Int?) {
+        viewModelScope.launch {
+            _state.update { it.copy(conseilLoading = true) }
+            val results = aniList.searchCatalog(
+                genre = genre,
+                format = format,
+                minScore = minScore,
+                sort = sort,
+                perPage = 24
+            )
+            _state.update { it.copy(conseilLoading = false, conseilPicks = results) }
         }
     }
 
@@ -173,6 +238,11 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
     fun selectDefaultLanguage(language: AudioLanguage) {
         localStore.setDefaultLanguage(language)
         _state.update { it.copy(defaultLanguage = language) }
+    }
+
+    fun updateQuickPrefs(prefs: QuickPreferences) {
+        localStore.setQuickPreferences(prefs)
+        _state.update { it.copy(quickPrefs = prefs) }
     }
 
     fun toggleWatchList(anime: AnimeMedia) {
@@ -207,6 +277,36 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleFavoriteForAnime(anime: AnimeMedia) {
+        val current = _state.value.watchList
+        val existing = current.firstOrNull { it.animeId == anime.id }
+        val updated = if (existing != null) {
+            current.map {
+                if (it.animeId == anime.id) it.copy(isFavorite = !it.isFavorite, updatedAt = System.currentTimeMillis())
+                else it
+            }
+        } else {
+            listOf(
+                WatchListItem(
+                    animeId = anime.id,
+                    title = anime.title.display(),
+                    coverImage = anime.coverImage.best(),
+                    status = "À voir",
+                    isFavorite = true,
+                    totalEpisodes = anime.episodeTotal,
+                    language = _state.value.defaultLanguage.code
+                )
+            ) + current
+        }
+        localStore.saveWatchList(updated)
+        _state.update { it.copy(watchList = updated) }
+        if (_state.value.vercelUser != null) {
+            updated.firstOrNull { it.animeId == anime.id }?.let { item ->
+                viewModelScope.launch { vercelApi.upsertWatchListItem(item) }
+            }
+        }
+    }
+
     fun removeFromWatchList(animeId: Int) {
         val updated = _state.value.watchList.filterNot { it.animeId == animeId }
         localStore.saveWatchList(updated)
@@ -214,6 +314,12 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
         if (_state.value.vercelUser != null) {
             viewModelScope.launch { vercelApi.deleteWatchListItem(animeId) }
         }
+    }
+
+    fun removeHistoryItem(animeId: Int) {
+        val updated = _state.value.history.filterNot { it.animeId == animeId }
+        localStore.saveWatchHistory(updated)
+        _state.update { it.copy(history = updated) }
     }
 
     fun cycleStatus(item: WatchListItem) {
@@ -281,43 +387,64 @@ class NocturiaViewModel(application: Application) : AndroidViewModel(application
 @Composable
 fun NocturiaApp(vm: NocturiaViewModel = viewModel()) {
     val state by vm.state.collectAsState()
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    val tabRoutes = setOf(
+    val shellRoutes = setOf(
         NocturiaTab.HOME.route,
         NocturiaTab.CATALOG.route,
-        NocturiaTab.WATCHLIST.route,
-        NocturiaTab.PROFILE.route
+        NocturiaTab.SEASON.route,
+        NocturiaTab.CONSEIL.route,
+        NocturiaRoutes.WATCHLIST,
+        NocturiaRoutes.SETTINGS
     )
 
-    fun openPlayer(
+    fun navigateDetail(
         animeId: Int,
-        title: String,
-        cover: String?,
-        format: String?,
-        totalEpisodes: Int,
-        season: Int,
-        episode: Int
+        autoPlay: Boolean = false,
+        season: Int = 0,
+        episode: Int = 0
     ) {
-        val encTitle = Uri.encode(title)
-        val encCover = Uri.encode(cover.orEmpty())
-        val encFormat = Uri.encode(format.orEmpty())
-        navController.navigate(
-            "player/$animeId/$season/$episode/$totalEpisodes?title=$encTitle&cover=$encCover&format=$encFormat"
-        )
+        navController.navigate("detail/$animeId?autoPlay=$autoPlay&season=$season&episode=$episode")
+    }
+
+    fun navigateTopTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(NocturiaTab.HOME.route) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 
     NocturiaTheme(themeId = state.themeId) {
         AdaptiveNocturiaShell(
             currentRoute = currentRoute,
-            showNavigation = currentRoute in tabRoutes,
-            onSelectTab = { tab ->
-                navController.navigate(tab.route) {
-                    popUpTo(NocturiaTab.HOME.route) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
+            showNavigation = currentRoute in shellRoutes,
+            showTopHeader = currentRoute in shellRoutes,
+            warmFilterEnabled = state.quickPrefs.warmFilter,
+            vercelUser = state.vercelUser,
+            watchListCount = state.watchList.size,
+            onSelectTab = { tab -> navigateTopTab(tab.route) },
+            onOpenSearch = { navigateTopTab(NocturiaTab.CATALOG.route) },
+            onOpenWatchList = { navigateTopTab(NocturiaRoutes.WATCHLIST) },
+            onOpenSettings = { navigateTopTab(NocturiaRoutes.SETTINGS) },
+            onOpenTopRanking = {
+                vm.setCatalogInitialSort("SCORE_DESC")
+                navigateTopTab(NocturiaTab.CATALOG.route)
+            },
+            onOpenSurprise = {
+                val pool = (state.trending + state.topRated + state.seasonAnime).distinctBy { it.id }
+                pool.randomOrNull()?.let { navigateDetail(it.id) }
+                    ?: navigateTopTab(NocturiaTab.CONSEIL.route)
+            },
+            onOpenWebRelay = {
+                runCatching {
+                    CustomTabsIntent.Builder()
+                        .setShowTitle(true)
+                        .build()
+                        .launchUrl(context, Uri.parse(NocturiaConfig.VERCEL_BASE_URL))
                 }
             }
         ) { contentModifier ->
@@ -332,39 +459,24 @@ fun NocturiaApp(vm: NocturiaViewModel = viewModel()) {
                         error = state.homeError,
                         trending = state.trending,
                         seasonAnime = state.seasonAnime,
+                        topRated = state.topRated,
                         popular = state.popular,
                         history = state.history,
                         watchListIds = state.watchList.map { it.animeId }.toSet(),
                         onRetry = { vm.loadHome() },
-                        onAnimeClick = { id -> navController.navigate("detail/$id") },
-                        onPlayAnime = { anime ->
-                            openPlayer(
-                                animeId = anime.id,
-                                title = anime.title.display(),
-                                cover = anime.coverImage.best(),
-                                format = anime.format,
-                                totalEpisodes = anime.episodeTotal,
-                                season = 1,
-                                episode = 1
-                            )
-                        },
+                        onAnimeClick = { id -> navigateDetail(id) },
+                        onPlayAnime = { anime -> navigateDetail(anime.id, autoPlay = true) },
                         onResumeHistory = { item ->
-                            openPlayer(
+                            navigateDetail(
                                 animeId = item.animeId,
-                                title = item.title,
-                                cover = item.coverImage,
-                                format = null,
-                                totalEpisodes = item.totalEpisodes,
+                                autoPlay = true,
                                 season = item.season,
                                 episode = item.episode
                             )
                         },
+                        onRemoveHistory = { vm.removeHistoryItem(it) },
                         onToggleWatchList = { vm.toggleWatchList(it) },
-                        onOpenCatalog = {
-                            navController.navigate(NocturiaTab.CATALOG.route) {
-                                launchSingleTop = true
-                            }
-                        }
+                        onOpenCatalog = { navigateTopTab(NocturiaTab.CATALOG.route) }
                     )
                 }
 
@@ -372,24 +484,47 @@ fun NocturiaApp(vm: NocturiaViewModel = viewModel()) {
                     CatalogScreen(
                         results = state.catalogResults,
                         loading = state.catalogLoading,
-                        onSearch = { q, g, s -> vm.searchCatalog(q, g, s) },
-                        onAnimeClick = { id -> navController.navigate("detail/$id") }
+                        initialSort = state.catalogInitialSort,
+                        onSearch = { q, g, f, s, minScore, yearGreater ->
+                            vm.searchCatalog(q, g, f, s, minScore, yearGreater)
+                        },
+                        onAnimeClick = { id -> navigateDetail(id) }
                     )
                 }
 
-                composable(NocturiaTab.WATCHLIST.route) {
+                composable(NocturiaTab.SEASON.route) {
+                    SeasonScreen(
+                        items = state.seasonBrowseResults,
+                        loading = state.seasonBrowseLoading,
+                        onLoadSeason = { season, year, format ->
+                            vm.loadSeasonBrowse(season, year, format)
+                        },
+                        onAnimeClick = { id -> navigateDetail(id) }
+                    )
+                }
+
+                composable(NocturiaTab.CONSEIL.route) {
+                    ConseilScreen(
+                        picks = state.conseilPicks,
+                        loading = state.conseilLoading,
+                        onLoadMood = { genre, format, sort, minScore ->
+                            vm.loadConseilMood(genre, format, sort, minScore)
+                        },
+                        onAnimeClick = { id -> navigateDetail(id) },
+                        onPlayAnime = { anime -> navigateDetail(anime.id, autoPlay = true) }
+                    )
+                }
+
+                composable(NocturiaRoutes.WATCHLIST) {
                     WatchListScreen(
                         watchList = state.watchList,
                         history = state.history,
                         isSyncedWithVercel = state.vercelUser != null,
-                        onAnimeClick = { id -> navController.navigate("detail/$id") },
+                        onAnimeClick = { id -> navigateDetail(id) },
                         onResumeHistory = { item ->
-                            openPlayer(
+                            navigateDetail(
                                 animeId = item.animeId,
-                                title = item.title,
-                                cover = item.coverImage,
-                                format = null,
-                                totalEpisodes = item.totalEpisodes,
+                                autoPlay = true,
                                 season = item.season,
                                 episode = item.episode
                             )
@@ -400,90 +535,68 @@ fun NocturiaApp(vm: NocturiaViewModel = viewModel()) {
                     )
                 }
 
-                composable(NocturiaTab.PROFILE.route) {
+                composable(NocturiaRoutes.SETTINGS) {
                     ProfileSettingsScreen(
                         user = state.vercelUser,
                         serverOnline = state.serverOnline,
                         selectedTheme = state.themeId,
                         defaultLanguage = state.defaultLanguage,
+                        quickPrefs = state.quickPrefs,
                         watchListCount = state.watchList.size,
                         historyCount = state.history.size,
                         onSelectTheme = { vm.selectTheme(it) },
                         onSelectLanguage = { vm.selectDefaultLanguage(it) },
+                        onUpdateQuickPrefs = { vm.updateQuickPrefs(it) },
                         onRefreshServer = { vm.refreshVercelRelay() },
+                        onOpenWatchList = { navigateTopTab(NocturiaRoutes.WATCHLIST) },
                         onLogout = { vm.logout() }
                     )
                 }
 
                 composable(
-                    route = "detail/{animeId}",
-                    arguments = listOf(navArgument("animeId") { type = NavType.IntType })
+                    route = "detail/{animeId}?autoPlay={autoPlay}&season={season}&episode={episode}",
+                    arguments = listOf(
+                        navArgument("animeId") { type = NavType.IntType },
+                        navArgument("autoPlay") { type = NavType.BoolType; defaultValue = false },
+                        navArgument("season") { type = NavType.IntType; defaultValue = 0 },
+                        navArgument("episode") { type = NavType.IntType; defaultValue = 0 }
+                    )
                 ) { entry ->
                     val animeId = entry.arguments?.getInt("animeId") ?: 0
+                    val autoPlay = entry.arguments?.getBoolean("autoPlay") ?: false
+                    val argSeason = entry.arguments?.getInt("season")?.takeIf { it > 0 }
+                    val argEpisode = entry.arguments?.getInt("episode")?.takeIf { it > 0 }
+
+                    val savedHistory = state.history.firstOrNull { it.animeId == animeId }
+                    val savedItem = state.watchList.firstOrNull { it.animeId == animeId }
+
                     LaunchedEffect(animeId) { vm.loadDetail(animeId) }
                     AnimeDetailScreen(
                         detail = state.activeDetail?.takeIf { it.id == animeId },
                         loading = state.detailLoading,
-                        inWatchList = state.watchList.any { it.animeId == animeId },
-                        onBack = { navController.popBackStack() },
-                        onPlayEpisode = { anime, season, ep ->
-                            openPlayer(
-                                animeId = anime.id,
-                                title = anime.title.display(),
-                                cover = anime.coverImage.best(),
-                                format = anime.format,
-                                totalEpisodes = anime.episodeTotal,
-                                season = season,
-                                episode = ep
-                            )
-                        },
-                        onToggleWatchList = { vm.toggleWatchList(it) },
-                        onRecommendationClick = { recId -> navController.navigate("detail/$recId") }
-                    )
-                }
-
-                composable(
-                    route = "player/{animeId}/{season}/{episode}/{totalEpisodes}?title={title}&cover={cover}&format={format}",
-                    arguments = listOf(
-                        navArgument("animeId") { type = NavType.IntType },
-                        navArgument("season") { type = NavType.IntType },
-                        navArgument("episode") { type = NavType.IntType },
-                        navArgument("totalEpisodes") { type = NavType.IntType },
-                        navArgument("title") { type = NavType.StringType; defaultValue = "Nocturia" },
-                        navArgument("cover") { type = NavType.StringType; defaultValue = "" },
-                        navArgument("format") { type = NavType.StringType; defaultValue = "" }
-                    )
-                ) { entry ->
-                    val args = entry.arguments
-                    val animeId = args?.getInt("animeId") ?: 0
-                    val season = args?.getInt("season") ?: 1
-                    val episode = args?.getInt("episode") ?: 1
-                    val totalEpisodes = args?.getInt("totalEpisodes") ?: 12
-                    val title = Uri.decode(args?.getString("title").orEmpty()).ifBlank { "Nocturia" }
-                    val cover = Uri.decode(args?.getString("cover").orEmpty()).takeIf { it.isNotBlank() }
-                    val format = Uri.decode(args?.getString("format").orEmpty()).takeIf { it.isNotBlank() }
-
-                    PlayerScreen(
-                        animeId = animeId,
-                        animeTitle = title,
-                        format = format,
-                        totalEpisodes = totalEpisodes,
-                        initialSeason = season,
-                        initialEpisode = episode,
+                        inWatchList = savedItem != null,
+                        isFavorite = savedItem?.isFavorite == true,
+                        spoilerFree = state.quickPrefs.spoilerFree,
+                        initialSeason = argSeason ?: savedHistory?.season,
+                        initialEpisode = argEpisode ?: savedHistory?.episode,
+                        autoScrollToPlayer = autoPlay,
                         defaultLanguage = state.defaultLanguage,
                         streamResolver = vm.streamResolver,
-                        onRecordProgress = { s, e, lang ->
+                        onBack = { navController.popBackStack() },
+                        onToggleWatchList = { vm.toggleWatchList(it) },
+                        onToggleFavorite = { vm.toggleFavoriteForAnime(it) },
+                        onRecordProgress = { anime, season, ep, lang ->
                             vm.recordWatchProgress(
-                                animeId = animeId,
-                                title = title,
-                                coverImage = cover,
-                                season = s,
-                                episode = e,
-                                totalEpisodes = totalEpisodes,
+                                animeId = anime.id,
+                                title = anime.title.display(),
+                                coverImage = anime.coverImage.best(),
+                                season = season,
+                                episode = ep,
+                                totalEpisodes = anime.episodeTotal,
                                 language = lang
                             )
                         },
-                        onBack = { navController.popBackStack() }
+                        onRecommendationClick = { recId -> navigateDetail(recId) }
                     )
                 }
             }

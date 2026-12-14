@@ -309,12 +309,12 @@ function Saison() {
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
         {/* Barre principale : Précédente / Saisons / Suivante / Année */}
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => goShift(-1)}
               aria-label="Saison précédente"
-              className="grid h-11 w-11 place-items-center rounded-full border border-white/[0.1] bg-surface text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 sm:h-11 sm:w-11"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -322,7 +322,7 @@ function Saison() {
             <div
               role="tablist"
               aria-label="Saison"
-              className="no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/[0.09] bg-[#111116]/90 p-1.5 backdrop-blur-md"
+              className="no-scrollbar flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full border border-white/[0.09] bg-[#111116]/90 p-1 backdrop-blur-md sm:gap-1 sm:p-1.5 lg:flex-none"
             >
               {SEASONS.map((s) => (
                 <button
@@ -337,7 +337,7 @@ function Saison() {
                     })
                   }
                   className={cn(
-                    "h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors sm:text-sm",
+                    "h-8 flex-1 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold transition-colors sm:h-9 sm:flex-none sm:px-4 sm:text-sm",
                     s === season
                       ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]"
                       : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground",
@@ -352,7 +352,7 @@ function Saison() {
               type="button"
               onClick={() => goShift(1)}
               aria-label="Saison suivante"
-              className="grid h-11 w-11 place-items-center rounded-full border border-white/[0.1] bg-surface text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface text-foreground transition-colors hover:border-primary/40 hover:bg-primary/14 sm:h-11 sm:w-11"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -366,21 +366,21 @@ function Saison() {
                     search: { season: now.season, year: now.year, page: undefined },
                   })
                 }
-                className="h-10 rounded-full border border-primary/35 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/25"
+                className="hidden h-10 shrink-0 whitespace-nowrap rounded-full border border-primary/35 bg-primary/14 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-primary/25 sm:inline-flex sm:items-center"
               >
                 Saison actuelle
               </button>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {/* Switch Grille / Calendrier / Mon Planning */}
-            <div className="inline-flex flex-wrap rounded-full border border-white/[0.1] bg-surface p-1">
+            <div className="inline-flex shrink-0 flex-nowrap rounded-full border border-white/[0.1] bg-surface p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
                   viewMode === "grid"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -393,7 +393,7 @@ function Saison() {
                 type="button"
                 onClick={() => setViewMode("calendar")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
                   viewMode === "calendar"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -406,7 +406,7 @@ function Saison() {
                 type="button"
                 onClick={() => setViewMode("personal")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
                   viewMode === "personal"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",

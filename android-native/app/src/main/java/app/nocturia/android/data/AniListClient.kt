@@ -76,7 +76,7 @@ class AniListClient {
         return season to year
     }
 
-    suspend fun fetchTrending(perPage: Int = 18): List<AnimeMedia> = fetchPage(
+    suspend fun fetchTrending(perPage: Int = 20): List<AnimeMedia> = fetchPage(
         query = """
             query (${"$"}perPage: Int) {
               Page(page: 1, perPage: ${"$"}perPage) {
@@ -89,27 +89,39 @@ class AniListClient {
         variables = buildJsonObject { put("perPage", perPage) }
     )
 
-    suspend fun fetchCurrentSeason(perPage: Int = 18): List<AnimeMedia> {
+    suspend fun fetchCurrentSeason(perPage: Int = 20): List<AnimeMedia> {
         val (season, year) = currentSeasonAndYear()
+        return fetchSeasonBy(season = season, year = year, perPage = perPage)
+    }
+
+    suspend fun fetchSeasonBy(
+        season: String,
+        year: Int,
+        format: String? = null,
+        perPage: Int = 28
+    ): List<AnimeMedia> {
+        val cleanFormat = format?.takeIf { it.isNotBlank() && it != "ALL" }
+        val variables = buildJsonObject {
+            put("season", season)
+            put("year", year)
+            put("perPage", perPage)
+            if (cleanFormat != null) put("format", cleanFormat)
+        }
         return fetchPage(
             query = """
-                query (${"$"}season: MediaSeason, ${"$"}year: Int, ${"$"}perPage: Int) {
+                query (${"$"}season: MediaSeason, ${"$"}year: Int, ${"$"}format: MediaFormat, ${"$"}perPage: Int) {
                   Page(page: 1, perPage: ${"$"}perPage) {
-                    media(type: ANIME, season: ${"$"}season, seasonYear: ${"$"}year, sort: POPULARITY_DESC, isAdult: false) {
+                    media(type: ANIME, season: ${"$"}season, seasonYear: ${"$"}year, format: ${"$"}format, sort: POPULARITY_DESC, isAdult: false) {
                       $mediaFields
                     }
                   }
                 }
             """.trimIndent(),
-            variables = buildJsonObject {
-                put("season", season)
-                put("year", year)
-                put("perPage", perPage)
-            }
+            variables = variables
         )
     }
 
-    suspend fun fetchPopular(perPage: Int = 18): List<AnimeMedia> = fetchPage(
+    suspend fun fetchTopRated(perPage: Int = 20): List<AnimeMedia> = fetchPage(
         query = """
             query (${"$"}perPage: Int) {
               Page(page: 1, perPage: ${"$"}perPage) {
@@ -122,27 +134,65 @@ class AniListClient {
         variables = buildJsonObject { put("perPage", perPage) }
     )
 
+    suspend fun fetchMostPopular(perPage: Int = 20): List<AnimeMedia> = fetchPage(
+        query = """
+            query (${"$"}perPage: Int) {
+              Page(page: 1, perPage: ${"$"}perPage) {
+                media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) {
+                  $mediaFields
+                }
+              }
+            }
+        """.trimIndent(),
+        variables = buildJsonObject { put("perPage", perPage) }
+    )
+
     suspend fun searchCatalog(
         search: String? = null,
         genre: String? = null,
+        format: String? = null,
+        minScore: Int? = null,
+        yearGreater: Int? = null,
         sort: String = "POPULARITY_DESC",
         page: Int = 1,
         perPage: Int = 24
     ): List<AnimeMedia> {
         val cleanSearch = search?.trim()?.takeIf { it.isNotEmpty() }
         val cleanGenre = genre?.trim()?.takeIf { it.isNotEmpty() && it != "Tous" }
+        val cleanFormat = format?.trim()?.takeIf { it.isNotEmpty() && it != "Tous" }
         val variables = buildJsonObject {
             put("page", page)
             put("perPage", perPage)
             putJsonArray("sort") { add(JsonPrimitive(sort)) }
             if (cleanSearch != null) put("search", cleanSearch)
             if (cleanGenre != null) put("genre", cleanGenre)
+            if (cleanFormat != null) put("format", cleanFormat)
+            if (minScore != null && minScore > 0) put("minScore", minScore)
+            if (yearGreater != null && yearGreater > 0) put("startDateGreater", yearGreater * 10000)
         }
         return fetchPage(
             query = """
-                query (${"$"}page: Int, ${"$"}perPage: Int, ${"$"}search: String, ${"$"}genre: String, ${"$"}sort: [MediaSort]) {
+                query (
+                  ${"$"}page: Int,
+                  ${"$"}perPage: Int,
+                  ${"$"}search: String,
+                  ${"$"}genre: String,
+                  ${"$"}format: MediaFormat,
+                  ${"$"}minScore: Int,
+                  ${"$"}startDateGreater: FuzzyDateInt,
+                  ${"$"}sort: [MediaSort]
+                ) {
                   Page(page: ${"$"}page, perPage: ${"$"}perPage) {
-                    media(type: ANIME, search: ${"$"}search, genre: ${"$"}genre, sort: ${"$"}sort, isAdult: false) {
+                    media(
+                      type: ANIME,
+                      search: ${"$"}search,
+                      genre: ${"$"}genre,
+                      format: ${"$"}format,
+                      averageScore_greater: ${"$"}minScore,
+                      startDate_greater: ${"$"}startDateGreater,
+                      sort: ${"$"}sort,
+                      isAdult: false
+                    ) {
                       $mediaFields
                     }
                   }
@@ -158,7 +208,7 @@ class AniListClient {
               Media(id: ${"$"}id, type: ANIME) {
                 $mediaFields
                 duration
-                characters(sort: [ROLE, FAVOURITES_DESC], perPage: 10) {
+                characters(sort: [ROLE, FAVOURITES_DESC], perPage: 12) {
                   edges {
                     role
                     node {
@@ -172,6 +222,26 @@ class AniListClient {
                   nodes {
                     mediaRecommendation {
                       $mediaFields
+                    }
+                  }
+                }
+                relations {
+                  edges {
+                    relationType
+                    node {
+                      id
+                      format
+                      episodes
+                      seasonYear
+                      relations {
+                        edges {
+                          relationType
+                          node {
+                            id
+                            format
+                          }
+                        }
+                      }
                     }
                   }
                 }

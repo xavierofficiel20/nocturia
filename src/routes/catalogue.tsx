@@ -575,40 +575,61 @@ function Catalogue() {
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* ——— INTERFACE MOBILE : barre recherche + ambiances + genres tactiles + tiroir filtres ——— */}
-        <div className="mb-6 space-y-3 lg:hidden">
+        {/* ——— INTERFACE MOBILE : barre recherche pleine largeur + actions alignées + ambiances ——— */}
+        <div className="mb-6 space-y-2.5 lg:hidden">
+          <label className="flex h-12 w-full items-center gap-2.5 rounded-full border border-white/[0.11] bg-[#111116] px-4 focus-within:border-primary">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Rechercher un titre, studio, genre…"
+              aria-label="Rechercher un titre"
+              className="w-full bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
+            />
+            {text ? (
+              <button
+                type="button"
+                onClick={() => setText("")}
+                aria-label="Effacer la recherche"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/10 text-muted-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </label>
+
           <div className="flex items-center gap-2">
-            <label className="flex h-12 flex-1 items-center gap-2.5 rounded-full border border-white/[0.11] bg-[#111116] px-4 focus-within:border-primary">
-              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <input
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="Rechercher un titre…"
-                aria-label="Rechercher un titre"
-                className="w-full bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
-              />
-              {text ? (
-                <button
-                  type="button"
-                  onClick={() => setText("")}
-                  aria-label="Effacer la recherche"
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-muted-foreground"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              ) : null}
-            </label>
+            <button
+              type="button"
+              onClick={() => setMobileSheetOpen(true)}
+              aria-expanded={mobileSheetOpen}
+              className={cn(
+                "flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-xs font-semibold active:scale-95",
+                activeFilterCount > 0
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-white/[0.11] bg-[#111116] text-foreground",
+              )}
+            >
+              <SlidersHorizontal className="h-4 w-4 shrink-0" />
+              <span>Filtres{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
+            </button>
 
             <button
               type="button"
               onClick={() => setViewMode((v) => (v === "grid" ? "list" : "grid"))}
               aria-label={viewMode === "grid" ? "Passer en vue liste" : "Passer en vue grille"}
-              className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/[0.11] bg-[#111116] text-foreground active:scale-95"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-[#111116] px-3.5 text-xs font-semibold text-foreground active:scale-95"
             >
               {viewMode === "grid" ? (
-                <List className="h-4 w-4" />
+                <>
+                  <List className="h-4 w-4 shrink-0" />
+                  <span>Liste</span>
+                </>
               ) : (
-                <LayoutGrid className="h-4 w-4" />
+                <>
+                  <LayoutGrid className="h-4 w-4 shrink-0" />
+                  <span>Grille</span>
+                </>
               )}
             </button>
 
@@ -617,24 +638,10 @@ function Catalogue() {
               onClick={handleSurpriseFromResults}
               disabled={filteredMedia.length === 0}
               aria-label="Choisir un animé au hasard dans ce filtre"
-              className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/[0.11] bg-[#111116] text-primary active:scale-95 disabled:opacity-40"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-[#111116] px-3.5 text-xs font-semibold text-primary active:scale-95 disabled:opacity-40"
             >
-              <Shuffle className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileSheetOpen(true)}
-              aria-expanded={mobileSheetOpen}
-              className={cn(
-                "flex h-12 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-semibold active:scale-95",
-                activeFilterCount > 0
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-white/[0.11] bg-[#111116] text-foreground",
-              )}
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span>Filtres{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
+              <Shuffle className="h-4 w-4 shrink-0" />
+              <span>Hasard</span>
             </button>
           </div>
 

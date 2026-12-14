@@ -91,7 +91,7 @@ export function MobileHome({
   const wallItems = activeFeedItems.slice(5, 13);
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-background pb-8 pt-16">
+    <div className="relative min-h-screen overflow-x-clip bg-background pb-24 pt-16">
       {/* Halo optique flouté dynamique calé sur l'affiche active */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[76svh] overflow-hidden">
         <CinemaAmbientBlur src={activeCover} intensity="rich" />
@@ -189,7 +189,7 @@ export function MobileHome({
                           to="/anime/$id"
                           params={{ id: String(activeFeature.id) }}
                           search={{ season: undefined, episode: undefined }}
-                          className="nx-gradient-btn inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold"
+                          className="nx-gradient-btn inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold whitespace-nowrap"
                         >
                           <Play className="h-4 w-4 fill-current" />
                           Regarder

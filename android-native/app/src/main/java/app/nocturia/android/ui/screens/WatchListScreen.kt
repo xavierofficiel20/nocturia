@@ -62,12 +62,10 @@ fun WatchListScreen(
 ) {
     var activeTab by remember { mutableIntStateOf(0) }
     var statusFilter by remember { mutableStateOf("Tous") }
-    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = topInset + 12.dp)
+            .padding(top = 12.dp)
     ) {
         Row(
             modifier = Modifier

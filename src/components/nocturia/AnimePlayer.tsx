@@ -174,6 +174,32 @@ function AnimePlayer({
   const [momentDraft, setMomentDraft] = useState("");
   const [momentSaved, setMomentSaved] = useState(false);
   const [episodeMarked, setEpisodeMarked] = useState(false);
+  const [gutterPx, setGutterPx] = useState(0);
+
+  // HeiwaStream's embed CSS sets `html { scrollbar-gutter: stable }` globally,
+  // reserving a ~15px black strip on the right edge on classic scrollbar devices (pointer: fine).
+  // Extending the iframe width by that exact scrollbar width lets the video fill 100% edge-to-edge
+  // while the parent's `overflow-hidden` clips only the empty black gutter.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const updateGutter = () => {
+      const isCoarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+      if (isCoarse) {
+        setGutterPx(0);
+        return;
+      }
+      const probe = document.createElement("div");
+      probe.style.cssText =
+        "position:fixed;top:-9999px;left:-9999px;width:100px;height:100px;overflow:auto;scrollbar-gutter:stable;scrollbar-width:auto;visibility:hidden;pointer-events:none;";
+      document.body.appendChild(probe);
+      const width = Math.max(0, probe.offsetWidth - probe.clientWidth);
+      document.body.removeChild(probe);
+      setGutterPx(width);
+    };
+    updateGutter();
+    window.addEventListener("resize", updateGutter);
+    return () => window.removeEventListener("resize", updateGutter);
+  }, []);
 
   useEffect(() => {
     setToolbarVisible(preferences.playerToolbarVisible);
@@ -554,7 +580,7 @@ function AnimePlayer({
 
       <div className={cn("relative", lightsOff && "z-50")}>
         {/* Barre d'outils salle de projection */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             {matched.type === "tv" ? (
               <p className="font-mono tabular-nums" aria-live="polite">
@@ -570,7 +596,7 @@ function AnimePlayer({
               </span>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {toolbarVisible ? (
               <>
                 <button
@@ -579,7 +605,7 @@ function AnimePlayer({
                   aria-pressed={ambientGlow}
                   title="Éclairage cinéma (G)"
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
                     ambientGlow
                       ? "border-primary/45 bg-primary/18 text-foreground"
                       : "border-white/[0.11] bg-surface text-muted-foreground hover:border-white/25 hover:text-foreground",
@@ -594,7 +620,7 @@ function AnimePlayer({
                   aria-pressed={lightsOff}
                   title="Tamiser les lumières (L)"
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
                     lightsOff
                       ? "border-primary/50 bg-primary text-primary-foreground"
                       : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
@@ -609,7 +635,7 @@ function AnimePlayer({
                   aria-pressed={focusMode}
                   title="Mode Focus (F)"
                   className={cn(
-                    "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:inline-flex",
+                    "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:inline-flex",
                     focusMode
                       ? "border-primary/50 bg-primary/18 text-foreground"
                       : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
@@ -623,7 +649,7 @@ function AnimePlayer({
                   onClick={cycleSleepTimer}
                   title="Minuteur de sommeil"
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
                     sleepMinutes > 0
                       ? "border-primary/50 bg-primary/18 text-foreground"
                       : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
@@ -640,7 +666,7 @@ function AnimePlayer({
                     onClick={() => setWide((v) => !v)}
                     aria-pressed={wide}
                     className={cn(
-                      "hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
+                      "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
                       wide
                         ? "border-primary/50 bg-primary/18 text-foreground"
                         : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
@@ -658,7 +684,7 @@ function AnimePlayer({
                   type="button"
                   onClick={handleMarkEpisodeWatched}
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
                     episodeMarked
                       ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
                       : "border-white/[0.11] bg-surface text-foreground/90 hover:border-primary/45",
@@ -672,7 +698,7 @@ function AnimePlayer({
                   onClick={() => setStudioOpen((v) => !v)}
                   aria-expanded={studioOpen}
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95",
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
                     studioOpen || videoFilter !== "standard" || glowPreset !== "auto"
                       ? "border-primary/50 bg-primary/18 text-foreground"
                       : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
@@ -685,10 +711,10 @@ function AnimePlayer({
                   type="button"
                   onClick={() => setReloadNonce((n) => n + 1)}
                   aria-label="Recharger le lecteur"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.11] bg-surface px-3.5 text-xs font-semibold text-foreground/90 transition-colors hover:border-white/25 active:scale-95"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-surface px-3.5 text-xs font-semibold text-foreground/90 transition-colors hover:border-white/25 active:scale-95 sm:h-9"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Recharger</span>
+                  <span>Recharger</span>
                 </button>
               </>
             ) : null}
@@ -703,7 +729,7 @@ function AnimePlayer({
               title={
                 toolbarVisible ? "Masquer les outils du lecteur" : "Afficher les outils du lecteur"
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95 sm:h-9"
             >
               {toolbarVisible ? (
                 <>
@@ -880,10 +906,14 @@ function AnimePlayer({
               key={`${embedUrl}#${reloadNonce}`}
               src={embedUrl}
               title={displayTitle}
+              scrolling="no"
               allow="autoplay; fullscreen; picture-in-picture"
               allowFullScreen
               onLoad={resumeSavedProgress}
               className="block h-full w-full border-0"
+              style={
+                gutterPx > 0 ? { width: `calc(100% + ${gutterPx}px)`, maxWidth: "none" } : undefined
+              }
             />
           </div>
         </div>
