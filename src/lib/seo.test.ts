@@ -1,0 +1,182 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  ANIME_SITEMAP_SHARD_COUNT,
+  DEFAULT_SITE_URL,
+  PUBLIC_STATIC_ROUTES,
+  buildAnimeCanonicalPath,
+  buildAnimeDetailHead,
+  buildAnimeShardSitemapXml,
+  buildAnimeSlugParam,
+  buildPublicPageHead,
+  buildRobotsTxt,
+  buildSitemapIndexXml,
+  buildStaticPagesSitemapXml,
+  escapeXml,
+  parseAnimeIdParam,
+  resolveCanonicalOrigin,
+  slugifyAnimeTitle,
+  stripHtmlAndTruncate,
+} from "./seo";
+
+test("slugifyAnimeTitle normalizes accents, punctuation, and long titles", () => {
+  assert.equal(slugifyAnimeTitle("Frieren: Beyond Journey's End"), "frieren-beyond-journeys-end");
+  assert.equal(
+    slugifyAnimeTitle("L'Attaque des Titans : Saison Finale"),
+    "lattaque-des-titans-saison-finale",
+  );
+  assert.equal(slugifyAnimeTitle("進撃の巨人"), "");
+  assert.equal(
+    slugifyAnimeTitle(
+      "That Time I Got Reincarnated as a Slime Season 3 Part 2 Special Extended Edition Subtitle Very Long Name",
+    ).length <= 72,
+    true,
+  );
+});
+
+test("buildAnimeSlugParam and parseAnimeIdParam support both numeric and slugged URLs", () => {
+  assert.equal(buildAnimeSlugParam(16498, "Attack on Titan"), "16498-attack-on-titan");
+  assert.equal(buildAnimeSlugParam(16498, "進撃の巨人"), "16498");
+  assert.equal(
+    buildAnimeCanonicalPath(154587, "Frieren: Beyond Journey's End"),
+    "/anime/154587-frieren-beyond-journeys-end",
+  );
+
+  assert.equal(parseAnimeIdParam("16498"), 16498);
+  assert.equal(parseAnimeIdParam("16498-attack-on-titan"), 16498);
+  assert.equal(parseAnimeIdParam("0"), null);
+  assert.equal(parseAnimeIdParam("-12"), null);
+  assert.equal(parseAnimeIdParam("attack-on-titan"), null);
+  assert.equal(parseAnimeIdParam(""), null);
+});
+
+test("resolveCanonicalOrigin avoids localhost leakage and forces HTTPS for production hosts", () => {
+  assert.equal(resolveCanonicalOrigin("http://localhost:3000/sitemap.xml"), DEFAULT_SITE_URL);
+  assert.equal(resolveCanonicalOrigin("http://127.0.0.1:3000/robots.txt"), DEFAULT_SITE_URL);
+  assert.equal(
+    resolveCanonicalOrigin("http://nocturia-ten.vercel.app/sitemap.xml"),
+    "https://nocturia-ten.vercel.app",
+  );
+  assert.equal(
+    resolveCanonicalOrigin("http://localhost:3000/sitemap.xml", "https://nocturia.example.com/"),
+    "https://nocturia.example.com",
+  );
+});
+
+test("escapeXml escapes all XML entities safely", () => {
+  assert.equal(
+    escapeXml(`Re:ZERO & <Starting> "Life" 'Now'`),
+    "Re:ZERO &amp; &lt;Starting&gt; &quot;Life&quot; &apos;Now&apos;",
+  );
+});
+
+test("buildRobotsTxt disallows private routes and advertises sitemaps", () => {
+  const robots = buildRobotsTxt("https://nocturia-ten.vercel.app");
+  assert.match(robots, /Disallow: \/admin/);
+  assert.match(robots, /Disallow: \/api\//);
+  assert.match(robots, /Disallow: \/connexion/);
+  assert.match(robots, /Sitemap: https:\/\/nocturia-ten\.vercel\.app\/sitemap\.xml/);
+  assert.match(robots, /Sitemap: https:\/\/nocturia-ten\.vercel\.app\/sitemap-pages\.xml/);
+});
+
+test("buildSitemapIndexXml lists static pages sitemap and all anime shards", () => {
+  const xml = buildSitemapIndexXml(
+    "https://nocturia-ten.vercel.app",
+    ANIME_SITEMAP_SHARD_COUNT,
+    "2026-12-14",
+  );
+  assert.match(xml, /<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+  assert.match(xml, /https:\/\/nocturia-ten\.vercel\.app\/sitemap-pages\.xml/);
+  assert.match(xml, /https:\/\/nocturia-ten\.vercel\.app\/sitemap-animes-1\.xml/);
+  assert.match(xml, /https:\/\/nocturia-ten\.vercel\.app\/sitemap-animes-20\.xml/);
+});
+
+test("buildStaticPagesSitemapXml includes every public static route", () => {
+  const xml = buildStaticPagesSitemapXml("https://nocturia-ten.vercel.app", "2026-12-14");
+  for (const route of PUBLIC_STATIC_ROUTES) {
+    const expected =
+      route.path === "/"
+        ? "https://nocturia-ten.vercel.app/"
+        : `https://nocturia-ten.vercel.app${route.path}`;
+    assert.ok(xml.includes(`<loc>${expected}</loc>`), `Missing route ${expected}`);
+  }
+});
+
+test("buildAnimeShardSitemapXml emits slugged URLs, image tags, and deduplicates IDs", () => {
+  const xml = buildAnimeShardSitemapXml(
+    "https://nocturia-ten.vercel.app",
+    [
+      {
+        id: 16498,
+        title: "Attack on Titan & Friends",
+        imageUrl: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498.jpg",
+        updatedAt: 1734134400,
+        status: "FINISHED",
+      },
+      {
+        id: 16498,
+        title: "Duplicate Entry",
+      },
+      {
+        id: 21,
+        title: "One Piece",
+        imageUrl: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21.jpg",
+        status: "RELEASING",
+      },
+    ],
+    "2026-12-14",
+  );
+
+  assert.match(xml, /xmlns:image="http:\/\/www\.google\.com\/schemas\/sitemap-image\/1\.1"/);
+  assert.match(
+    xml,
+    /<loc>https:\/\/nocturia-ten\.vercel\.app\/anime\/16498-attack-on-titan-friends<\/loc>/,
+  );
+  assert.match(xml, /<image:title>Attack on Titan &amp; Friends<\/image:title>/);
+  assert.match(xml, /<loc>https:\/\/nocturia-ten\.vercel\.app\/anime\/21-one-piece<\/loc>/);
+  assert.match(xml, /<changefreq>daily<\/changefreq>/);
+  assert.equal((xml.match(/16498-attack-on-titan-friends/g) ?? []).length, 1);
+});
+
+test("buildAnimeDetailHead generates canonical slug, OpenGraph, and TVSeries JSON-LD", () => {
+  const head = buildAnimeDetailHead(16498, {
+    id: 16498,
+    title: { romaji: "Shingeki no Kyojin", english: "Attack on Titan", native: "進撃の巨人" },
+    description: "Humanity fights <i>Titans</i> behind giant walls.",
+    format: "TV",
+    status: "FINISHED",
+    episodes: 25,
+    seasonYear: 2013,
+    startYear: 2013,
+    averageScore: 85,
+    popularity: 800000,
+    genres: ["Action", "Drama"],
+    studio: "Wit Studio",
+    coverImage: "https://s4.anilist.co/cover.jpg",
+    bannerImage: "https://s4.anilist.co/banner.jpg",
+  });
+
+  assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/anime/16498-attack-on-titan`);
+  assert.ok(head.meta.some((m) => m.title === "Attack on Titan en VOSTFR & VF — Nocturia"));
+  assert.ok(
+    head.meta.some(
+      (m) => m.property === "og:image" && m.content === "https://s4.anilist.co/banner.jpg",
+    ),
+  );
+  assert.ok(head.scripts && head.scripts.length === 2);
+  const tvSchema = JSON.parse(head.scripts[1]!.children);
+  assert.equal(tvSchema["@type"], "TVSeries");
+  assert.equal(tvSchema.name, "Attack on Titan");
+  assert.equal(tvSchema.numberOfEpisodes, 25);
+  assert.equal(tvSchema.aggregateRating.ratingValue, 8.5);
+});
+
+test("stripHtmlAndTruncate cleans HTML tags and buildPublicPageHead adds canonical", () => {
+  assert.equal(stripHtmlAndTruncate("<b>Hello</b><br/>World  &amp;  More"), "Hello World & More");
+  const head = buildPublicPageHead({
+    title: "Catalogue — Nocturia",
+    description: "Parcours tous les animés.",
+    path: "/catalogue",
+  });
+  assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/catalogue`);
+});

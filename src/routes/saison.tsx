@@ -36,6 +36,7 @@ import { GlassSelect } from "@/components/nocturia/GlassSelect";
 import { AnimeGrid } from "@/components/nocturia/AnimeCard";
 import { Pagination } from "@/components/nocturia/Pagination";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 const SEASONS = Object.keys(SEASON_LABELS) as Season[];
@@ -70,20 +71,17 @@ export const Route = createFileRoute("/saison")({
     }
     return out;
   },
-  head: () => ({
-    meta: [
-      { title: "Animés de la saison — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Les animés de l'hiver, du printemps, de l'été et de l'automne, saison par saison et par jour de diffusion.",
-      },
-      { property: "og:title", content: "Animés de la saison — Nocturia" },
-      { property: "og:description", content: "Toutes les sorties et calendrier de la saison." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Animés de la saison & Calendrier — Nocturia",
+      description:
+        "Toutes les sorties animées de l'hiver, du printemps, de l'été et de l'automne avec calendrier par jour de diffusion sur Nocturia.",
+      path: "/saison",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Saison", path: "/saison" },
+      ],
+    }),
   component: Saison,
 });
 

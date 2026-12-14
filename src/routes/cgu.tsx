@@ -1,25 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, Flag, Mail, Scale, ShieldCheck, Users } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
+import { buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/cgu")({
-  head: () => ({
-    meta: [
-      { title: "Conditions d'utilisation — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Conditions d'utilisation, règles communautaires et procédure de signalement de Nocturia.",
-      },
-      { property: "og:title", content: "Conditions d'utilisation — Nocturia" },
-      {
-        property: "og:description",
-        content: "Règles d'utilisation et de signalement du projet communautaire Nocturia.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Conditions d'utilisation — Nocturia",
+      description:
+        "Conditions générales d'utilisation, règles communautaires et procédure de signalement de Nocturia.",
+      path: "/cgu",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Conditions d'utilisation", path: "/cgu" },
+      ],
+    }),
   component: Cgu,
 });
 

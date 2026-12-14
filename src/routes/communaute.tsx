@@ -38,23 +38,21 @@ import { useAllAnimeNotes } from "@/lib/anime-notes";
 import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/communaute")({
-  head: () => ({
-    meta: [
-      { title: "Communauté — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Rejoins la communauté Nocturia sur Discord : sondages animé, bingo saisonnier, citations et soirées visionnage.",
-      },
-      { property: "og:title", content: "Communauté — Nocturia" },
-      { property: "og:description", content: "Le serveur Discord et les défis de la communauté." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Communauté Discord, Sondages & Défis — Nocturia",
+      description:
+        "Rejoins la communauté Nocturia sur Discord : sondages animés, bingo saisonnier, citations, classements et soirées visionnage.",
+      path: "/communaute",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Communauté", path: "/communaute" },
+      ],
+    }),
   component: Communaute,
 });
 

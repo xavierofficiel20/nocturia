@@ -13,6 +13,7 @@ import {
 import { setTrailerMuted, trailerProvider } from "@/lib/trailers";
 import { useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { CINEMA_EASE } from "./CinemaMotion";
 import { cn } from "@/lib/utils";
 
@@ -239,7 +240,12 @@ export function Hero({
               <div className="mt-7 flex items-center gap-3">
                 <Link
                   to="/anime/$id"
-                  params={{ id: String(current.id) }}
+                  params={{
+                    id: buildAnimeSlugParam(
+                      current.id,
+                      current.title.english || current.title.romaji || current.title.native,
+                    ),
+                  }}
                   search={{ season: undefined, episode: undefined }}
                   className="nx-gradient-btn inline-flex h-12 items-center justify-center gap-2.5 rounded-full px-7 text-sm font-semibold whitespace-nowrap"
                 >

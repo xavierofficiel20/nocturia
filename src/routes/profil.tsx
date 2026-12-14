@@ -45,20 +45,15 @@ import {
   computeStatusBreakdown,
   getUnlockedProfileTitles,
 } from "@/lib/nocturia-wave2";
+import { buildNoIndexHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profil")({
-  head: () => ({
-    meta: [
-      { title: "Mon Profil — Nocturia" },
-      {
-        name: "description",
-        content: "Ton profil Nocturia : liste, progression et personnalisation.",
-      },
-      { property: "og:title", content: "Mon Profil — Nocturia" },
-      { property: "og:type", content: "website" },
-    ],
-  }),
+  head: () =>
+    buildNoIndexHead({
+      title: "Mon Profil — Nocturia",
+      description: "Ton profil Nocturia : liste, progression et personnalisation.",
+    }),
   component: ProfilPage,
 });
 

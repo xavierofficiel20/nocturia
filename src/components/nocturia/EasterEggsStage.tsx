@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, Film, Flower2, Moon, Play, Sparkles, X } from "lucide-react";
+import confetti from "canvas-confetti";
+import { BookOpen, Film, Flower2, Moon, X } from "lucide-react";
 import { CINEMA_EASE } from "./CinemaMotion";
 import { SakuraPetals } from "./SakuraPetals";
-import { UniverseAtmosphere } from "./UniverseAtmosphere";
 import { UniverseCinematicOverlay } from "./UniverseCinematics";
-import { UNIVERSE_THEMES_META, useThemePreferences } from "@/lib/theme";
+import { useThemePreferences } from "@/lib/theme";
 import {
   ASTRAL_SECRET_ID,
   DOMAIN_SECRET_ID,
@@ -53,6 +53,29 @@ function formatVhsTimecode(seconds: number): string {
 }
 
 function EclipseCinematicOverlay() {
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+    const timer = window.setTimeout(() => {
+      try {
+        void confetti({
+          particleCount: 34,
+          spread: 70,
+          startVelocity: 30,
+          scalar: 0.78,
+          origin: { x: 0.5, y: 0.48 },
+          colors: ["#dc2626", "#f97316", "#fecaca", "#fb7185"],
+          disableForReducedMotion: true,
+        });
+      } catch {
+        // ignore confetti error in headless environments
+      }
+    }, 520);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <motion.div
       key="eclipse-cinematic"
@@ -75,6 +98,39 @@ function EclipseCinematicOverlay() {
             "radial-gradient(circle, rgba(220,38,38,0.48) 0%, rgba(153,27,27,0.22) 45%, transparent 72%)",
         }}
       />
+
+      {/* Precision animated SVG orbital corona */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 280 280"
+        className="pointer-events-none absolute h-[260px] w-[260px] sm:h-[300px] sm:w-[300px]"
+        fill="none"
+      >
+        <motion.circle
+          cx="140"
+          cy="140"
+          r="122"
+          stroke="#fca5a5"
+          strokeOpacity="0.4"
+          strokeWidth="1"
+          strokeDasharray="6 10"
+          initial={{ rotate: -20, opacity: 0 }}
+          animate={{ rotate: 35, opacity: 0.85 }}
+          transition={{ duration: 2.6, ease: CINEMA_EASE }}
+          style={{ transformOrigin: "140px 140px" }}
+        />
+        <motion.circle
+          cx="140"
+          cy="140"
+          r="102"
+          stroke="#ef4444"
+          strokeOpacity="0.7"
+          strokeWidth="1.4"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 1.05, ease: CINEMA_EASE }}
+        />
+      </svg>
 
       {/* Celestial Eclipse Disc */}
       <div className="relative flex h-44 w-44 items-center justify-center">
@@ -122,7 +178,7 @@ function EclipseCinematicOverlay() {
           Éclipse de Lune de Sang
         </h2>
         <p className="mt-2 text-xs text-red-200/75">
-          Thème secret débloqué et activé dans tes Paramètres
+          Palette de couleurs cramoisie débloquée et appliquée sur Nocturia
         </p>
       </motion.div>
     </motion.div>
@@ -135,6 +191,31 @@ function DomainExpansionOverlay({ variant }: { variant: "domain" | "bankai" }) {
   const title = isBankai ? "Libération Bankai" : "Expansion de Territoire";
   const subtitle = isBankai ? "Onde spirituelle libérée" : "Sphère d'énergie déployée";
   const accent = isBankai ? "#f43f5e" : "var(--primary)";
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+    const timer = window.setTimeout(() => {
+      try {
+        void confetti({
+          particleCount: 36,
+          spread: 86,
+          startVelocity: 38,
+          scalar: 0.78,
+          origin: { x: 0.5, y: 0.5 },
+          colors: isBankai
+            ? ["#f43f5e", "#fda4af", "#be123c", "#fff1f2"]
+            : ["#8b5cf6", "#c4b5fd", "#6366f1", "#f5f3ff"],
+          disableForReducedMotion: true,
+        });
+      } catch {
+        // ignore confetti error in headless environments
+      }
+    }, 340);
+    return () => window.clearTimeout(timer);
+  }, [isBankai]);
 
   return (
     <motion.div
@@ -164,12 +245,12 @@ function DomainExpansionOverlay({ variant }: { variant: "domain" | "bankai" }) {
         />
       ))}
 
-      {/* Precision geometric domain seal crest */}
+      {/* Precision geometric domain seal crest drawn live with pathLength */}
       <motion.svg
         aria-hidden="true"
         viewBox="0 0 320 320"
         initial={{ scale: 0.55, rotate: -28, opacity: 0 }}
-        animate={{ scale: 1, rotate: 12, opacity: 0.85 }}
+        animate={{ scale: 1, rotate: 12, opacity: 0.9 }}
         transition={{ duration: 1.5, ease: CINEMA_EASE }}
         className="absolute h-[340px] w-[340px] sm:h-[420px] sm:w-[420px]"
       >
@@ -179,32 +260,41 @@ function DomainExpansionOverlay({ variant }: { variant: "domain" | "bankai" }) {
           r="138"
           fill="none"
           stroke={accent}
-          strokeOpacity="0.32"
+          strokeOpacity="0.35"
           strokeWidth="1"
           strokeDasharray="6 8"
         />
-        <circle
+        <motion.circle
           cx="160"
           cy="160"
           r="112"
           fill="none"
           stroke={accent}
-          strokeOpacity="0.55"
+          strokeOpacity="0.68"
+          strokeWidth="1.4"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 0.85, ease: CINEMA_EASE }}
+        />
+        <motion.path
+          d="M160 34 L269 223 L51 223 Z"
+          fill="none"
+          stroke={accent}
+          strokeOpacity="0.45"
           strokeWidth="1.2"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 0.9, delay: 0.12, ease: CINEMA_EASE }}
         />
-        <polygon
-          points="160,34 269,223 51,223"
+        <motion.path
+          d="M160 286 L51 97 L269 97 Z"
           fill="none"
           stroke={accent}
-          strokeOpacity="0.24"
-          strokeWidth="1"
-        />
-        <polygon
-          points="160,286 51,97 269,97"
-          fill="none"
-          stroke={accent}
-          strokeOpacity="0.24"
-          strokeWidth="1"
+          strokeOpacity="0.45"
+          strokeWidth="1.2"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 0.9, delay: 0.2, ease: CINEMA_EASE }}
         />
         <line
           x1="160"
@@ -688,35 +778,11 @@ export function EasterEggsStage() {
     return () => window.clearTimeout(id);
   }, [triggerEasterEgg]);
 
-  const activeUniverseMeta = isUniverseTheme(preferences.theme)
-    ? (UNIVERSE_THEMES_META.find((u) => u.id === preferences.theme) ?? null)
-    : null;
-
   const hasActiveVisualMode =
-    Boolean(activeUniverseMeta) ||
-    preferences.vhsMode ||
-    preferences.mangaMode ||
-    preferences.sakuraPetals;
+    preferences.vhsMode || preferences.mangaMode || preferences.sakuraPetals;
 
   return (
     <>
-      {/* Aura subtile Lune de Sang quand le thème Éclipse est actif */}
-      {preferences.theme === "eclipse" ? (
-        <div aria-hidden="true" data-testid="eclipse-theme-aura" className="nx-eclipse-aura" />
-      ) : null}
-
-      {/* Aura subtile Astrale quand L'Éveil Astral est actif */}
-      {preferences.theme === "astral" ? (
-        <div
-          aria-hidden="true"
-          data-testid="astral-theme-aura"
-          className="nx-universe-aura-astral"
-        />
-      ) : null}
-
-      {/* Atmosphères vivantes des 5 univers Ultra Mythiques */}
-      <UniverseAtmosphere />
-
       {/* Pluie de pétales Sakura */}
       <SakuraPetals />
 
@@ -732,38 +798,9 @@ export function EasterEggsStage() {
         <div aria-hidden="true" data-testid="manga-overlay" className="nx-manga-layer" />
       ) : null}
 
-      {/* Contrôles discrets pour quitter ou rejouer les modes secrets actifs en un clic */}
+      {/* Contrôles discrets pour quitter les filtres actifs (VHS / Manga / Sakura) */}
       {hasActiveVisualMode ? (
         <div className="fixed right-4 top-[74px] z-[89] flex flex-col items-end gap-2 lg:right-6">
-          {activeUniverseMeta ? (
-            <div
-              data-testid="universe-hud"
-              data-universe={activeUniverseMeta.id}
-              className="inline-flex items-center gap-2 rounded-xl border border-amber-300/35 bg-black/82 px-3 py-1.5 font-mono text-[11px] tracking-[0.09em] text-amber-100 shadow-lg backdrop-blur-md"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              <span>{activeUniverseMeta.shortLabel}</span>
-              <button
-                type="button"
-                onClick={() => triggerEasterEgg(activeUniverseMeta.id, true)}
-                aria-label={`Rejouer la cinématique ${activeUniverseMeta.label}`}
-                title="Rejouer la cinématique"
-                className="grid h-5 w-5 place-items-center rounded-full text-amber-200/80 transition-colors hover:bg-white/15 hover:text-white"
-              >
-                <Play className="h-2.5 w-2.5 fill-current" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme("violet")}
-                aria-label={`Quitter l'univers ${activeUniverseMeta.label}`}
-                title="Revenir au thème classique"
-                className="grid h-5 w-5 place-items-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          ) : null}
-
           {preferences.vhsMode ? (
             <div
               data-testid="vhs-hud"

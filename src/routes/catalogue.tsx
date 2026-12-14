@@ -51,6 +51,7 @@ import {
   type DecadeId,
   type SavedCataloguePreset,
 } from "@/lib/nocturia-wave2";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 interface CatalogueSearch {
@@ -87,20 +88,17 @@ export const Route = createFileRoute("/catalogue")({
     if (Number.isInteger(page) && page > 1) out.page = page;
     return out;
   },
-  head: () => ({
-    meta: [
-      { title: "Catalogue — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Explore tout le catalogue d'animés : recherche, genres, années, saisons, filtres sauvegardés et vue détaillée.",
-      },
-      { property: "og:title", content: "Catalogue — Nocturia" },
-      { property: "og:description", content: "Recherche et filtre des milliers d'animés." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Catalogue d'animés VOSTFR & VF — Nocturia",
+      description:
+        "Explore tout le catalogue d'animés sur Nocturia : recherche par titre, genres, années, saisons, formats et notes.",
+      path: "/catalogue",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Catalogue", path: "/catalogue" },
+      ],
+    }),
   component: Catalogue,
 });
 

@@ -41,22 +41,20 @@ import {
   type AiSiteAction,
 } from "@/lib/ai-tools-engine";
 import { setAmbientMusicDucked } from "@/lib/ambient-duck";
+import { buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/ia")({
-  head: () => ({
-    meta: [
-      { title: "Assistant — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Dites-nous ce dont vous avez envie ce soir : un genre, une durée, un générique ou deux titres à départager.",
-      },
-      { property: "og:title", content: "Assistant — Nocturia" },
-      { property: "og:description", content: "Votre conseiller animé sur Nocturia." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Assistant Conseiller Animés — Nocturia",
+      description:
+        "Trouve ton prochain animé en quelques secondes : recommandations sur mesure par genre, durée, ambiance ou studio sur Nocturia.",
+      path: "/ia",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Assistant", path: "/ia" },
+      ],
+    }),
   component: AssistantIa,
 });
 

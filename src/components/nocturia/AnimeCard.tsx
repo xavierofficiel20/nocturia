@@ -6,6 +6,7 @@ import { useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
 import { useProfile } from "@/lib/profiles";
 import { useAnimeNote } from "@/lib/anime-notes";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -69,7 +70,12 @@ export const AnimeCard = memo(function AnimeCard({
   return (
     <Link
       to="/anime/$id"
-      params={{ id: String(media.id) }}
+      params={{
+        id: buildAnimeSlugParam(
+          media.id,
+          media.title.english || media.title.romaji || media.title.native || title,
+        ),
+      }}
       search={
         resumeSeason && resumeEpisode
           ? { season: resumeSeason, episode: resumeEpisode }

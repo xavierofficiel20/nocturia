@@ -7,6 +7,7 @@ import { CinemaAmbientBlur, CINEMA_EASE, CinemaReveal } from "./CinemaMotion";
 import { AnimeCard, CardSkeleton } from "./AnimeCard";
 import { useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import type { HistoryItem } from "@/lib/profiles";
 
@@ -187,7 +188,14 @@ export function MobileHome({
                       <div className="mt-4 flex items-center gap-2.5">
                         <Link
                           to="/anime/$id"
-                          params={{ id: String(activeFeature.id) }}
+                          params={{
+                            id: buildAnimeSlugParam(
+                              activeFeature.id,
+                              activeFeature.title.english ||
+                                activeFeature.title.romaji ||
+                                activeFeature.title.native,
+                            ),
+                          }}
                           search={{ season: undefined, episode: undefined }}
                           className="nx-gradient-btn inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold whitespace-nowrap"
                         >
@@ -232,7 +240,7 @@ export function MobileHome({
                   >
                     <Link
                       to="/anime/$id"
-                      params={{ id: String(item.animeId) }}
+                      params={{ id: buildAnimeSlugParam(item.animeId, item.title) }}
                       search={{ season: item.season, episode: item.episode }}
                       className="flex items-center gap-3 p-2.5"
                     >
@@ -333,7 +341,12 @@ export function MobileHome({
                     <Link
                       key={item.id}
                       to="/anime/$id"
-                      params={{ id: String(item.id) }}
+                      params={{
+                        id: buildAnimeSlugParam(
+                          item.id,
+                          item.title.english || item.title.romaji || item.title.native,
+                        ),
+                      }}
                       search={{ season: undefined, episode: undefined }}
                       className="flex min-h-[76px] items-center gap-3.5 px-3.5 py-2.5 active:bg-white/[0.05]"
                     >

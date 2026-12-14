@@ -67,6 +67,7 @@ import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 const VALID_GAME_IDS: readonly GameId[] = [
@@ -102,6 +103,17 @@ export const Route = createFileRoute("/jeux")({
     }
     return out;
   },
+  head: () =>
+    buildPublicPageHead({
+      title: "Mini-Jeux Animés & Quiz Arcade — Nocturia",
+      description:
+        "Teste ta culture animé sur Nocturia Arcade : image floutée, blind test d'openings, quiz personnages, plus ou moins et défi quotidien.",
+      path: "/jeux",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Mini-Jeux", path: "/jeux" },
+      ],
+    }),
   component: JeuxPage,
 });
 

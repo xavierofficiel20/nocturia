@@ -28,12 +28,18 @@ import {
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
 import { useProfile } from "@/lib/profiles";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/membre/$id")({
-  head: () => ({
-    meta: [{ title: "Profil Membre — Nocturia" }],
-  }),
+  head: ({ params }) =>
+    buildPublicPageHead({
+      title: "Profil Membre — Nocturia",
+      description:
+        "Découvre la liste d'animés, les badges et les statistiques d'un membre Nocturia.",
+      path: `/membre/${params.id}`,
+      type: "profile",
+    }),
   component: MembrePublicPage,
 });
 

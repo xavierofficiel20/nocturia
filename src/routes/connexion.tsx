@@ -6,21 +6,14 @@ import { Logo } from "@/components/nocturia/Logo";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { useAuth } from "@/lib/auth";
+import { buildNoIndexHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/connexion")({
-  head: () => ({
-    meta: [
-      { title: "Connexion — Nocturia" },
-      {
-        name: "description",
-        content: "Connecte-toi à Nocturia avec Discord ou continue en tant qu'invité.",
-      },
-      { property: "og:title", content: "Connexion — Nocturia" },
-      { property: "og:description", content: "Connexion avec Discord ou accès invité." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildNoIndexHead({
+      title: "Connexion — Nocturia",
+      description: "Connecte-toi à Nocturia avec Discord ou continue en tant qu'invité.",
+    }),
   component: Connexion,
 });
 

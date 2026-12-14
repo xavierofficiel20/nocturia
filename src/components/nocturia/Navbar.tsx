@@ -9,7 +9,6 @@ import {
   Search,
   Settings,
   Shield,
-  Sparkles,
   User,
   Users,
 } from "lucide-react";
@@ -151,12 +150,6 @@ export function Navbar() {
             aria-label="Nocturia, accueil"
           >
             <Logo className={floatingNav ? "lg:gap-2 lg:text-[17.5px]" : ""} />
-            {preferences.theme === "astral" ? (
-              <Sparkles
-                aria-hidden="true"
-                className="h-3.5 w-3.5 text-amber-200 drop-shadow-[0_0_10px_rgba(253,230,138,0.75)]"
-              />
-            ) : null}
           </Link>
 
           {/* Zone 2 : Navigation Desktop personnalisable */}

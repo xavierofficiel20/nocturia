@@ -16,22 +16,15 @@ import { ProfileEditor } from "@/components/profiles/ProfileEditor";
 import { useProfile, type NocturiaProfile } from "@/lib/profiles";
 import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { buildNoIndexHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profils")({
-  head: () => ({
-    meta: [
-      { title: "Qui regarde ? — Nocturia" },
-      { name: "description", content: "Choisis ton profil Nocturia." },
-      { property: "og:title", content: "Qui regarde ? — Nocturia" },
-      {
-        property: "og:description",
-        content: "Chaque profil garde sa liste, ses favoris et sa progression.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildNoIndexHead({
+      title: "Qui regarde ? — Nocturia",
+      description: "Choisis ton profil Nocturia.",
+    }),
   component: Profils,
 });
 

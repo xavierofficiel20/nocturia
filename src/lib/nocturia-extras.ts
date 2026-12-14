@@ -1164,8 +1164,8 @@ export function computeNocturiaBadges(input: {
       id: "secret-neotokyo",
       title: neoTokyoFound ? "Fantôme de Neo-Tokyo" : "???",
       desc: neoTokyoFound
-        ? "Tu as établi la liaison neurale et basculé Nocturia dans Neo-Tokyo 2088."
-        : "??? — Un nom culte de la science-fiction japonaise ouvre une métropole sous la pluie.",
+        ? "Tu as débloqué la palette de couleurs Neo-Tokyo 2088."
+        : "??? — Un nom culte de la science-fiction japonaise réveille un thème néon.",
       rarity: "ultra_mythic",
       category: "secret",
       secret: true,
@@ -1175,7 +1175,7 @@ export function computeNocturiaBadges(input: {
       id: "secret-kaze",
       title: kazeFound ? "Voyageur du Vent" : "???",
       desc: kazeFound
-        ? "Tu as réveillé le Carnet Aquarelle et la brise d'été sur toute l'interface."
+        ? "Tu as débloqué la palette claire Carnet Aquarelle."
         : "??? — Insister sur les mots sages de Nocturia laisse entrer la lumière du matin.",
       rarity: "ultra_mythic",
       category: "secret",
@@ -1186,7 +1186,7 @@ export function computeNocturiaBadges(input: {
       id: "secret-torii",
       title: toriiFound ? "Gardien du Torii" : "???",
       desc: toriiFound
-        ? "Tu as franchi le Sanctuaire du Torii entre encre, or et lanternes flottantes."
+        ? "Tu as débloqué la palette or et vermillon du Sanctuaire du Torii."
         : "??? — Maintenir la garde en touchant l'astre Nocturia révèle un sanctuaire ancien.",
       rarity: "ultra_mythic",
       category: "secret",
@@ -1197,8 +1197,8 @@ export function computeNocturiaBadges(input: {
       id: "secret-arcade",
       title: arcadeFound ? "Légende 16-Bit" : "???",
       desc: arcadeFound
-        ? "Tu as inséré la cartouche 1996 et transformé Nocturia en console 16-Bit."
-        : "??? — Un mot né dans les salles de jeu rétro pixellise entièrement l'écran.",
+        ? "Tu as débloqué la palette rétro Arcade 16-Bit."
+        : "??? — Un mot né dans les salles de jeu rétro déclenche une séquence CRT.",
       rarity: "ultra_mythic",
       category: "secret",
       secret: true,
@@ -1208,7 +1208,7 @@ export function computeNocturiaBadges(input: {
       id: "secret-astral",
       title: astralFound ? "Architecte de la Nuit" : "???",
       desc: astralFound
-        ? "Tu as percé les mystères de Nocturia et éveillé la Constellation Astrale."
+        ? "Tu as percé les mystères de Nocturia et débloqué la palette Éveil Astral."
         : "??? — Le secret ultime s'éveille lorsque 5 autres mystères ont été découverts.",
       rarity: "ultra_mythic",
       category: "secret",

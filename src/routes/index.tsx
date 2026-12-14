@@ -14,26 +14,17 @@ import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { clearRecentlyViewed, useNocturiaExtras } from "@/lib/nocturia-extras";
 import { useSiteConfig } from "@/lib/site-config";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "Nocturia — Streaming d'animés" },
-      {
-        name: "description",
-        content:
-          "Animé en vedette, tendances de la semaine, saison en cours et meilleurs animés sur Nocturia.",
-      },
-      { property: "og:title", content: "Nocturia — Streaming d'animés" },
-      {
-        property: "og:description",
-        content: "Tendances, saison en cours, populaires et mieux notés.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Nocturia — Streaming d'animés VOSTFR & VF",
+      description:
+        "Regarde les tendances animées de la semaine, la saison en cours et les meilleurs animés en VOSTFR et VF sur Nocturia.",
+      path: "/",
+    }),
   component: Index,
 });
 

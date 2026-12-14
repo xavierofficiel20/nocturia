@@ -1,25 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Database, Film, Mail, Server, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
+import { buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/mentions-legales")({
-  head: () => ({
-    meta: [
-      { title: "Mentions légales — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Mentions légales, hébergement, propriété intellectuelle et contact du projet communautaire Nocturia.",
-      },
-      { property: "og:title", content: "Mentions légales — Nocturia" },
-      {
-        property: "og:description",
-        content: "Informations légales relatives au projet indépendant Nocturia.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Mentions légales — Nocturia",
+      description:
+        "Mentions légales, hébergement, propriété intellectuelle et contact officiel du projet communautaire Nocturia.",
+      path: "/mentions-legales",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Mentions légales", path: "/mentions-legales" },
+      ],
+    }),
   component: MentionsLegales,
 });
 

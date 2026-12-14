@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { BookOpen, Layers, Music2, ScanSearch, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 const SceneFinderTool = lazy(() =>
@@ -78,16 +79,17 @@ export const Route = createFileRoute("/outils")({
     }
     return out;
   },
-  head: () => ({
-    meta: [
-      { title: "Atelier — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Retrouvez un animé depuis une capture, écoutez les génériques, explorez les personnages, créez une Tier List ou organisez votre marathon.",
-      },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Atelier & Outils Animés (Scène, OST, Tier List) — Nocturia",
+      description:
+        "Retrouve un animé depuis une capture d'écran, écoute les génériques et OST, explore les personnages ou crée ta Tier List sur Nocturia.",
+      path: "/outils",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Atelier & Outils", path: "/outils" },
+      ],
+    }),
   component: OutilsPage,
 });
 

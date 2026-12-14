@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Play, Star } from "lucide-react";
 import { cleanDescription, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { CinemaReveal } from "./CinemaMotion";
 
 /**
@@ -37,7 +38,12 @@ export function DesktopEditorialSpotlight({ items }: { items: Media[] }) {
         {/* Grande projection éditoriale 7 colonnes */}
         <Link
           to="/anime/$id"
-          params={{ id: String(lead.id) }}
+          params={{
+            id: buildAnimeSlugParam(
+              lead.id,
+              lead.title.english || lead.title.romaji || lead.title.native,
+            ),
+          }}
           search={{ season: undefined, episode: undefined }}
           className="group relative col-span-7 flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl border border-white/[0.09] bg-surface"
         >
@@ -74,7 +80,12 @@ export function DesktopEditorialSpotlight({ items }: { items: Media[] }) {
               <Link
                 key={item.id}
                 to="/anime/$id"
-                params={{ id: String(item.id) }}
+                params={{
+                  id: buildAnimeSlugParam(
+                    item.id,
+                    item.title.english || item.title.romaji || item.title.native,
+                  ),
+                }}
                 search={{ season: undefined, episode: undefined }}
                 className="group flex flex-1 items-center gap-4 py-3.5 transition-colors hover:bg-white/[0.025]"
               >

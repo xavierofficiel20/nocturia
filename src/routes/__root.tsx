@@ -15,6 +15,7 @@ const Analytics = () => null;
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { buildRootJsonLd } from "../lib/seo";
 import { ThemeProvider } from "../lib/theme";
 import { Navbar } from "../components/nocturia/Navbar";
 import { MobileTabBar } from "../components/nocturia/MobileTabBar";
@@ -104,19 +105,40 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     // Meta par défaut de l'application ; chaque route doit définir son propre head().
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Nocturia — Streaming d'animés" },
+      {
+        name: "viewport",
+        content:
+          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+      },
+      { name: "theme-color", content: "#08080a" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "apple-mobile-web-app-title", content: "Nocturia" },
+      { title: "Nocturia — Streaming d'animés VOSTFR & VF" },
       {
         name: "description",
-        content: "Nocturia : tendances animées, saisons en cours, catalogue et liste personnelle.",
+        content:
+          "Nocturia : catalogue complet d'animés en streaming VOSTFR et VF, saison en cours, classements, mini-jeux et liste personnelle.",
       },
-      { property: "og:title", content: "Nocturia — Streaming d'animés" },
+      {
+        name: "robots",
+        content: "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      },
+      { property: "og:title", content: "Nocturia — Streaming d'animés VOSTFR & VF" },
       {
         property: "og:description",
-        content: "Tendances, saisons, catalogue et ta liste d'animés sur Nocturia.",
+        content: "Tendances, saisons, catalogue complet et ta liste d'animés sur Nocturia.",
       },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Nocturia" },
+      { property: "og:locale", content: "fr_FR" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: "Nocturia — Streaming d'animés VOSTFR & VF" },
+      {
+        name: "twitter:description",
+        content: "Tendances, saisons, catalogue complet et ta liste d'animés sur Nocturia.",
+      },
     ],
     links: [
       {
@@ -124,6 +146,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "sitemap", type: "application/xml", title: "Sitemap", href: "/sitemap.xml" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "preconnect", href: "https://s4.anilist.co", crossOrigin: "anonymous" },
@@ -134,6 +157,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
     scripts: [
+      buildRootJsonLd(),
       {
         children: `(function(){var K="nocturia:dyn_import_reload";function recover(){try{var t=Number(sessionStorage.getItem(K)||"0");if(Date.now()-t<15000)return;sessionStorage.setItem(K,String(Date.now()));}catch(e){}location.reload();}window.addEventListener("vite:preloadError",function(e){e.preventDefault();recover();});window.addEventListener("unhandledrejection",function(e){var m=String((e&&e.reason&&e.reason.message)||e.reason||"");if(m.indexOf("Failed to fetch dynamically imported module")!==-1||m.indexOf("Importing a module script failed")!==-1){e.preventDefault();recover();}});})();`,
       },

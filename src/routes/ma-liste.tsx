@@ -38,6 +38,7 @@ import {
 } from "@/lib/nocturia-extras";
 import { decodeCollectionShare, encodeCollectionShare } from "@/lib/nocturia-share";
 import { exportWatchListCsv, exportWatchListMarkdown } from "@/lib/nocturia-tools";
+import { buildNoIndexHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 interface MaListeSearch {
@@ -55,20 +56,12 @@ export const Route = createFileRoute("/ma-liste")({
     }
     return {};
   },
-  head: () => ({
-    meta: [
-      { title: "Ma Liste — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Tes animés en cours, à voir, terminés, favoris, collections et objectif annuel au même endroit.",
-      },
-      { property: "og:title", content: "Ma Liste — Nocturia" },
-      { property: "og:description", content: "Ta liste d'animés, collections et favoris." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildNoIndexHead({
+      title: "Ma Liste — Nocturia",
+      description:
+        "Tes animés en cours, à voir, terminés, favoris, collections et objectif annuel au même endroit.",
+    }),
   component: MaListe,
 });
 

@@ -1,8 +1,22 @@
 User-agent: Googlebot
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /connexion
+Disallow: /profil
+Disallow: /profils
+Disallow: /ma-liste
+Disallow: /parametres
 
 User-agent: Bingbot
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /connexion
+Disallow: /profil
+Disallow: /profils
+Disallow: /ma-liste
+Disallow: /parametres
 
 User-agent: Twitterbot
 Allow: /
@@ -12,3 +26,13 @@ Allow: /
 
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /connexion
+Disallow: /profil
+Disallow: /profils
+Disallow: /ma-liste
+Disallow: /parametres
+
+Sitemap: https://nocturia-ten.vercel.app/sitemap.xml
+Sitemap: https://nocturia-ten.vercel.app/sitemap-pages.xml

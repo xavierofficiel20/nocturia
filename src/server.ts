@@ -12,6 +12,8 @@ import { handleAiRoutes } from "./lib/ai.routes";
 import { handleExtrasRoutes } from "./lib/extras.routes";
 import { handleCommunityHubRoutes } from "./lib/community-hub.routes";
 import { handleExternalHubRoutes } from "./lib/external-apis.routes";
+import { handleSeoRoutes } from "./lib/seo.routes";
+import { GOOGLE_VERIFICATION_BODY, GOOGLE_VERIFICATION_FILENAME } from "./lib/seo";
 import { logSiteActivity } from "./lib/site-logger.server";
 
 type ServerEntry = {
@@ -71,12 +73,16 @@ export default {
     try {
       // 0. Fichier de vérification Google Search Console (servi tel quel, sans interception SPA)
       const url = new URL(request.url);
-      if (url.pathname === "/google9320e6ab5f5bb3bc.html") {
-        return new Response("google-site-verification: google9320e6ab5f5bb3bc.html", {
+      if (url.pathname === `/${GOOGLE_VERIFICATION_FILENAME}`) {
+        return new Response(request.method === "HEAD" ? null : GOOGLE_VERIFICATION_BODY, {
           status: 200,
           headers: { "content-type": "text/html; charset=utf-8" },
         });
       }
+
+      // 0b. Routes SEO : robots.txt, sitemap.xml, sitemap-pages.xml, sitemap-animes-N.xml
+      const seoResponse = await handleSeoRoutes(request);
+      if (seoResponse) return seoResponse;
 
       // 1. Intercepter les routes d'authentification AVANT le handler TanStack Start
       const authResponse = await handleAuthRoutes(request);

@@ -15,6 +15,7 @@ import {
   filterCatalogueMedia,
   type DecadeId,
 } from "@/lib/nocturia-wave2";
+import { buildAnimeSlugParam, buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 type ChartTab =
@@ -79,20 +80,17 @@ const CHART_TABS: {
 ];
 
 export const Route = createFileRoute("/populaires")({
-  head: () => ({
-    meta: [
-      { title: "Classements & Populaires — Nocturia" },
-      {
-        name: "description",
-        content:
-          "Les classements Nocturia : plus populaires, mieux notés, tendances, genres, époques et suivi de complétion.",
-      },
-      { property: "og:title", content: "Classements & Populaires — Nocturia" },
-      { property: "og:description", content: "Le top des animés les plus suivis et mieux notés." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Top Animés, Classements & Populaires — Nocturia",
+      description:
+        "Découvre les meilleurs animés de tous les temps sur Nocturia : plus populaires, mieux notés, tendances, films cultes et tops par genre.",
+      path: "/populaires",
+      breadcrumbs: [
+        { name: "Accueil", path: "/" },
+        { name: "Classements", path: "/populaires" },
+      ],
+    }),
   component: Populaires,
 });
 
@@ -110,7 +108,12 @@ function DesktopPodiumCard({
   return (
     <Link
       to="/anime/$id"
-      params={{ id: String(media.id) }}
+      params={{
+        id: buildAnimeSlugParam(
+          media.id,
+          media.title.english || media.title.romaji || media.title.native,
+        ),
+      }}
       search={{ season: undefined, episode: undefined }}
       className={cn(
         "group relative isolate flex flex-col justify-end overflow-hidden rounded-2xl border border-white/[0.1] bg-surface transition-colors hover:border-white/25",

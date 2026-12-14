@@ -54,30 +54,21 @@ import {
   toggleCompareAnime,
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
+import { buildAnimeDetailHead, parseAnimeIdParam, SITE_NAME } from "@/lib/seo";
+import { fetchAnimeSeoSummary } from "@/lib/seo-fetch";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/anime/$id")({
-  loader: ({ params }) => {
-    const id = Number(params.id);
-    if (!Number.isInteger(id) || id <= 0) throw notFound();
-    return { id };
+  loader: async ({ params }) => {
+    const id = parseAnimeIdParam(params.id);
+    if (!id) throw notFound();
+    const seo = typeof window === "undefined" ? await fetchAnimeSeoSummary(id) : null;
+    return { id, seo };
   },
-  head: () => ({
-    meta: [
-      { title: "Fiche animé — Nocturia" },
-      {
-        name: "description",
-        content: "Synopsis, épisodes, personnages et recommandations sur Nocturia.",
-      },
-      { property: "og:title", content: "Fiche animé — Nocturia" },
-      {
-        property: "og:description",
-        content: "Regarde, découvre les personnages et les recommandations.",
-      },
-      { property: "og:type", content: "video.tv_show" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: ({ loaderData, params }) => {
+    const id = loaderData?.id ?? parseAnimeIdParam(params.id) ?? 0;
+    return buildAnimeDetailHead(id, loaderData?.seo ?? null);
+  },
   component: AnimePage,
   errorComponent: () => (
     <div className="pt-32">
@@ -185,6 +176,12 @@ function AnimeView({ media }: { media: MediaDetail }) {
   const total = episodeCount(media);
   const title = titleOf(media, preferences.titleFormat);
   const airingCountdown = formatAiringCountdown(media.nextAiringEpisode?.timeUntilAiring);
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && title) {
+      document.title = `${title} en VOSTFR & VF — ${SITE_NAME}`;
+    }
+  }, [title]);
 
   const handleShare = async () => {
     const shareUrl = typeof window !== "undefined" ? window.location.href : "";
