@@ -214,7 +214,7 @@ export function AnimeIntelPanel({ media }: { media: MediaDetail }) {
             <Link
               to="/outils"
               search={{ tab: "tierlist" }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/14 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/22"
+              className="hidden items-center gap-1.5 rounded-full border border-primary/35 bg-primary/14 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/22 lg:inline-flex"
             >
               <Layers className="h-3.5 w-3.5 text-primary" />
               Classer dans une Tier List
@@ -274,7 +274,7 @@ export function AnimeIntelPanel({ media }: { media: MediaDetail }) {
             <Link
               to="/outils"
               search={{ tab: "jukebox" }}
-              className="text-xs font-medium text-primary hover:underline"
+              className="hidden text-xs font-medium text-primary hover:underline lg:inline"
             >
               Ouvrir les génériques →
             </Link>

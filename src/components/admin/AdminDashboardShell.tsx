@@ -54,6 +54,7 @@ import { AdminSiteControlSection } from "./AdminSiteControlSection";
 import { AdminFeatureCenter } from "./AdminFeatureCenter";
 import { AdminAuditSection } from "./AdminAuditSection";
 import { AdminCommandPalette } from "./AdminCommandPalette";
+import { MultiAgentControlCenter } from "./MultiAgentControlCenter";
 
 function downloadBlob(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -1565,10 +1566,10 @@ export function AdminDashboardShell() {
         onOpenCommandPalette={() => setPaletteOpen(true)}
         siteLocked={siteStatus.isLocked}
         usersCount={stats?.counts.users ?? users.length}
-        moderationUnreadCount={moderation?.stats.unreadAlerts ?? 0}
-        moderationEnabled={moderation?.config.enabled ?? true}
+        moderationUnreadCount={moderation?.stats?.unreadAlerts ?? 0}
+        moderationEnabled={moderation?.config?.enabled ?? true}
         botsAlertCount={
-          (botsState?.totals.criticalCount ?? 0) + (botsState?.totals.warningCount ?? 0)
+          (botsState?.totals?.criticalCount ?? 0) + (botsState?.totals?.warningCount ?? 0)
         }
         modifiedFeaturesCount={configState.modifiedCount}
         totalFeaturesCount={ADMIN_FEATURES.length}
@@ -1809,8 +1810,11 @@ export function AdminDashboardShell() {
                 setWorkspace("users");
                 setSelectedDetailsId(discordId);
               }}
+              onOpenAgents={() => setWorkspace("agents")}
             />
           ) : null}
+
+          {workspace === "agents" ? <MultiAgentControlCenter onNotify={notify} /> : null}
 
           {workspace === "health" ? (
             <AdminHealthSection

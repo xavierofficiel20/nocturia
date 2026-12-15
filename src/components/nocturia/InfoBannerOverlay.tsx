@@ -32,7 +32,7 @@ export function InfoBannerOverlay() {
   if (dismissed || !preferences.showInfoBanner) return null;
 
   return (
-    <div className="pointer-events-auto fixed bottom-[76px] left-3 z-40 max-w-[calc(100vw-1.5rem)] lg:bottom-5 lg:left-5">
+    <div className="pointer-events-auto fixed bottom-5 left-5 z-40 hidden max-w-[calc(100vw-1.5rem)] lg:block">
       {!expanded ? (
         <div className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.1] bg-popover/90 pl-3 pr-1.5 text-xs text-muted-foreground shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)] backdrop-blur-md">
           <Info className="h-3.5 w-3.5 shrink-0 text-primary" />

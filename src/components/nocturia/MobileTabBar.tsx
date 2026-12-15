@@ -17,7 +17,6 @@ import {
   Settings,
   Shuffle,
   User,
-  Wrench,
   X,
 } from "lucide-react";
 import { CINEMA_EASE } from "./CinemaMotion";
@@ -32,23 +31,17 @@ const PRIMARY_TABS = [
 ] as const;
 
 const MORE_PAGES = [
-  {
-    to: "/outils",
-    label: "Atelier",
-    desc: "Retrouver une scène, musiques, Tier List et roue",
-    icon: Wrench,
-  },
-  { to: "/populaires", label: "Classement", desc: "Les titres les plus suivis", icon: Flame },
   { to: "/ma-liste", label: "Ma Liste", desc: "En cours, à voir et favoris", icon: Bookmark },
-  { to: "/jeux", label: "Jeux", desc: "Quiz, Blind Test et défi du jour", icon: Gamepad2 },
+  { to: "/populaires", label: "Classement", desc: "Les titres les plus suivis", icon: Flame },
   {
     to: "/communaute",
     label: "Communauté",
-    desc: "Discussions, Actus et Discord",
+    desc: "Affinités, avis et Discord",
     icon: MessageSquare,
   },
-  { to: "/profil", label: "Mon Profil", desc: "Statistiques et avatar", icon: User },
-  { to: "/parametres", label: "Paramètres", desc: "Thème, lecture et affichage", icon: Settings },
+  { to: "/jeux", label: "Jeux", desc: "Quiz, Blind Test et défi du jour", icon: Gamepad2 },
+  { to: "/profil", label: "Mon Profil", desc: "Top 5 favoris et statistiques", icon: User },
+  { to: "/parametres", label: "Paramètres", desc: "Thème, langue et confort", icon: Settings },
 ] as const;
 
 export function MobileTabBar() {

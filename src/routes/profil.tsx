@@ -292,9 +292,9 @@ function ProfilPage() {
     window.setTimeout(() => setBackupDownloaded(false), 2200);
   };
 
-  const topFourShowcase = [...watchList]
+  const topFiveShowcase = [...watchList]
     .sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || b.episode - a.episode)
-    .slice(0, 4);
+    .slice(0, 5);
 
   const TABS: {
     id: "apercu" | "passeport" | "ma-liste" | "trophees" | "personnalisation";
@@ -846,34 +846,34 @@ function ProfilPage() {
                 </div>
               </section>
 
-              {/* Vitrine Top 4 + Sauvegarde JSON & Raccourcis Studio */}
+              {/* Vitrine Top 5 + Sauvegarde JSON & Raccourcis Studio (PC) */}
               <div className="grid gap-6 lg:grid-cols-2">
                 <section className="rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-xl font-medium text-foreground">
-                      Vitrine Top 4
+                      Top 5 favoris épinglés
                     </h2>
-                    <Link
-                      to="/outils"
-                      search={{ tab: "tierlist" }}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("passeport")}
                       className="text-xs font-semibold text-primary hover:underline"
                     >
-                      Créer ma Tier List →
-                    </Link>
+                      Gérer mon Top 5 →
+                    </button>
                   </div>
-                  {topFourShowcase.length === 0 ? (
+                  {topFiveShowcase.length === 0 ? (
                     <p className="mt-4 text-xs text-muted-foreground">
                       Ajoute tes coups de cœur en favoris pour garnir ta vitrine.
                     </p>
                   ) : (
-                    <div className="mt-4 grid grid-cols-4 gap-2.5">
-                      {topFourShowcase.map((entry) => (
+                    <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+                      {topFiveShowcase.map((entry, idx) => (
                         <Link
                           key={entry.animeId}
                           to="/anime/$id"
                           params={{ id: String(entry.animeId) }}
                           search={{ season: undefined, episode: undefined }}
-                          className="group overflow-hidden rounded-xl border border-white/[0.1] bg-background"
+                          className="group relative overflow-hidden rounded-xl border border-white/[0.1] bg-background"
                         >
                           <img
                             src={entry.coverImage ?? ""}
@@ -881,6 +881,9 @@ function ProfilPage() {
                             referrerPolicy="no-referrer"
                             className="aspect-[2/3] w-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
+                          <span className="absolute left-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white tabular-nums">
+                            #{idx + 1}
+                          </span>
                         </Link>
                       ))}
                     </div>
@@ -890,10 +893,10 @@ function ProfilPage() {
                 <section className="flex flex-col justify-between rounded-3xl border border-white/[0.09] bg-surface/85 p-6 backdrop-blur-xl">
                   <div>
                     <h2 className="font-serif text-xl font-medium text-foreground">
-                      Studio & Sauvegarde
+                      Sauvegarde &amp; Profil public
                     </h2>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Exporte ton passeport Nocturia ou crée une carte bilan prête à partager.
+                      Exporte ton passeport Nocturia ou partage ton profil pour comparer tes goûts.
                     </p>
                   </div>
                   <div className="mt-5 flex flex-wrap gap-2.5">
@@ -912,7 +915,7 @@ function ProfilPage() {
                     <Link
                       to="/outils"
                       search={{ tab: "roue" }}
-                      className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1]"
+                      className="hidden h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1] lg:inline-flex"
                     >
                       <Sparkles className="h-3.5 w-3.5 text-primary" />
                       Carte Wrapped PNG
@@ -920,7 +923,7 @@ function ProfilPage() {
                     <Link
                       to="/outils"
                       search={{ tab: "jukebox" }}
-                      className="inline-flex h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1]"
+                      className="hidden h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1] lg:inline-flex"
                     >
                       <Disc3 className="h-3.5 w-3.5 text-primary" />
                       Jukebox OP/ED

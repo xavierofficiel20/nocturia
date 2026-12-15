@@ -11,13 +11,12 @@ import { buildAnimeSlugParam } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import type { HistoryItem } from "@/lib/profiles";
 
-type MobileFeedKey = "trending" | "season" | "top" | "popular";
+type MobileFeedKey = "trending" | "season" | "top";
 
 const FEED_TABS: { key: MobileFeedKey; label: string }[] = [
   { key: "trending", label: "Tendances" },
   { key: "season", label: "Saison" },
   { key: "top", label: "Mieux notés" },
-  { key: "popular", label: "Populaires" },
 ];
 
 interface MobileHomeProps {
@@ -80,16 +79,14 @@ export function MobileHome({
       case "season":
         return season;
       case "top":
-        return top;
-      case "popular":
-        return popular;
+        return top.length > 0 ? top : popular;
       default:
         return trending;
     }
   }, [effectiveFeed, trending, season, top, popular]);
 
-  const rankedList = activeFeedItems.slice(0, 5);
-  const wallItems = activeFeedItems.slice(5, 13);
+  const rankedList = activeFeedItems.slice(0, 3);
+  const wallItems = activeFeedItems.slice(3, 11);
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-background pb-24 pt-16">
@@ -313,20 +310,20 @@ export function MobileHome({
             })}
           </div>
 
-          {/* 4. Top 5 en liste éditoriale tactile native (exclusif Mobile) */}
+          {/* 4. Top 3 en liste tactile rapide */}
           <div className="mt-6">
             <div className="mb-3 flex items-baseline justify-between">
               <h2 className="font-serif text-xl font-medium text-foreground">
-                Top 5 · {availableTabs.find((t) => t.key === effectiveFeed)?.label}
+                Top 3 · {availableTabs.find((t) => t.key === effectiveFeed)?.label}
               </h2>
               <Link to="/populaires" className="text-xs font-medium text-muted-foreground">
-                Classement
+                Classement →
               </Link>
             </div>
 
             {isLoading && rankedList.length === 0 ? (
               <div className="space-y-2.5">
-                {Array.from({ length: 5 }, (_, idx) => (
+                {Array.from({ length: 3 }, (_, idx) => (
                   <div
                     key={idx}
                     className="h-[74px] animate-pulse rounded-2xl border border-white/[0.06] bg-surface"

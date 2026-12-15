@@ -363,7 +363,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 12, scale: 0.94 }}
             transition={{ duration: 0.22, ease: CINEMA_EASE }}
             onClick={() => setCompareOpen(true)}
-            className="fixed bottom-[84px] left-4 z-40 inline-flex h-10 items-center gap-2 rounded-full border border-primary/40 bg-[#12121a]/94 px-4 text-xs font-semibold text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:bg-primary/20 active:scale-95 lg:bottom-6 lg:left-6"
+            className="fixed bottom-6 left-6 z-40 hidden h-10 items-center gap-2 rounded-full border border-primary/40 bg-[#12121a]/94 px-4 text-xs font-semibold text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:bg-primary/20 active:scale-95 lg:inline-flex"
           >
             <Scale className="h-3.5 w-3.5 text-primary" />
             <span>Comparer ({extras.compareItems.length}/2)</span>
@@ -371,7 +371,7 @@ export function GlobalUtilities() {
         ) : null}
       </AnimatePresence>
 
-      {/* Pilule minuteur de sommeil actif */}
+      {/* Pilule minuteur de sommeil actif (PC) */}
       <AnimatePresence>
         {sleepEndsAt && sleepRemainingMs > 0 ? (
           <motion.button
@@ -381,7 +381,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: -10 }}
             onClick={() => setGlobalSleepTimer(0)}
             title="Cliquer pour annuler le minuteur de sommeil"
-            className="fixed right-4 top-20 z-40 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/35 bg-[#12121a]/92 px-3 font-mono text-[11px] font-medium text-foreground shadow-lg backdrop-blur-md hover:border-destructive/50 lg:right-6"
+            className="fixed right-6 top-20 z-40 hidden h-8 items-center gap-1.5 rounded-full border border-primary/35 bg-[#12121a]/92 px-3 font-mono text-[11px] font-medium text-foreground shadow-lg backdrop-blur-md hover:border-destructive/50 lg:inline-flex"
           >
             <Timer className="h-3.5 w-3.5 text-primary" />
             <span className="tabular-nums">{formatRemaining(sleepRemainingMs)}</span>
@@ -401,7 +401,7 @@ export function GlobalUtilities() {
             transition={{ duration: 0.2, ease: CINEMA_EASE }}
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             aria-label="Remonter en haut de la page"
-            className="fixed bottom-[134px] right-4 z-40 grid h-10 w-10 place-items-center rounded-full border border-white/[0.14] bg-[#12121a]/92 text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:border-primary/45 hover:bg-primary/20 active:scale-95 lg:bottom-[72px] lg:right-6"
+            className="fixed bottom-[78px] right-3.5 z-40 grid h-10 w-10 place-items-center rounded-full border border-white/[0.14] bg-[#12121a]/92 text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:border-primary/45 hover:bg-primary/20 active:scale-95 lg:bottom-[72px] lg:right-6"
           >
             <ArrowUp className="h-4 w-4" />
           </motion.button>
@@ -481,7 +481,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.28, ease: CINEMA_EASE }}
             aria-label="Rappel de pause"
-            className="fixed bottom-24 left-4 right-4 z-[65] mx-auto max-w-sm rounded-3xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:bottom-6 lg:left-6 lg:right-auto lg:mx-0"
+            className="fixed bottom-6 left-6 z-[65] hidden w-full max-w-sm rounded-3xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:block"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -537,7 +537,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 14, scale: 0.96 }}
             transition={{ duration: 0.24, ease: CINEMA_EASE }}
             aria-label="Objectif de séance"
-            className="fixed bottom-24 left-4 right-4 z-[66] mx-auto max-w-sm rounded-3xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:bottom-6 lg:left-6 lg:right-auto lg:mx-0"
+            className="fixed bottom-6 left-6 z-[66] hidden w-full max-w-sm rounded-3xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:block"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">

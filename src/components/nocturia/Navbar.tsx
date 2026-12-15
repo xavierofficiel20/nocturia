@@ -324,7 +324,7 @@ export function Navbar() {
                     to="/outils"
                     search={{ tab: undefined }}
                     onClick={() => setDevOpen(false)}
-                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+                    className="hidden min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground lg:flex"
                   >
                     <Sparkles className="h-4 w-4 text-muted-foreground" /> Atelier &amp; Outils
                   </Link>

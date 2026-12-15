@@ -727,8 +727,12 @@ async function handleAniListSyncRoutes(request: Request, url: URL): Promise<Resp
 }
 
 /* ============================================================================
-   4. Routes Vitrine Profil (Top 4 épinglés) & Notifications serveur
+/*  4. Routes Vitrine Profil (Top 5 épinglés) & Notifications serveur
    ============================================================================ */
+
+export function getMemoryPinnedForProfile(profileId: string): number[] {
+  return memoryPinnedByProfile.get(profileId) ?? [];
+}
 
 async function handleProfileShowcaseRoutes(request: Request, url: URL): Promise<Response | null> {
   const path = url.pathname;
@@ -749,7 +753,7 @@ async function handleProfileShowcaseRoutes(request: Request, url: URL): Promise<
             .eq("user_id", session.discordId)
             .maybeSingle();
           if (data && Array.isArray(data["pinned_anime_ids"])) {
-            return jsonResponse({ ok: true, pinnedAnimeIds: data["pinned_anime_ids"] });
+            return jsonResponse({ ok: true, pinnedAnimeIds: data["pinned_anime_ids"].slice(0, 5) });
           }
         } catch {
           // Fallback mémoire
@@ -773,7 +777,7 @@ async function handleProfileShowcaseRoutes(request: Request, url: URL): Promise<
       const rawIds = Array.isArray(payload["pinnedAnimeIds"]) ? payload["pinnedAnimeIds"] : [];
       const cleanIds = [
         ...new Set(rawIds.map(positiveInt).filter((n): n is number => n !== null)),
-      ].slice(0, 4);
+      ].slice(0, 5);
 
       if (targetProfileId) {
         memoryPinnedByProfile.set(targetProfileId, cleanIds);

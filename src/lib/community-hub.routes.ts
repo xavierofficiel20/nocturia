@@ -1,7 +1,9 @@
 import { getSessionFromRequest } from "./auth.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
 import { BADGE_RARITY_META, computeNocturiaBadges, getPlayerRank } from "./nocturia-extras";
+import { getMemoryPinnedForProfile } from "./pro-features.routes";
 import { getOptionalSupabaseServer } from "./supabase.server";
+import { resolvePinnedTopFive, type TasteEntry } from "./taste-compatibility";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -77,11 +79,31 @@ export interface PublicProfileData {
     status: string;
     isFavorite: boolean;
   }[];
+  pinnedTop5: {
+    animeId: number;
+    title: string;
+    coverImage: string | null;
+    status: string;
+    isFavorite: boolean;
+  }[];
+  watchListItems: TasteEntry[];
   collections: {
     id: string;
     name: string;
     animeIds: number[];
   }[];
+}
+
+export interface CommunityMemberPreview {
+  profileId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  accentGradient: string;
+  rankLevel: number;
+  rankLabel: string;
+  watchListCount: number;
+  isCurrentUser: boolean;
+  watchListItems: TasteEntry[];
 }
 
 async function handleGetLeaderboard(request: Request): Promise<Response> {
@@ -234,20 +256,55 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
   }
 
   try {
-    const profileQuery = supabase
-      .from("profiles")
-      .select(
-        "id, user_id, name, bio, avatar_source, avatar_url, banner_source, banner_url, accent_gradient, is_primary, created_at",
-      );
+    interface PublicProfileDbRow {
+      id: string;
+      user_id: string;
+      name: string | null;
+      bio: string | null;
+      avatar_source: string | null;
+      avatar_url: string | null;
+      banner_source: string | null;
+      banner_url: string | null;
+      accent_gradient: string | null;
+      is_primary: boolean | null;
+      created_at: string | null;
+      pinned_anime_ids?: unknown;
+    }
 
-    const { data: profileRow, error: profileErr } = isUuid(identifier)
-      ? await profileQuery.eq("id", identifier).maybeSingle()
-      : await profileQuery
-          .eq("user_id", identifier)
-          .order("is_primary", { ascending: false })
-          .order("created_at", { ascending: true })
-          .limit(1)
-          .maybeSingle();
+    const fetchProfileRow = async (
+      withPinnedColumn: boolean,
+    ): Promise<{ data: PublicProfileDbRow | null; error: { message?: string } | null }> => {
+      const profileQuery = withPinnedColumn
+        ? supabase
+            .from("profiles")
+            .select(
+              "id, user_id, name, bio, avatar_source, avatar_url, banner_source, banner_url, accent_gradient, is_primary, created_at, pinned_anime_ids",
+            )
+        : supabase
+            .from("profiles")
+            .select(
+              "id, user_id, name, bio, avatar_source, avatar_url, banner_source, banner_url, accent_gradient, is_primary, created_at",
+            );
+      const res = isUuid(identifier)
+        ? await profileQuery.eq("id", identifier).maybeSingle()
+        : await profileQuery
+            .eq("user_id", identifier)
+            .order("is_primary", { ascending: false })
+            .order("created_at", { ascending: true })
+            .limit(1)
+            .maybeSingle();
+      return {
+        data: (res.data as unknown as PublicProfileDbRow | null) ?? null,
+        error: res.error,
+      };
+    };
+
+    let { data: profileRow, error: profileErr } = await fetchProfileRow(true);
+    if (profileErr && /pinned_anime_ids/i.test(profileErr.message ?? "")) {
+      const retry = await fetchProfileRow(false);
+      profileRow = retry.data;
+      profileErr = retry.error;
+    }
 
     if (profileErr || !profileRow) {
       return jsonResponse({ ok: false, error: "Profil introuvable." }, 404);
@@ -368,19 +425,46 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
       (a, b) => BADGE_RARITY_META[b.rarity].order - BADGE_RARITY_META[a.rarity].order,
     )[0]?.rarity;
 
-    const topShowcase = [...watchRows]
-      .sort(
-        (a, b) =>
-          Number(b.is_favorite) - Number(a.is_favorite) ||
-          (Number(b.episode) || 0) - (Number(a.episode) || 0),
-      )
-      .slice(0, 6)
+    const watchListItems: TasteEntry[] = watchRows
       .map((row) => ({
         animeId: Number(row.anime_id),
         title: typeof row.title === "string" ? row.title : `Animé #${row.anime_id}`,
         coverImage: safeImageUrl(row.cover_image),
         status: typeof row.status === "string" ? row.status : "En cours",
         isFavorite: Boolean(row.is_favorite),
+        episode: Math.max(0, Number(row.episode) || 0),
+      }))
+      .filter((item) => Number.isSafeInteger(item.animeId) && item.animeId > 0);
+
+    const rawPinned = profileRow.pinned_anime_ids;
+    const pinnedIdsFromDb = Array.isArray(rawPinned)
+      ? rawPinned.map((v) => Number(v)).filter((n) => Number.isSafeInteger(n) && n > 0)
+      : [];
+    const effectivePinnedIds =
+      pinnedIdsFromDb.length > 0 ? pinnedIdsFromDb : getMemoryPinnedForProfile(profileId);
+
+    const pinnedTop5 = resolvePinnedTopFive(effectivePinnedIds, watchListItems, {
+      fallbackToFavorites: true,
+    }).map(({ animeId, title, coverImage, status, isFavorite }) => ({
+      animeId,
+      title,
+      coverImage,
+      status,
+      isFavorite,
+    }));
+
+    const topShowcase = [...watchListItems]
+      .sort(
+        (a, b) =>
+          Number(b.isFavorite) - Number(a.isFavorite) || (b.episode ?? 0) - (a.episode ?? 0),
+      )
+      .slice(0, 6)
+      .map(({ animeId, title, coverImage, status, isFavorite }) => ({
+        animeId,
+        title,
+        coverImage,
+        status,
+        isFavorite,
       }));
 
     const avatarUrl =
@@ -434,6 +518,8 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
       totalBadgesCount: computedBadges.length,
       highestRarityLabel: highestRarity ? BADGE_RARITY_META[highestRarity].label : null,
       topShowcase,
+      pinnedTop5,
+      watchListItems,
       collections,
     };
 
@@ -444,11 +530,124 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
   }
 }
 
+async function handleGetMembersDirectory(request: Request): Promise<Response> {
+  const supabase = getOptionalSupabaseServer();
+  const session = getSessionFromRequest(request);
+
+  if (!supabase) {
+    return jsonResponse({ ok: true, cloudAvailable: false, members: [] });
+  }
+
+  try {
+    const { data: profilesData, error: profilesErr } = await supabase
+      .from("profiles")
+      .select("id, user_id, name, avatar_source, avatar_url, accent_gradient, is_primary")
+      .eq("is_primary", true)
+      .order("updated_at", { ascending: false })
+      .limit(16);
+
+    if (profilesErr || !profilesData || profilesData.length === 0) {
+      return jsonResponse({ ok: true, cloudAvailable: true, members: [] });
+    }
+
+    const profileIds = profilesData.map((p) => String(p.id));
+    const userIds = Array.from(new Set(profilesData.map((p) => String(p.user_id))));
+
+    const [usersRes, arcadeRes, watchRes] = await Promise.all([
+      supabase.from("users").select("discord_id, username, avatar").in("discord_id", userIds),
+      supabase.from("arcade_stats").select("user_id, total_xp").in("user_id", userIds),
+      supabase
+        .from("watch_list")
+        .select("profile_id, anime_id, title, cover_image, status, is_favorite, episode")
+        .in("profile_id", profileIds)
+        .limit(800),
+    ]);
+
+    const userMap = new Map<string, { username: string; avatar: string | null }>();
+    for (const u of usersRes.data ?? []) {
+      userMap.set(String(u.discord_id), {
+        username: typeof u.username === "string" ? u.username : "Membre Nocturia",
+        avatar: typeof u.avatar === "string" ? u.avatar : null,
+      });
+    }
+
+    const xpMap = new Map<string, number>();
+    for (const a of arcadeRes.data ?? []) {
+      xpMap.set(String(a.user_id), Math.max(0, Number(a.total_xp) || 0));
+    }
+
+    const watchByProfile = new Map<string, TasteEntry[]>();
+    for (const row of watchRes.data ?? []) {
+      const pid = String(row.profile_id);
+      const animeId = Number(row.anime_id);
+      if (!Number.isSafeInteger(animeId) || animeId <= 0) continue;
+      const list = watchByProfile.get(pid) ?? [];
+      list.push({
+        animeId,
+        title: typeof row.title === "string" ? row.title : `Animé #${animeId}`,
+        coverImage: safeImageUrl(row.cover_image),
+        status: typeof row.status === "string" ? row.status : "En cours",
+        isFavorite: Boolean(row.is_favorite),
+        episode: Math.max(0, Number(row.episode) || 0),
+      });
+      watchByProfile.set(pid, list);
+    }
+
+    const members: CommunityMemberPreview[] = profilesData
+      .map((p) => {
+        const pid = String(p.id);
+        const uid = String(p.user_id);
+        const u = userMap.get(uid);
+        const rank = getPlayerRank(xpMap.get(uid) ?? 0);
+        const list = watchByProfile.get(pid) ?? [];
+        const avatarUrl =
+          p.avatar_source === "anilist"
+            ? safeImageUrl(p.avatar_url)
+            : p.avatar_source === "discord"
+              ? buildDiscordAvatarUrl(
+                  uid,
+                  typeof p.avatar_url === "string" ? p.avatar_url : (u?.avatar ?? null),
+                  128,
+                )
+              : null;
+
+        return {
+          profileId: pid,
+          displayName:
+            typeof p.name === "string" && p.name.trim()
+              ? p.name
+              : (u?.username ?? "Membre Nocturia"),
+          avatarUrl,
+          accentGradient:
+            typeof p.accent_gradient === "string"
+              ? p.accent_gradient
+              : "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
+          rankLevel: rank.level,
+          rankLabel: rank.label,
+          watchListCount: list.length,
+          isCurrentUser: Boolean(session && session.discordId === uid),
+          watchListItems: list.slice(0, 120),
+        };
+      })
+      .filter((m) => m.watchListCount > 0 || m.isCurrentUser)
+      .slice(0, 10);
+
+    return jsonResponse({ ok: true, cloudAvailable: true, members });
+  } catch (error) {
+    console.error("[Community Hub] Members directory error:", error);
+    return jsonResponse({ ok: true, cloudAvailable: true, members: [] });
+  }
+}
+
 export async function handleCommunityHubRoutes(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
 
   if (request.method === "GET" && url.pathname === "/api/hub/leaderboard") {
     return handleGetLeaderboard(request);
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/hub/members") {
+    return handleGetMembersDirectory(request);
   }
 
   if (request.method === "GET" && url.pathname.startsWith("/api/hub/profile/")) {

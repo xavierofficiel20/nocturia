@@ -237,6 +237,53 @@ describe("AdminDashboardPage", () => {
             }),
           );
         }
+        if (url.includes("/api/admin/moderation")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              config: {
+                enabled: true,
+                autoSuspend: true,
+                sensitivity: "balanced",
+                whitelistUserIds: [],
+              },
+              alerts: [],
+              evaluations: [],
+              activeSuspensions: [],
+              aiIncidents: [],
+              aiSuspensions: [],
+              stats: {
+                unreadAlerts: 0,
+                activeAlerts: 0,
+                activeSuspensions: 0,
+                flaggedAccounts: 0,
+                aiIncidentsTotal: 0,
+                aiDangerousCount: 0,
+                aiWarningCount: 0,
+                aiAttentionCount: 0,
+                activeAiSuspensions: 0,
+              },
+              lastScanAt: null,
+              storage: "memory",
+            }),
+          );
+        }
+        if (url.includes("/api/admin/bots")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              reports: {},
+              totals: { okCount: 7, warningCount: 0, criticalCount: 0, totalFindings: 0 },
+              lastFullRunAt: null,
+            }),
+          );
+        }
+        if (url.includes("/api/admin/bans")) {
+          return new Response(JSON.stringify({ ok: true, records: [] }));
+        }
+        if (url.includes("/api/admin/agents/state")) {
+          return new Response(JSON.stringify({ ok: false }), { status: 404 });
+        }
         return new Response(JSON.stringify({ ok: true, isLocked: false }));
       }),
     );
@@ -292,7 +339,7 @@ describe("AdminDashboardPage", () => {
     });
     expect(screen.getByText("Solo Leveling")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Centre 300 Fonctions/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Centre 300 Fonctions/i })[0]!);
     await waitFor(() => {
       expect(screen.getByText(/Centre de contrôle — 300 fonctionnalités/i)).toBeInTheDocument();
     });
@@ -302,12 +349,20 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByText("Intervalle de rafraîchissement")).toBeInTheDocument();
     expect(screen.getByText("1 / 300")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Audit & Outils/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Audit & Outils/i })[0]!);
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Logs du site/i })).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: /Logs du site/i }));
     expect(screen.getByText("Connexion Discord réussie pour KiritoTest")).toBeInTheDocument();
     expect(screen.getByText("Source : Supabase")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Orchestrateur IA/i })[0]!);
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Centre de Contrôle & Orchestrateur Multi-Agents \(22 agents\)/i),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText(/0 \/ 40 RPM/i)).toBeInTheDocument();
   });
 });

@@ -127,16 +127,16 @@ export function downloadMemberCardPng(params: {
     470,
   );
 
-  // Pinned Top 4
+  // Pinned Top 5
   ctx.fillStyle = "#94a3b8";
   ctx.font = "600 15px monospace";
-  ctx.fillText("TOP ÉPINGLÉS", 72, 524);
+  ctx.fillText("TOP 5 ÉPINGLÉS", 72, 524);
   ctx.fillStyle = "#c084fc";
   ctx.font = "500 20px Georgia, serif";
   ctx.fillText(
     params.pinnedTitles.length > 0
-      ? params.pinnedTitles.slice(0, 4).join("  ·  ").slice(0, 88)
-      : "Sélectionne tes 4 animés cultes sur Nocturia",
+      ? params.pinnedTitles.slice(0, 5).join("  ·  ").slice(0, 88)
+      : "Sélectionne tes 5 animés cultes sur Nocturia",
     72,
     558,
   );
@@ -160,11 +160,14 @@ export function ProfileShowcaseAndAnalytics({
   const [pickerSlot, setPickerSlot] = useState<number | null>(null);
 
   useEffect(() => {
-    const storageKey = `nocturia:pinned-top4:${profileId}`;
+    const storageKey = `nocturia:pinned-top5:${profileId}`;
+    const legacyKey = `nocturia:pinned-top4:${profileId}`;
     try {
-      const local = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]");
+      const raw =
+        window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyKey) ?? "[]";
+      const local = JSON.parse(raw);
       if (Array.isArray(local)) {
-        setPinnedIds(local.filter((n): n is number => typeof n === "number").slice(0, 4));
+        setPinnedIds(local.filter((n): n is number => typeof n === "number").slice(0, 5));
       }
     } catch {
       // ignore
@@ -175,17 +178,17 @@ export function ProfileShowcaseAndAnalytics({
       .then((r) => (r.ok ? r.json() : null))
       .then((json: { ok?: boolean; pinnedAnimeIds?: number[] } | null) => {
         if (json?.ok && Array.isArray(json.pinnedAnimeIds) && json.pinnedAnimeIds.length > 0) {
-          setPinnedIds(json.pinnedAnimeIds.slice(0, 4));
+          setPinnedIds(json.pinnedAnimeIds.slice(0, 5));
         }
       })
       .catch(() => {});
   }, [profileId]);
 
   const persistPinned = async (next: number[]) => {
-    const unique = Array.from(new Set(next)).slice(0, 4);
+    const unique = Array.from(new Set(next)).slice(0, 5);
     setPinnedIds(unique);
     try {
-      window.localStorage.setItem(`nocturia:pinned-top4:${profileId}`, JSON.stringify(unique));
+      window.localStorage.setItem(`nocturia:pinned-top5:${profileId}`, JSON.stringify(unique));
     } catch {
       // ignore
     }
@@ -217,7 +220,7 @@ export function ProfileShowcaseAndAnalytics({
 
   const estimatedDays = Math.round((analytics.totalHours / 24) * 10) / 10;
 
-  const pinnedEntries: Array<WatchListEntry | null> = [0, 1, 2, 3].map((slot) => {
+  const pinnedEntries: Array<WatchListEntry | null> = [0, 1, 2, 3, 4].map((slot) => {
     const id = pinnedIds[slot];
     if (!id) return null;
     return watchList.find((w) => w.animeId === id) ?? null;
@@ -257,28 +260,26 @@ export function ProfileShowcaseAndAnalytics({
 
   return (
     <div className="space-y-10">
-      {/* Top 4 Animés Épinglés */}
+      {/* Top 5 Animés Favoris Épinglés */}
       <section>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-primary">
-              Vitrine personnelle
-            </p>
+            <p className="text-xs font-medium text-primary">Vitrine publique</p>
             <h2 className="mt-0.5 font-serif text-2xl font-medium text-foreground">
-              Mes 4 animés favoris
+              Mon Top 5 favoris épinglés
             </h2>
           </div>
           <button
             type="button"
             onClick={handleExportCard}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-4 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
+            className="hidden h-9 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-4 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground lg:inline-flex"
           >
             <Download className="h-3.5 w-3.5 text-primary" />
             Exporter en PNG
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {pinnedEntries.map((entry, slot) => (
             <div
               key={slot}
@@ -304,6 +305,9 @@ export function ProfileShowcaseAndAnalytics({
                         {entry.title}
                       </div>
                     )}
+                    <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
+                      #{slot + 1}
+                    </span>
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2.5 pt-8">
                       <p className="line-clamp-2 font-serif text-xs font-medium text-white">
                         {entry.title}
@@ -314,7 +318,7 @@ export function ProfileShowcaseAndAnalytics({
                     type="button"
                     onClick={() => handleClearSlot(slot)}
                     aria-label={`Retirer ${entry.title} des épinglés`}
-                    className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-white/80 opacity-0 transition-opacity hover:text-white group-hover:opacity-100"
+                    className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/75 text-white/85 transition-opacity hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>

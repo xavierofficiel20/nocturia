@@ -168,9 +168,9 @@ export function Footer() {
   return (
     <footer className="relative z-20 mt-20 border-t border-white/[0.08] bg-[#070709] pb-28 pt-12 lg:mt-28 lg:pb-14 lg:pt-16">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* Bandeau Citation discrète */}
+        {/* Bandeau Citation discrète (PC) */}
         {preferences.showFooterQuotes ? (
-          <div className="mb-10 flex flex-col justify-between gap-3 rounded-3xl border border-white/[0.07] bg-white/[0.02] px-5 py-4 sm:flex-row sm:items-center">
+          <div className="mb-10 hidden flex-col justify-between gap-3 rounded-3xl border border-white/[0.07] bg-white/[0.02] px-5 py-4 sm:flex-row sm:items-center lg:flex">
             <button
               type="button"
               onClick={handleQuoteSecretClick}
@@ -438,13 +438,6 @@ export function Footer() {
           >
             <Link to="/jeux" className="py-1 transition-colors hover:text-foreground">
               Mini-Jeux
-            </Link>
-            <Link
-              to="/outils"
-              search={{ tab: undefined }}
-              className="py-1 transition-colors hover:text-foreground"
-            >
-              Outils
             </Link>
             <Link to="/communaute" className="py-1 transition-colors hover:text-foreground">
               Communauté

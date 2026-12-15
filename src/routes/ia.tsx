@@ -1468,7 +1468,7 @@ function AssistantIa() {
                     </p>
                     <Link
                       to="/outils"
-                      className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      className="hidden shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline lg:inline-flex"
                     >
                       <span>Ouvrir l&apos;Atelier</span>
                       <ArrowUpRight className="h-3.5 w-3.5" />

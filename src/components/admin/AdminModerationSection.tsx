@@ -13,6 +13,7 @@ import {
   Globe,
   Layers,
   Loader2,
+  Network,
   Play,
   Search,
   Shield,
@@ -75,6 +76,7 @@ interface AdminModerationSectionProps {
   onLiftAiSuspension: (params: { suspensionId?: string; discordId?: string; ip?: string }) => void;
   onUpdateConfig: (patch: Partial<ModerationBotConfig>) => void;
   onInspectUser: (discordId: string) => void;
+  onOpenAgents?: () => void;
 }
 
 type ModerationSubTab = "bots" | "ai_safety" | "alerts" | "accounts" | "settings";
@@ -188,6 +190,7 @@ export function AdminModerationSection({
   onLiftAiSuspension,
   onUpdateConfig,
   onInspectUser,
+  onOpenAgents,
 }: AdminModerationSectionProps) {
   const [subTab, setSubTab] = useState<ModerationSubTab>("bots");
   const [aiIncidentFilter, setAiIncidentFilter] = useState<AiIncidentFilter>("all");
@@ -400,6 +403,17 @@ export function AdminModerationSection({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {onOpenAgents ? (
+            <button
+              type="button"
+              onClick={onOpenAgents}
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-500/35 bg-sky-500/12 px-3 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/20"
+            >
+              <Network className="h-3.5 w-3.5" />
+              <span>Orchestrateur 22 Agents IA</span>
+            </button>
+          ) : null}
+
           {stats.unreadAlerts > 0 ? (
             <button
               type="button"

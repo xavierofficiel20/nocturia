@@ -5,9 +5,11 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  ChevronRight,
   ExternalLink,
   Eye,
   Grid3X3,
+  HeartHandshake,
   MessageSquare,
   Newspaper,
   RotateCcw,
@@ -16,6 +18,7 @@ import {
   Target,
   ThumbsUp,
   Trophy,
+  Users,
 } from "lucide-react";
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
@@ -28,8 +31,11 @@ import {
   voteInPoll,
 } from "@/lib/nocturia-extras";
 import { useAuth } from "@/lib/auth";
+import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { buildPublicPageHead } from "@/lib/seo";
+import { computeTasteCompatibility } from "@/lib/taste-compatibility";
+import type { CommunityMemberPreview } from "@/lib/community-hub.routes";
 import type { CommunityReview } from "@/lib/pro-features.routes";
 import { cn } from "@/lib/utils";
 
@@ -113,6 +119,7 @@ function Communaute() {
   const { preferences } = useThemePreferences();
   const extras = useNocturiaExtras();
   const { user } = useAuth();
+  const { activeProfile, watchList } = useProfile();
 
   const [stats, setStats] = useState<DiscordStats>({
     ok: true,
@@ -128,6 +135,7 @@ function Communaute() {
     {},
   );
   const [recentReviews, setRecentReviews] = useState<CommunityReview[]>([]);
+  const [members, setMembers] = useState<CommunityMemberPreview[]>([]);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [liveNews, setLiveNews] = useState<
     Array<{
@@ -142,6 +150,15 @@ function Communaute() {
 
   useEffect(() => {
     const controller = new AbortController();
+
+    void fetch("/api/hub/members", { credentials: "include", signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload: { ok?: boolean; members?: CommunityMemberPreview[] } | null) => {
+        if (payload?.ok && Array.isArray(payload.members)) {
+          setMembers(payload.members);
+        }
+      })
+      .catch(() => undefined);
 
     void fetch("/api/reviews/recent?limit=6", { credentials: "include", signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
@@ -266,18 +283,175 @@ function Communaute() {
     ? serverTotal + (userVote && !user ? 1 : 0)
     : activePoll.options.reduce((acc, o) => acc + o.base, 0) + (userVote ? 1 : 0);
 
+  const viewerTasteEntries = useMemo(
+    () =>
+      watchList.map((item) => ({
+        animeId: item.animeId,
+        title: item.title,
+        coverImage: item.coverImage || null,
+        status: item.status,
+        isFavorite: Boolean(item.isFavorite),
+        episode: item.episode,
+      })),
+    [watchList],
+  );
+
+  const rankedMembers = useMemo(() => {
+    return members
+      .map((member) => {
+        const isSelf =
+          member.isCurrentUser || (activeProfile ? member.profileId === activeProfile.id : false);
+        const match =
+          !isSelf && viewerTasteEntries.length > 0 && member.watchListItems.length > 0
+            ? computeTasteCompatibility(viewerTasteEntries, member.watchListItems)
+            : null;
+        return { member, isSelf, match };
+      })
+      .sort((a, b) => {
+        if (a.isSelf !== b.isSelf) return a.isSelf ? 1 : -1;
+        const scoreDiff = (b.match?.score ?? -1) - (a.match?.score ?? -1);
+        if (scoreDiff !== 0) return scoreDiff;
+        return b.member.watchListCount - a.member.watchListCount;
+      })
+      .slice(0, 8);
+  }, [activeProfile, members, viewerTasteEntries]);
+
   return (
     <div className="pb-16">
       <PageHeader eyebrow="Communauté" title="Communauté">
-        Avis récents des membres, sondages de la saison et actualités francophones.
+        Affinités de goûts entre membres, avis récents, sondages de la saison et actualités.
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)] lg:items-start">
-          {/* ——— COLONNE GAUCHE : Avis récents & Sondages ——— */}
+          {/* ——— COLONNE GAUCHE : Membres & Affinités, Avis récents & Sondages ——— */}
           <div className="space-y-10">
-            {/* Fil d'avis récents de la communauté */}
+            {/* Membres & Compatibilité de goûts */}
             <section>
+              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-3.5">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-primary">
+                    <HeartHandshake className="h-3.5 w-3.5" />
+                    Affinités animés
+                  </p>
+                  <h2 className="mt-0.5 font-serif text-2xl font-medium text-foreground">
+                    Membres &amp; compatibilité
+                  </h2>
+                </div>
+                {activeProfile ? (
+                  <Link
+                    to="/membre/$id"
+                    params={{ id: activeProfile.id }}
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    Mon profil public →
+                  </Link>
+                ) : null}
+              </div>
+
+              {rankedMembers.length === 0 ? (
+                <div className="mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/[0.08] bg-surface/60 p-5 sm:flex-row sm:items-center">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/14 text-primary">
+                      <Users className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">
+                        Compare tes goûts avec la communauté
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                        Épingle ton Top 5 favoris et partage ton profil public pour afficher votre
+                        pourcentage de compatibilité en direct.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {activeProfile ? (
+                      <Link
+                        to="/membre/$id"
+                        params={{ id: activeProfile.id }}
+                        className="nx-gradient-btn inline-flex h-10 items-center rounded-full px-4 text-xs font-semibold whitespace-nowrap"
+                      >
+                        Voir ma fiche
+                      </Link>
+                    ) : null}
+                    <Link
+                      to="/profil"
+                      className="inline-flex h-10 items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 whitespace-nowrap"
+                    >
+                      Mon Top 5
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3 divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/55">
+                  {rankedMembers.map(({ member, isSelf, match }) => (
+                    <Link
+                      key={member.profileId}
+                      to="/membre/$id"
+                      params={{ id: member.profileId }}
+                      className="group flex min-h-[68px] items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-white/[0.04]"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {member.avatarUrl ? (
+                          <img
+                            src={member.avatarUrl}
+                            alt={member.displayName}
+                            referrerPolicy="no-referrer"
+                            className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-white/15"
+                          />
+                        ) : (
+                          <span
+                            className={cn(
+                              "grid h-10 w-10 shrink-0 place-items-center rounded-full text-xs font-bold text-white",
+                              member.accentGradient,
+                            )}
+                          >
+                            {member.displayName.charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
+                            {member.displayName}
+                            {isSelf ? (
+                              <span className="ml-2 font-mono text-[10px] font-normal text-muted-foreground">
+                                (toi)
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+                            Niv. {member.rankLevel} · {member.watchListCount} animé
+                            {member.watchListCount > 1 ? "s" : ""}
+                            {match && match.sharedCount > 0
+                              ? ` · ${match.sharedCount} en commun`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        {match && match.score !== null ? (
+                          <div className="text-right">
+                            <p className="font-mono text-sm font-bold text-primary tabular-nums">
+                              {match.score}%
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">d&apos;affinité</p>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {isSelf ? "Ton profil" : "Voir →"}
+                          </span>
+                        )}
+                        <ChevronRight className="h-4 w-4 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Fil d'avis récents de la communauté */}
+            <section className="border-t border-white/[0.08] pt-8">
               <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-3.5">
                 <div>
                   <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-primary">
@@ -616,7 +790,7 @@ function Communaute() {
                   <Link
                     to="/outils"
                     search={{ tab: "encyclopedie" }}
-                    className="text-xs font-medium text-primary hover:underline"
+                    className="hidden text-xs font-medium text-primary hover:underline lg:inline"
                   >
                     Tout voir →
                   </Link>

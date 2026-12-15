@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Network,
   Shield,
   Sliders,
   Unlock,
@@ -90,6 +91,12 @@ export function AdminSidebar({
             ? "7 bots"
             : "Pause",
       alertTone: combinedBotAlerts > 0,
+    },
+    {
+      id: "agents",
+      label: "Orchestrateur IA",
+      icon: Network,
+      meta: "22 agents",
     },
     { id: "health", label: "Santé API", icon: Activity, meta: onlineServicesLabel },
   ];

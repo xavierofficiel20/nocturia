@@ -6,16 +6,16 @@ import {
   Award,
   Bookmark,
   Check,
-  Copy,
   Flame,
   FolderHeart,
   FolderPlus,
+  Pin,
   Play,
   Share2,
   Swords,
-  Trophy,
 } from "lucide-react";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { TasteCompatibilityCard } from "@/components/nocturia/TasteCompatibilityCard";
 import type { PublicProfileData } from "@/lib/community-hub.routes";
 import { useAllAnimeNotes } from "@/lib/anime-notes";
 import { useAuth } from "@/lib/auth";
@@ -28,7 +28,12 @@ import {
   useNocturiaExtras,
 } from "@/lib/nocturia-extras";
 import { useProfile } from "@/lib/profiles";
-import { buildPublicPageHead } from "@/lib/seo";
+import { buildAnimeSlugParam, buildPublicPageHead } from "@/lib/seo";
+import {
+  computeTasteCompatibility,
+  resolvePinnedTopFive,
+  type TasteEntry,
+} from "@/lib/taste-compatibility";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/membre/$id")({
@@ -83,6 +88,41 @@ function MembrePublicPage() {
           : null;
     const bannerUrl = activeProfile.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
 
+    let localPinnedIds: number[] = [];
+    if (typeof window !== "undefined") {
+      try {
+        const raw =
+          window.localStorage.getItem(`nocturia:pinned-top5:${activeProfile.id}`) ??
+          window.localStorage.getItem(`nocturia:pinned-top4:${activeProfile.id}`) ??
+          "[]";
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          localPinnedIds = parsed.filter((n): n is number => typeof n === "number").slice(0, 5);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const localTasteItems: TasteEntry[] = watchList.map((e) => ({
+      animeId: e.animeId,
+      title: e.title,
+      coverImage: e.coverImage,
+      status: e.status,
+      isFavorite: e.isFavorite,
+      episode: e.episode,
+    }));
+
+    const localPinnedTop5 = resolvePinnedTopFive(localPinnedIds, localTasteItems, {
+      fallbackToFavorites: true,
+    }).map(({ animeId, title, coverImage, status, isFavorite }) => ({
+      animeId,
+      title,
+      coverImage,
+      status,
+      isFavorite,
+    }));
+
     return {
       profileId: activeProfile.id,
       displayName: activeProfile.name,
@@ -114,6 +154,8 @@ function MembrePublicPage() {
           status: e.status,
           isFavorite: e.isFavorite,
         })),
+      pinnedTop5: localPinnedTop5,
+      watchListItems: localTasteItems,
       collections: extras.collections.map((c) => ({
         id: c.id,
         name: c.name,
@@ -141,6 +183,46 @@ function MembrePublicPage() {
   });
 
   const profile = remoteQuery.data ?? localFallbackProfile;
+
+  const viewerTasteList: TasteEntry[] = useMemo(
+    () =>
+      watchList.map((e) => ({
+        animeId: e.animeId,
+        title: e.title,
+        coverImage: e.coverImage,
+        status: e.status,
+        isFavorite: e.isFavorite,
+        episode: e.episode,
+      })),
+    [watchList],
+  );
+
+  const memberTasteList: TasteEntry[] = useMemo(() => {
+    if (!profile) return [];
+    if (Array.isArray(profile.watchListItems) && profile.watchListItems.length > 0) {
+      return profile.watchListItems;
+    }
+    return profile.topShowcase.map((item) => ({
+      animeId: item.animeId,
+      title: item.title,
+      coverImage: item.coverImage,
+      status: item.status,
+      isFavorite: item.isFavorite,
+    }));
+  }, [profile]);
+
+  const compatibility = useMemo(
+    () => computeTasteCompatibility(viewerTasteList, memberTasteList),
+    [viewerTasteList, memberTasteList],
+  );
+
+  const pinnedTop5 = useMemo(() => {
+    if (!profile) return [];
+    if (Array.isArray(profile.pinnedTop5) && profile.pinnedTop5.length > 0) {
+      return profile.pinnedTop5.slice(0, 5);
+    }
+    return profile.topShowcase.filter((item) => item.isFavorite).slice(0, 5);
+  }, [profile]);
 
   const handleCopyProfileLink = async () => {
     if (typeof window === "undefined") return;
@@ -286,22 +368,19 @@ function MembrePublicPage() {
                   </div>
 
                   <div className="min-w-0 pb-1">
-                    <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-primary">
-                      Membre Nocturia
-                    </p>
+                    <p className="text-xs font-medium text-primary">Membre Nocturia</p>
                     <h1 className="mt-0.5 truncate font-serif text-3xl font-medium text-foreground sm:text-4xl">
                       {profile.displayName}
                     </h1>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/18 px-3 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-                        <Award className="h-3 w-3" />
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                      <span className="font-medium text-foreground">
                         Rang {profile.rankLevel}/{profile.maxRank} ·{" "}
                         <span className={profile.rankColor}>{profile.rankLabel}</span>
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] text-foreground tabular-nums">
-                        <Trophy className="h-3 w-3 text-primary" />
+                      <span aria-hidden="true">·</span>
+                      <span>
                         {profile.unlockedBadgesCount}/{profile.totalBadgesCount} badges
-                        {profile.highestRarityLabel ? ` · Max ${profile.highestRarityLabel}` : ""}
+                        {profile.highestRarityLabel ? ` (${profile.highestRarityLabel})` : ""}
                       </span>
                     </div>
                     {profile.bio ? (
@@ -370,22 +449,83 @@ function MembrePublicPage() {
           ))}
         </div>
 
-        {/* Vitrine Top Animés */}
-        <section className="mt-8 rounded-3xl border border-white/[0.09] bg-surface p-6">
-          <h2 className="font-serif text-2xl font-medium text-foreground">
-            Vitrine des coups de cœur
-          </h2>
-          {profile.topShowcase.length === 0 ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Aucun animé affiché dans la vitrine pour le moment.
+        {/* Compatibilité de goûts entre membres */}
+        <TasteCompatibilityCard
+          memberName={profile.displayName}
+          compatibility={compatibility}
+          isOwnProfile={isLocalOwner}
+        />
+
+        {/* Top 5 animés favoris épinglés */}
+        <section className="mt-6 rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 font-serif text-2xl font-medium text-foreground">
+                <Pin className="h-4 w-4 text-primary" />
+                Top 5 favoris épinglés
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                La sélection signature choisie par {profile.displayName}.
+              </p>
+            </div>
+            {isLocalOwner ? (
+              <Link to="/profil" className="text-xs font-semibold text-primary hover:underline">
+                Modifier mon Top 5 →
+              </Link>
+            ) : null}
+          </div>
+
+          {pinnedTop5.length === 0 ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Aucun animé favori n&apos;est encore épinglé sur ce profil.
             </p>
           ) : (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {pinnedTop5.map((item, idx) => (
+                <Link
+                  key={item.animeId}
+                  to="/anime/$id"
+                  params={{ id: buildAnimeSlugParam(item.animeId, item.title) }}
+                  search={{ season: undefined, episode: undefined }}
+                  className="group relative overflow-hidden rounded-2xl border border-white/[0.08] bg-background/60 transition-colors hover:border-primary/45"
+                >
+                  <div className="relative aspect-[2/3] overflow-hidden bg-black/40">
+                    {item.coverImage ? (
+                      <img
+                        src={item.coverImage}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : null}
+                    <span className="absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
+                      #{idx + 1}
+                    </span>
+                  </div>
+                  <div className="p-2.5">
+                    <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
+                      {item.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{item.status}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Aperçu de la liste suivie */}
+        {profile.topShowcase.length > 0 ? (
+          <section className="mt-6 rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6">
+            <h2 className="font-serif text-xl font-medium text-foreground sm:text-2xl">
+              En ce moment dans sa liste
+            </h2>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
               {profile.topShowcase.map((item) => (
                 <Link
                   key={item.animeId}
                   to="/anime/$id"
-                  params={{ id: String(item.animeId) }}
+                  params={{ id: buildAnimeSlugParam(item.animeId, item.title) }}
                   search={{ season: undefined, episode: undefined }}
                   className="group overflow-hidden rounded-2xl border border-white/[0.08] bg-background/60 transition-colors hover:border-primary/45"
                 >
@@ -403,13 +543,13 @@ function MembrePublicPage() {
                     <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
                       {item.title}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-muted-foreground">{item.status}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{item.status}</p>
                   </div>
                 </Link>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        ) : null}
 
         {/* Collections publiques clonables */}
         <section className="mt-8 rounded-3xl border border-white/[0.09] bg-surface p-6">

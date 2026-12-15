@@ -12,6 +12,8 @@ import { getSupabaseServer } from "./supabase.server";
 import type { ClientUserContext } from "./ai.insight.types";
 import { filterSafeAiAnimes } from "./ai-safety";
 import { isBlockedAdultAnime } from "./content-safety";
+import { queryPublicBubbleGateway } from "./multi-agent.server";
+import { BUBBLE_ALLOWED_READONLY_INTENTS } from "./multi-agent-security";
 import {
   AUTO_GROQ_MODEL,
   AUTO_NVIDIA_MODEL,
@@ -1163,6 +1165,7 @@ export const TOOL_LABELS: Record<string, string> = {
   spin_anime_roulette: "Tirage au sort",
   format_colored_text: "Mise en couleur du texte",
   open_site_tool: "Raccourci vers l'Atelier",
+  query_agent_bubble_intel: "Passerelle IA lecture seule",
 };
 
 const TOOLS = [
@@ -1623,6 +1626,28 @@ const TOOLS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "query_agent_bubble_intel",
+      description:
+        "Interroge en lecture seule la Passerelle sécurisée des agents Nocturia pour obtenir les sorties du jour, tendances vérifiées, état des lecteurs ou sélection sans spoilers.",
+      parameters: {
+        type: "object",
+        properties: {
+          intent: {
+            type: "string",
+            enum: [...BUBBLE_ALLOWED_READONLY_INTENTS],
+          },
+          query: {
+            type: "string",
+            description: "Précision courte de la demande utilisateur (lecture seule).",
+          },
+        },
+        required: ["intent"],
+      },
+    },
+  },
 ];
 
 export const AI_TOOL_COUNT = TOOLS.length;
@@ -1944,6 +1969,11 @@ export function summarizeToolResult(name: string, result: unknown): string {
     if (name === "open_site_tool") {
       const action = record["action"] as { label?: string } | undefined;
       return action?.label ? `Bouton prêt : ${action.label}` : "Accès outil prêt";
+    }
+    if (name === "query_agent_bubble_intel") {
+      return record["sandboxBlocked"] === true
+        ? "Requête filtrée par la Bulle sécurité"
+        : "Synthèse lecture seule transmise";
     }
     if (record["anime"]) return "Fiche chargée";
   }
@@ -2482,6 +2512,10 @@ export async function runAgent(
           const action = resolveSiteToolAction(toolId);
           if (!action) throw new Error("Outil Nocturia introuvable.");
           result = { action };
+        } else if (name === "query_agent_bubble_intel") {
+          const intent = typeof args["intent"] === "string" ? args["intent"] : "";
+          const query = typeof args["query"] === "string" ? args["query"] : "";
+          result = await queryPublicBubbleGateway({ intent, query });
         } else {
           result = { error: "Outil inconnu" };
         }

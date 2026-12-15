@@ -31,7 +31,15 @@ import type {
 import type { BanShieldRecord } from "@/lib/ip-ban";
 
 export type AdminWorkspaceId =
-  "overview" | "analytics" | "users" | "moderation" | "health" | "site" | "features" | "audit";
+  | "overview"
+  | "analytics"
+  | "users"
+  | "moderation"
+  | "agents"
+  | "health"
+  | "site"
+  | "features"
+  | "audit";
 
 export type {
   ActiveBotSuspension,
@@ -269,6 +277,7 @@ export const WORKSPACE_LABELS: Record<AdminWorkspaceId, string> = {
   analytics: "Analytique complète",
   users: "Utilisateurs & RBAC",
   moderation: "Centre des 7 Bots",
+  agents: "Orchestrateur IA (22 Agents)",
   health: "Santé API & Serveur",
   site: "Site & Annonces",
   features: "Centre 300 Fonctions",

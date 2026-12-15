@@ -679,9 +679,9 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                 </div>
               </div>
 
-              {/* Raccourcis Atelier */}
+              {/* Raccourcis Atelier (PC uniquement) */}
               {preferences.showAtelierShortcuts ? (
-                <div>
+                <div className="hidden lg:block">
                   <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">Atelier</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Link

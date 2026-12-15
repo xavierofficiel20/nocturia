@@ -206,7 +206,7 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
       : "Couper la musique d'ambiance";
 
   return (
-    <div className="fixed bottom-[84px] right-4 z-40 flex items-center gap-1.5 lg:bottom-6 lg:right-6">
+    <div className="fixed bottom-6 right-6 z-40 hidden items-center gap-1.5 lg:flex">
       {mixerOpen ? (
         <div className="flex items-center gap-2.5 rounded-full border border-white/[0.14] bg-[#12121a]/95 px-3.5 py-2 shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl">
           <span className="font-mono text-[10px] text-muted-foreground tabular-nums">

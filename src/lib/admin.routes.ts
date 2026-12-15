@@ -59,6 +59,19 @@ import {
 import { isValidAdminBotId, type AdminBotId } from "./admin-bots";
 import { getAdminBotsState, resetAdminBotsStateForTests, runAdminBots } from "./admin-bots.server";
 import {
+  getMultiAgentSnapshot,
+  pauseAllAgents,
+  purgeMultiAgentQueue,
+  resumeAllAgents,
+  runCollaborativeScenario,
+  setSingleAgentPaused,
+  startAllAgentsCycle,
+  subscribeMultiAgentEvents,
+  triggerAgentTask,
+  type CollaborativeScenarioId,
+} from "./multi-agent.server";
+import { getMultiAgentDefinition } from "./multi-agent-registry";
+import {
   liftBanShield,
   listBanShieldRecords,
   registerBanShield,
@@ -2299,6 +2312,232 @@ async function handleBanLiftPost(request: Request) {
   return json({ ok: true, removedCount, ...data });
 }
 
+async function handleMultiAgentStateGet(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+  return json({ ok: true, snapshot: getMultiAgentSnapshot() });
+}
+
+async function handleMultiAgentStream(request: Request) {
+  const { response } = await requireAdmin(request);
+  if (response) return response;
+
+  const encoder = new TextEncoder();
+  let cleanup: (() => void) | null = null;
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let closed = false;
+      const send = (payload: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
+
+      send({ type: "snapshot", snapshot: getMultiAgentSnapshot() });
+
+      const unsubscribe = subscribeMultiAgentEvents((event) => {
+        send(event);
+      });
+
+      const heartbeat = setInterval(() => {
+        send({ type: "heartbeat", at: new Date().toISOString() });
+      }, 15_000);
+
+      cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(heartbeat);
+        unsubscribe();
+        try {
+          controller.close();
+        } catch {
+          /* Stream already closed */
+        }
+      };
+
+      request.signal.addEventListener("abort", () => {
+        cleanup?.();
+      });
+    },
+    cancel() {
+      cleanup?.();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+async function handleMultiAgentControlPost(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+
+  let body: { action?: string; scenarioId?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+
+  const actorName = callerActorName(caller);
+  const action = String(body.action ?? "");
+
+  if (action === "start_all") {
+    const result = await startAllAgentsCycle(actorName);
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: "agents:start_all",
+      target: `${result.scheduled} agents`,
+      details: `Cycle multi-agents lancé (${result.scheduled} agents, plafond 40 RPM)`,
+      severity: "info",
+    });
+    return json({ ok: true, scheduled: result.scheduled, snapshot: getMultiAgentSnapshot() });
+  }
+
+  if (action === "pause_all") {
+    const snapshot = pauseAllAgents();
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: "agents:pause_all",
+      target: "multi_agents",
+      details: "Pause globale activée sur les 22 agents IA",
+      severity: "warning",
+    });
+    return json({ ok: true, snapshot });
+  }
+
+  if (action === "resume_all") {
+    const snapshot = resumeAllAgents();
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: "agents:resume_all",
+      target: "multi_agents",
+      details: "Reprise globale des 22 agents IA",
+      severity: "success",
+    });
+    return json({ ok: true, snapshot });
+  }
+
+  if (action === "purge_queue") {
+    const { purged, snapshot } = purgeMultiAgentQueue();
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: "agents:purge_queue",
+      target: "rpm_queue",
+      details: `File d'attente 40 RPM purgée (${purged} tâche(s) annulée(s))`,
+      severity: "warning",
+    });
+    return json({ ok: true, purged, snapshot });
+  }
+
+  if (action === "run_scenario") {
+    const allowedScenarios: CollaborativeScenarioId[] = [
+      "veille_to_gateway",
+      "supervisor_debate",
+      "security_bubble_audit",
+    ];
+    const scenarioId = body.scenarioId as CollaborativeScenarioId;
+    if (!allowedScenarios.includes(scenarioId)) {
+      return json({ ok: false, error: "Scénario collaboratif inconnu" }, 400);
+    }
+    const result = await runCollaborativeScenario(scenarioId, actorName);
+    if (!result.ok) return json({ ok: false, error: result.error }, 409);
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: `agents:scenario_${scenarioId}`,
+      target: scenarioId,
+      details: `Scénario collaboratif exécuté (${result.stepsRun} étape(s))`,
+      severity: "info",
+    });
+    return json({ ok: true, stepsRun: result.stepsRun, snapshot: getMultiAgentSnapshot() });
+  }
+
+  return json({ ok: false, error: "Action de contrôle multi-agents invalide" }, 400);
+}
+
+async function handleMultiAgentNodePost(request: Request) {
+  const { caller, response } = await requireAdmin(request);
+  if (response) return response;
+
+  let body: { agentId?: string; action?: string; customTask?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "Body JSON invalide" }, 400);
+  }
+
+  const agentId = String(body.agentId ?? "").trim();
+  const def = getMultiAgentDefinition(agentId);
+  if (!def) {
+    return json({ ok: false, error: "Identifiant d'agent inconnu" }, 400);
+  }
+
+  const actorName = callerActorName(caller);
+  const action = String(body.action ?? "");
+
+  if (action === "pause" || action === "resume") {
+    const res = setSingleAgentPaused(agentId, action === "pause");
+    if (!res.ok) return json({ ok: false, error: res.error }, 400);
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: `agents:node_${action}`,
+      target: agentId,
+      details: `${def.name} ${action === "pause" ? "mis en pause" : "réactivé"}`,
+      severity: "info",
+    });
+    return json({ ok: true, state: res.state, snapshot: getMultiAgentSnapshot() });
+  }
+
+  if (action === "trigger" || action === "debate") {
+    const safeTask =
+      typeof body.customTask === "string" ? body.customTask.trim().slice(0, 240) : undefined;
+    const res = await triggerAgentTask({
+      agentId,
+      actorName,
+      customTask: safeTask || undefined,
+      priority: action === "debate" ? "critical" : "high",
+      forceDebate: action === "debate",
+      allowChainedHandoff: action === "trigger",
+    });
+    if (!res.ok) return json({ ok: false, error: res.error }, 409);
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: action === "debate" ? "agents:node_debate" : "agents:node_trigger",
+      target: agentId,
+      details: `${def.name} exécuté${action === "debate" ? " (débat Superviseur)" : ""}`,
+      severity: "info",
+    });
+    return json({ ok: true, message: res.message, snapshot: getMultiAgentSnapshot() });
+  }
+
+  return json({ ok: false, error: "Action d'agent invalide" }, 400);
+}
+
 export async function handleAdminRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path !== "/api/site/status" && path !== "/api/site/config" && !path.startsWith("/api/admin/"))
@@ -2367,6 +2606,14 @@ export async function handleAdminRoutes(request: Request): Promise<Response | nu
       return await handleBanIpPost(request);
     if (path === "/api/admin/bans/lift" && request.method === "POST")
       return await handleBanLiftPost(request);
+    if (path === "/api/admin/agents/state" && request.method === "GET")
+      return await handleMultiAgentStateGet(request);
+    if (path === "/api/admin/agents/stream" && request.method === "GET")
+      return await handleMultiAgentStream(request);
+    if (path === "/api/admin/agents/control" && request.method === "POST")
+      return await handleMultiAgentControlPost(request);
+    if (path === "/api/admin/agents/node" && request.method === "POST")
+      return await handleMultiAgentNodePost(request);
     return json({ ok: false, error: "Méthode non autorisée" }, 405);
   } catch (error) {
     console.error("[Admin Routes] Erreur inattendue:", error);

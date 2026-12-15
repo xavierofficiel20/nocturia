@@ -216,7 +216,7 @@ export function AiCompanion({ pathname }: { pathname: string }) {
           transition={{ duration: 0.28, ease: CINEMA_EASE }}
           role="complementary"
           aria-label="Suggestion Nocturia IA"
-          className={`fixed left-4 right-4 z-[64] sm:right-auto sm:w-[372px] lg:left-6 ${bottomOffsetClass}`}
+          className={`fixed left-4 right-4 z-[64] hidden sm:right-auto sm:w-[372px] lg:left-6 lg:block ${bottomOffsetClass}`}
         >
           <div className="relative overflow-hidden rounded-3xl border border-white/[0.13] bg-[#111118]/96 p-4 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md">
             <div
