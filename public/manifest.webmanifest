@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Nocturia — Streaming & Catalogue d'Animés",
   "short_name": "Nocturia",
-  "description": "Catalogue d'animés VOSTFR & VF, suivi de liste, Watch Party synchronisées et mini-jeux.",
+  "description": "Catalogue d'animés VOSTFR & VF, suivi de liste, conseiller IA et mini-jeux.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

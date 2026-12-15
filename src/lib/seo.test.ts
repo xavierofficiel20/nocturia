@@ -8,8 +8,10 @@ import {
   buildAnimeDetailHead,
   buildAnimeShardSitemapXml,
   buildAnimeSlugParam,
+  buildHomeWebSiteJsonLd,
   buildPublicPageHead,
   buildRobotsTxt,
+  buildRootJsonLd,
   buildSitemapIndexXml,
   buildStaticPagesSitemapXml,
   escapeXml,
@@ -177,4 +179,18 @@ test("stripHtmlAndTruncate cleans HTML tags and buildPublicPageHead adds canonic
     path: "/catalogue",
   });
   assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/catalogue`);
+});
+
+test("buildHomeWebSiteJsonLd emits top-level WebSite schema with Nocturia site name and subdomain alternateName", () => {
+  const schema = buildHomeWebSiteJsonLd("https://nocturia-ten.vercel.app");
+  assert.equal(schema["@type"], "WebSite");
+  assert.equal(schema.name, "Nocturia");
+  assert.equal(schema.url, "https://nocturia-ten.vercel.app/");
+  assert.deepEqual(schema.alternateName, ["Nocturia Animés", "nocturia-ten.vercel.app"]);
+
+  const orgScript = buildRootJsonLd("https://nocturia-ten.vercel.app");
+  const org = JSON.parse(orgScript.children);
+  assert.equal(org["@type"], "Organization");
+  assert.equal(org.name, "Nocturia");
+  assert.equal(org.logo, "https://nocturia-ten.vercel.app/pwa-512x512.png");
 });

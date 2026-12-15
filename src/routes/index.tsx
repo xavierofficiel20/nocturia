@@ -14,7 +14,12 @@ import { useAuth } from "@/lib/auth";
 import { useProfile } from "@/lib/profiles";
 import { clearRecentlyViewed, useNocturiaExtras } from "@/lib/nocturia-extras";
 import { useSiteConfig } from "@/lib/site-config";
-import { buildPublicPageHead } from "@/lib/seo";
+import {
+  buildCanonicalUrl,
+  buildHomeWebSiteJsonLd,
+  buildPublicPageHead,
+  getCanonicalSiteUrl,
+} from "@/lib/seo";
 import { fetchSsrHomeData } from "@/lib/seo-fetch";
 import { useTV } from "@/lib/tv-context";
 import { TVHomeView } from "@/components/tv/views/TVHomeView";
@@ -31,6 +36,8 @@ export const Route = createFileRoute("/")({
       description:
         "Regarde les tendances animées de la semaine, la saison en cours et les meilleurs animés en VOSTFR et VF sur Nocturia.",
       path: "/",
+      image: buildCanonicalUrl("/pwa-512x512.png", getCanonicalSiteUrl()),
+      jsonLd: [buildHomeWebSiteJsonLd()],
     }),
   component: Index,
 });

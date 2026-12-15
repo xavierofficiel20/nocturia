@@ -347,36 +347,45 @@ export function buildJsonLdScript(data: Record<string, unknown> | Record<string,
   };
 }
 
+export function buildHomeWebSiteJsonLd(origin = getCanonicalSiteUrl()): Record<string, unknown> {
+  const siteUrl = buildCanonicalUrl("/", origin);
+  let hostname = "nocturia-ten.vercel.app";
+  try {
+    hostname = new URL(siteUrl).hostname;
+  } catch {
+    hostname = "nocturia-ten.vercel.app";
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "@id": `${siteUrl}#website`,
+    url: siteUrl,
+    name: SITE_NAME,
+    alternateName: ["Nocturia Animés", hostname],
+    description:
+      "Plateforme communautaire d'animés VOSTFR et VF : catalogue complet, saison en cours, classements, mini-jeux et liste personnelle.",
+    inLanguage: "fr-FR",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: `${origin.replace(/\/+$/, "")}/catalogue?q={search_term_string}`,
+      },
+      "query-input": "required name=search_term_string",
+    },
+  };
+}
+
 export function buildRootJsonLd(origin = getCanonicalSiteUrl()) {
   const siteUrl = buildCanonicalUrl("/", origin);
   return buildJsonLdScript({
     "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebSite",
-        "@id": `${siteUrl}#website`,
-        url: siteUrl,
-        name: SITE_NAME,
-        description:
-          "Plateforme de streaming d'animés VOSTFR et VF : catalogue complet, saison en cours, classements, mini-jeux et liste personnelle.",
-        inLanguage: "fr-FR",
-        potentialAction: {
-          "@type": "SearchAction",
-          target: {
-            "@type": "EntryPoint",
-            urlTemplate: `${origin.replace(/\/+$/, "")}/catalogue?q={search_term_string}`,
-          },
-          "query-input": "required name=search_term_string",
-        },
-      },
-      {
-        "@type": "Organization",
-        "@id": `${siteUrl}#organization`,
-        name: SITE_NAME,
-        url: siteUrl,
-        logo: buildCanonicalUrl("/favicon.svg", origin),
-      },
-    ],
+    "@type": "Organization",
+    "@id": `${siteUrl}#organization`,
+    name: SITE_NAME,
+    url: siteUrl,
+    logo: buildCanonicalUrl("/pwa-512x512.png", origin),
   });
 }
 
