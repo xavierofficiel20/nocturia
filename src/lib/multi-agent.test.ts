@@ -15,7 +15,8 @@ import {
   sanitizePublicToAgentInput,
 } from "./multi-agent-security";
 import { handleAdminRoutes } from "./admin.routes";
-import { queryPublicBubbleGateway } from "./multi-agent.server";
+import { queryPublicBubbleGateway, runCrisisSimulation } from "./multi-agent.server";
+import { CRISIS_SCENARIOS, isValidCrisisScenarioId } from "./multi-agent-crises";
 
 test("registry defines at least 20 unique specialized agents with valid NVIDIA NIM models and non-overlapping coordinates", () => {
   assert.ok(MULTI_AGENT_DEFINITIONS.length >= 20, "Must have at least 20 agents");
@@ -227,6 +228,10 @@ test("Bubble gateway rejects unauthorized intents and admin routes enforce serve
       method: "POST",
       body: JSON.stringify({ action: "start_all" }),
     }),
+    new Request("http://localhost:3000/api/admin/agents/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "run_crisis", crisisId: "db_intrusion" }),
+    }),
     new Request("http://localhost:3000/api/admin/agents/node", {
       method: "POST",
       body: JSON.stringify({ agentId: "veille_nouveautes", action: "trigger" }),
@@ -239,5 +244,58 @@ test("Bubble gateway rejects unauthorized intents and admin routes enforce serve
       res.status === 401 || res.status === 403,
       `Expected 401/403 for ${req.url}, got ${res.status}`,
     );
+  }
+});
+
+test("crisis catalog defines 8 valid multi-wave scenarios and autonomous execution produces ultra-detailed logs", async () => {
+  assert.ok(CRISIS_SCENARIOS.length >= 8, "Must provide at least 8 crisis scenarios");
+  assert.equal(isValidCrisisScenarioId("db_intrusion"), true);
+  assert.equal(isValidCrisisScenarioId("security_breach"), true);
+  assert.equal(isValidCrisisScenarioId("unknown_crisis"), false);
+
+  for (const crisis of CRISIS_SCENARIOS) {
+    assert.match(crisis.autonomousDirective, /autonom/i);
+    assert.ok(crisis.waves.length >= 3, `${crisis.id} must have multi-phase waves`);
+    for (const wave of crisis.waves) {
+      assert.ok(wave.length >= 1);
+      for (const step of wave) {
+        assert.ok(MULTI_AGENT_MAP[step.agentId], `Unknown agent ${step.agentId} in ${crisis.id}`);
+        assert.ok(
+          MULTI_AGENT_MAP[step.targetAgentId],
+          `Unknown target ${step.targetAgentId} in ${crisis.id}`,
+        );
+        assert.ok(step.fallbackActions.length >= 1);
+      }
+    }
+  }
+
+  // Execute db_intrusion synchronously and verify autonomous resolution + ultra-detailed telemetry
+  const res = await runCrisisSimulation("db_intrusion", "AdminTest", { sync: true });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+
+  assert.equal(res.crisisRun.status, "resolved");
+  assert.equal(res.crisisRun.phase, "resolved");
+  assert.equal(res.crisisRun.stepsCompleted, res.crisisRun.totalSteps);
+  assert.ok(res.messages.length >= 5);
+
+  for (const msg of res.messages) {
+    assert.equal(msg.crisisId, "db_intrusion");
+    assert.ok(msg.correlationId?.startsWith("crisis_db_intrusion_"));
+    assert.ok(
+      msg.receivedInput && msg.receivedInput.length > 10,
+      "receivedInput must be populated",
+    );
+    assert.ok(msg.payload.length > 20, "transmitted payload must be detailed");
+    assert.ok(msg.reasoning.length > 40, "Chain-of-Thought reasoning must be detailed");
+    assert.ok(
+      Array.isArray(msg.autonomousActions) && msg.autonomousActions.length >= 1,
+      "autonomousActions must record actions taken by AI",
+    );
+    assert.ok(
+      msg.structuredPacket && Object.keys(msg.structuredPacket).length >= 3,
+      "structuredPacket must carry wire metadata",
+    );
+    assert.ok((msg.payloadBytes ?? 0) > 100, "payloadBytes must be measured");
   }
 });

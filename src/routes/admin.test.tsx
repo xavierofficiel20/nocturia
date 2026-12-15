@@ -364,5 +364,12 @@ describe("AdminDashboardPage", () => {
       ).toBeInTheDocument();
     });
     expect(screen.getByText(/0 \/ 40 RPM/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Simulations de Crise — Résolution 100% Autonome/i),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Intrus BDD/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("button", { name: /Faille Sécurité/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /DDoS \/ 40 RPM/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ultra-détaillé/i })).toBeInTheDocument();
   });
 });

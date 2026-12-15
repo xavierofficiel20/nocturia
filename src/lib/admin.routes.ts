@@ -64,12 +64,14 @@ import {
   purgeMultiAgentQueue,
   resumeAllAgents,
   runCollaborativeScenario,
+  runCrisisSimulation,
   setSingleAgentPaused,
   startAllAgentsCycle,
   subscribeMultiAgentEvents,
   triggerAgentTask,
   type CollaborativeScenarioId,
 } from "./multi-agent.server";
+import { isValidCrisisScenarioId } from "./multi-agent-crises";
 import { getMultiAgentDefinition } from "./multi-agent-registry";
 import {
   liftBanShield,
@@ -2383,7 +2385,7 @@ async function handleMultiAgentControlPost(request: Request) {
   const { caller, response } = await requireAdmin(request);
   if (response) return response;
 
-  let body: { action?: string; scenarioId?: string };
+  let body: { action?: string; scenarioId?: string; crisisId?: string };
   try {
     body = await request.json();
   } catch {
@@ -2471,6 +2473,25 @@ async function handleMultiAgentControlPost(request: Request) {
       severity: "info",
     });
     return json({ ok: true, stepsRun: result.stepsRun, snapshot: getMultiAgentSnapshot() });
+  }
+
+  if (action === "run_crisis") {
+    const crisisId = String(body.crisisId ?? "");
+    if (!isValidCrisisScenarioId(crisisId)) {
+      return json({ ok: false, error: "Simulation de crise inconnue" }, 400);
+    }
+    const result = await runCrisisSimulation(crisisId, actorName, { sync: false });
+    if (!result.ok) return json({ ok: false, error: result.error }, 409);
+    pushAudit({
+      actorId: caller.session?.discordId ?? "unknown",
+      actorName,
+      actorRole: caller.role,
+      action: `agents:crisis_${crisisId}`,
+      target: crisisId,
+      details: `Simulation de crise autonome lancée : ${result.crisisRun.title} (${result.crisisRun.totalSteps} étapes)`,
+      severity: result.crisisRun.severity === "critical" ? "warning" : "info",
+    });
+    return json({ ok: true, crisisRun: result.crisisRun, snapshot: getMultiAgentSnapshot() });
   }
 
   return json({ ok: false, error: "Action de contrôle multi-agents invalide" }, 400);

@@ -19,10 +19,17 @@ import { listBanShieldRecords } from "./ip-ban.server";
 import { getModerationBotState } from "./moderation-bot.server";
 import { GlobalRpmQueueManager, type QueuePriority } from "./multi-agent-queue";
 import {
+  getCrisisScenario,
+  type CrisisPhaseId,
+  type CrisisScenarioId,
+  type CrisisWaveStep,
+} from "./multi-agent-crises";
+import {
   createInitialAgentState,
   getMultiAgentDefinition,
   MULTI_AGENT_DEFINITIONS,
   MULTI_AGENT_EDGES,
+  type ActiveCrisisRun,
   type AgentNodeRuntimeState,
   type InterAgentMessage,
   type InterAgentMessageKind,
@@ -40,8 +47,10 @@ import {
 import { readSiteActivityLogs } from "./site-logger.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 
-const MAX_LOGS = 180;
+const MAX_LOGS = 220;
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
+const LIVE_MODELS_CACHE_TTL_MS = 300_000;
+const RPM_SSE_THROTTLE_MS = 120;
 
 export type CollaborativeScenarioId =
   "veille_to_gateway" | "supervisor_debate" | "security_bubble_audit";
@@ -62,6 +71,8 @@ interface ParsedAgentOutput {
   reasoning: string;
   handoffTo: string | null;
   handoffMessage: string | null;
+  autonomousActions: string[];
+  structuredPacket: Record<string, string | number | boolean>;
   needsSupervisor: boolean;
 }
 
@@ -74,7 +85,10 @@ const agentStates: Record<string, AgentNodeRuntimeState> = Object.fromEntries(
 let messageLogs: InterAgentMessage[] = [];
 let storageMode: "supabase" | "memory" = "memory";
 let cachedTelemetry: TelemetryBrief | null = null;
+let cachedNvidiaLiveModels: { fetchedAt: number; ids: string[] } | null = null;
+let activeCrisisRun: ActiveCrisisRun | null = null;
 let messageSeq = 0;
+let lastRpmEmitAt = 0;
 
 const bubbleStats = {
   totalPublicQueries: 0,
@@ -95,11 +109,45 @@ function emitStreamEvent(event: MultiAgentStreamEvent): void {
 const rpmQueue = new GlobalRpmQueueManager({
   maxRpm: 40,
   windowMs: 60_000,
-  maxConcurrency: 3,
+  maxConcurrency: 4,
   onTelemetryChange: (rpm) => {
+    const now = Date.now();
+    if (now - lastRpmEmitAt < RPM_SSE_THROTTLE_MS && rpm.queueDepth > 0) return;
+    lastRpmEmitAt = now;
     emitStreamEvent({ type: "rpm", rpm, globalPaused: rpm.globalPaused });
   },
 });
+
+async function getCachedNvidiaLiveModels(): Promise<string[]> {
+  const now = Date.now();
+  if (cachedNvidiaLiveModels && now - cachedNvidiaLiveModels.fetchedAt < LIVE_MODELS_CACHE_TTL_MS) {
+    return cachedNvidiaLiveModels.ids;
+  }
+  const ids = await listProviderModels("nvidia", 4_500).catch(() => []);
+  cachedNvidiaLiveModels = { fetchedAt: now, ids };
+  return ids;
+}
+
+function estimatePayloadBytes(msg: Omit<InterAgentMessage, "id" | "at">): number {
+  const parts = [
+    msg.title,
+    msg.payload,
+    msg.reasoning,
+    msg.receivedInput ?? "",
+    ...(msg.autonomousActions ?? []),
+    msg.structuredPacket ? JSON.stringify(msg.structuredPacket) : "",
+  ];
+  return Buffer.byteLength(parts.join("|"), "utf8");
+}
+
+function emitCrisisUpdate(crisis: ActiveCrisisRun): void {
+  activeCrisisRun = { ...crisis };
+  emitStreamEvent({
+    type: "crisis",
+    crisis: activeCrisisRun,
+    rpm: rpmQueue.getTelemetry(),
+  });
+}
 
 function nextMessageId(): string {
   messageSeq += 1;
@@ -183,6 +231,7 @@ function recordInterAgentMessage(input: Omit<InterAgentMessage, "id" | "at">): I
     id: nextMessageId(),
     at: new Date().toISOString(),
     ...input,
+    payloadBytes: input.payloadBytes ?? estimatePayloadBytes(input),
   };
   messageLogs = [msg, ...messageLogs].slice(0, MAX_LOGS);
 
@@ -374,7 +423,25 @@ function buildDeterministicFallback(
   telemetry: TelemetryBrief,
   customTask?: string,
   forceSupervisor?: boolean,
+  crisisStep?: CrisisWaveStep,
 ): ParsedAgentOutput {
+  if (crisisStep) {
+    return {
+      conclusion: crisisStep.fallbackConclusion,
+      reasoning: crisisStep.fallbackReasoning,
+      handoffTo: crisisStep.targetAgentId,
+      handoffMessage: crisisStep.fallbackHandoff,
+      autonomousActions: crisisStep.fallbackActions,
+      structuredPacket: {
+        protocol: "NOCTURIA-MESH-v2",
+        phase: crisisStep.phase.toUpperCase(),
+        autonomousMode: true,
+        ...crisisStep.incidentTelemetry,
+      },
+      needsSupervisor: Boolean(crisisStep.forceSupervisor),
+    };
+  }
+
   const defaultTarget =
     forceSupervisor && !agent.isSupervisor
       ? "superviseur_blocages"
@@ -390,9 +457,19 @@ function buildDeterministicFallback(
       : "Veille simulcast active, aucune anomalie de planning détectée";
     return {
       conclusion: `Veille validée : ${releaseStr}.`,
-      reasoning: `1) Interrogation du planning AniList en direct (${telemetry.upcomingReleases.length} créneaux). 2) Vérification du filtre tout public. 3) Préparation de la transmission vers ${getMultiAgentDefinition(defaultTarget)?.shortName ?? defaultTarget}.`,
+      reasoning: `1. Interrogation du planning AniList en direct (${telemetry.upcomingReleases.length} créneaux détectés).\n2. Vérification automatique du filtrage tout public et absence de doublon saisonnier.\n3. Construction du paquet de transmission optimisé vers ${getMultiAgentDefinition(defaultTarget)?.shortName ?? defaultTarget}.`,
       handoffTo: defaultTarget,
-      handoffMessage: `Nouvelle fenêtre de diffusion vérifiée : ${releaseStr}. Merci d'actualiser les recommandations et notifications.`,
+      handoffMessage: `Nouvelle fenêtre de diffusion vérifiée : ${releaseStr}. Merci d'actualiser immédiatement les recommandations, le planning 24h et la Passerelle lecture seule.`,
+      autonomousActions: [
+        "Synchronisation des prochains épisodes simulcast vérifiés",
+        "Validation du filtre tout public et fraîcheur horaire",
+      ],
+      structuredPacket: {
+        protocol: "NOCTURIA-MESH-v2",
+        upcomingCount: telemetry.upcomingReleases.length,
+        nextEpisode: topRelease ? `${topRelease.title} #${topRelease.episode}` : "nominal",
+        rpmUsed: rpm.rpmUsed,
+      },
       needsSupervisor: Boolean(forceSupervisor),
     };
   }
@@ -403,9 +480,19 @@ function buildDeterministicFallback(
       : "Tendance stable sur les genres shonen & seinen";
     return {
       conclusion: `Signal tendance consolidé : ${trendStr}.`,
-      reasoning: `1) Croisement des scores AniList en direct (${telemetry.trendingAnime.length} titres). 2) Filtrage anti-doublon et anti-spoiler. 3) Génération d'un lot de suggestions « Cet animé pourrait te plaire ».`,
+      reasoning: `1. Croisement des scores AniList en direct (${telemetry.trendingAnime.length} titres analysés).\n2. Filtrage anti-doublon et contrôle anti-spoiler avant mise en recommandation.\n3. Génération d'un lot de suggestions « Cet animé pourrait te plaire » transmis en aval.`,
       handoffTo: defaultTarget,
-      handoffMessage: `Suggestion prioritaire prête autour de ${trendStr} pour enrichir les recommandations utilisateurs.`,
+      handoffMessage: `Suggestion prioritaire consolidée autour de ${trendStr} avec tags de genre nettoyés, prête pour enrichir les notifications et la Passerelle IA.`,
+      autonomousActions: [
+        "Classement des tendances sur fenêtre glissante",
+        "Préparation des suggestions personnalisées sans spoilers",
+      ],
+      structuredPacket: {
+        protocol: "NOCTURIA-MESH-v2",
+        trendingCount: telemetry.trendingAnime.length,
+        topTitle: topTrending?.title ?? "catalogue",
+        spoilerChecked: true,
+      },
       needsSupervisor: Boolean(forceSupervisor),
     };
   }
@@ -419,13 +506,25 @@ function buildDeterministicFallback(
       fluxBot?.status === "critical";
     return {
       conclusion: hasIssue
-        ? `Tension détectée sur les flux/API (${telemetry.recentErrorsCount} erreur(s) récente(s)). Escalade de coordination recommandée.`
+        ? `Tension détectée sur les flux/API (${telemetry.recentErrorsCount} erreur(s) récente(s)). Escalade de coordination autonome lancée.`
         : `Flux vidéo et API externes opérationnels (${rpm.rpmUsed}/${rpm.rpmLimit} RPM NIM, cache ${rpm.cacheHitRatePct}%).`,
-      reasoning: `1) Lecture des sondes HeiwaStream & AniList. 2) Corrélation avec les ${telemetry.recentErrorsCount} erreur(s) HTTP récente(s). 3) ${hasIssue ? "Blocage potentiel identifié → sollicitation du Superviseur pour arbitrage." : "Aucun lecteur HS critique détecté."}`,
+      reasoning: `1. Lecture des sondes HeiwaStream & AniList en direct.\n2. Corrélation avec les ${telemetry.recentErrorsCount} erreur(s) HTTP récente(s) et le taux de cache (${rpm.cacheHitRatePct}%).\n3. ${hasIssue ? "Blocage potentiel identifié → sollicitation automatique du Superviseur pour bascule miroir." : "Aucun lecteur HS critique détecté : confirmation nominale transmise."}`,
       handoffTo: hasIssue ? "superviseur_blocages" : defaultTarget,
       handoffMessage: hasIssue
-        ? "Conflit de disponibilité détecté sur un flux miroir : demande de co-réflexion au Superviseur pour choisir la bascule optimale."
-        : "Sondes lecteurs et latences nominales, transmission du statut sain.",
+        ? "Conflit de disponibilité détecté sur un flux miroir : demande d'arbitrage autonome au Superviseur pour activer la bascule de secours."
+        : "Sondes lecteurs et latences nominales, transmission du statut sain au réseau.",
+      autonomousActions: hasIssue
+        ? [
+            "Isolation du flux dégradé pour diagnostic",
+            "Escalade critique vers le Superviseur pour bascule miroir",
+          ]
+        : ["Validation nominale des sources vidéo et API externes"],
+      structuredPacket: {
+        protocol: "NOCTURIA-MESH-v2",
+        recentErrors: telemetry.recentErrorsCount,
+        cacheHitRatePct: rpm.cacheHitRatePct,
+        needsFailover: hasIssue,
+      },
       needsSupervisor: hasIssue,
     };
   }
@@ -437,9 +536,19 @@ function buildDeterministicFallback(
   ) {
     return {
       conclusion: `Posture sécurité : ${telemetry.moderationAlertsCount} alerte(s) active(s), ${telemetry.banShieldCount} règle(s) VPN/IP Shield, ${bubbleStats.blockedInjections} injection(s) Bulle neutralisée(s).`,
-      reasoning: `1) Audit des alertes modération IA et comptes suspendus (${telemetry.activeSuspensionsCount}). 2) Vérification du cloisonnement lecture seule de l'Agent Passerelle. 3) Corrélation avec le bouclier IP/empreinte.`,
+      reasoning: `1. Audit des alertes modération IA et comptes suspendus (${telemetry.activeSuspensionsCount}).\n2. Vérification du cloisonnement lecture seule de l'Agent Passerelle.\n3. Corrélation avec le bouclier IP/empreinte (${telemetry.banShieldCount} règles actives).`,
       handoffTo: defaultTarget,
-      handoffMessage: `Rapport sécurité synchronisé : ${telemetry.moderationAlertsCount} alerte(s) et ${bubbleStats.blockedInjections} tentative(s) d'injection bloquée(s).`,
+      handoffMessage: `Rapport sécurité synchronisé : ${telemetry.moderationAlertsCount} alerte(s), ${telemetry.banShieldCount} règle(s) VPN Shield et ${bubbleStats.blockedInjections} tentative(s) d'injection bloquée(s).`,
+      autonomousActions: [
+        "Corrélation des règles IP/VPN Shield et incidents IA",
+        "Vérification de l'isolation lecture seule de la Bulle",
+      ],
+      structuredPacket: {
+        protocol: "NOCTURIA-MESH-v2",
+        activeAlerts: telemetry.moderationAlertsCount,
+        banShieldRules: telemetry.banShieldCount,
+        blockedInjections: bubbleStats.blockedInjections,
+      },
       needsSupervisor: Boolean(forceSupervisor),
     };
   }
@@ -447,11 +556,21 @@ function buildDeterministicFallback(
   if (agent.isSupervisor) {
     return {
       conclusion: customTask
-        ? `Arbitrage Superviseur validé sur : « ${customTask.slice(0, 120)} ». Consensus multi-agents enregistré.`
+        ? `Arbitrage Superviseur validé sur : « ${customTask.slice(0, 140)} ». Consensus multi-agents exécuté.`
         : `Arbitrage Superviseur : réseau de 22 agents synchronisé (${rpm.rpmUsed}/${rpm.rpmLimit} RPM), aucun blocage non résolu.`,
-      reasoning: `1) Collecte des hypothèses des agents émetteurs et récepteurs. 2) Vérification de la contrainte 40 RPM et du cloisonnement Bulle. 3) Validation d'un plan d'action unifié transmis à la Synthèse Admin.`,
+      reasoning: `1. Collecte et confrontation des hypothèses des agents émetteurs et récepteurs.\n2. Vérification stricte de la contrainte 40 RPM et du cloisonnement Bulle.\n3. Validation d'un plan de remédiation autonome transmis à Synthèse Admin.`,
       handoffTo: "synthese_admin",
-      handoffMessage: `Consensus validé par le Superviseur : priorité maintenue sur la fraîcheur des sorties, la santé des flux et l'isolation de la Bulle IA.`,
+      handoffMessage: `Consensus validé par le Superviseur : priorité maintenue sur la fraîcheur des sorties, la résilience des flux et l'isolation de la Bulle IA.`,
+      autonomousActions: [
+        "Arbitrage multi-agents et validation du consensus",
+        "Transmission du plan d'action unifié à Synthèse Admin",
+      ],
+      structuredPacket: {
+        protocol: "NOCTURIA-MESH-v2",
+        supervisorVerdict: "CONSENSUS_VALIDATED",
+        rpmUsed: rpm.rpmUsed,
+        rpmLimit: rpm.rpmLimit,
+      },
       needsSupervisor: false,
     };
   }
@@ -462,20 +581,36 @@ function buildDeterministicFallback(
       : `Catalogue synchronisé. Tendance actuelle : ${topTrending?.title ?? "animés saisonniers"}.`;
     return {
       conclusion: `Passerelle Bulle synchronisée (lecture seule) : ${publicSummary}`,
-      reasoning: `1) Agrégation lecture seule des données validées par Veille & Tendances. 2) Passage au filtre anti-spoiler et anti-fuite système. 3) Mise en cache sécurisée pour l'assistant public.`,
+      reasoning: `1. Agrégation lecture seule des données validées par Veille & Tendances.\n2. Passage au filtre anti-spoiler et anti-fuite de contexte interne.\n3. Mise en cache sécurisée pour l'assistant public.`,
       handoffTo: "synthese_admin",
-      handoffMessage: `Cache passerelle publique rafraîchi sans fuite de contexte interne (${bubbleStats.totalPublicQueries} requêtes servies).`,
+      handoffMessage: `Cache passerelle publique rafraîchi sans fuite de contexte interne (${bubbleStats.totalPublicQueries} requêtes servies, ${bubbleStats.blockedInjections} bloquées).`,
+      autonomousActions: [
+        "Assainissement des synthèses publiques (lecture seule)",
+        "Mise à jour du cache Bulle sans exposition de contexte interne",
+      ],
+      structuredPacket: {
+        protocol: "NOCTURIA-BUBBLE-RO",
+        readOnly: true,
+        publicQueries: bubbleStats.totalPublicQueries,
+        blockedInjections: bubbleStats.blockedInjections,
+      },
       needsSupervisor: false,
     };
   }
 
   return {
     conclusion: customTask
-      ? `${agent.shortName} a traité : ${customTask.slice(0, 110)}.`
+      ? `${agent.shortName} a traité : ${customTask.slice(0, 140)}.`
       : `${agent.shortName} : analyse terminée sur la télémétrie Nocturia en direct.`,
-    reasoning: `1) Chargement du contexte ${agent.cluster}. 2) Contrôle de cohérence métier selon la directive ${agent.shortName}. 3) Préparation de la passation vers ${getMultiAgentDefinition(defaultTarget)?.shortName ?? defaultTarget}.`,
+    reasoning: `1. Chargement du contexte ${agent.cluster} et des signaux reçus.\n2. Contrôle de cohérence métier selon la directive ${agent.shortName}.\n3. Préparation du paquet structuré vers ${getMultiAgentDefinition(defaultTarget)?.shortName ?? defaultTarget}.`,
     handoffTo: defaultTarget,
-    handoffMessage: `Données consolidées par ${agent.shortName} prêtes pour traitement aval.`,
+    handoffMessage: `Données consolidées par ${agent.shortName} et validées pour prise en charge aval.`,
+    autonomousActions: [`Exécution autonome du contrôle ${agent.shortName}`],
+    structuredPacket: {
+      protocol: "NOCTURIA-MESH-v2",
+      cluster: agent.cluster,
+      rpmUsed: rpm.rpmUsed,
+    },
     needsSupervisor: Boolean(forceSupervisor),
   };
 }
@@ -498,16 +633,16 @@ function parseModelJsonResponse(
       const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
       const conclusion =
         typeof parsed["conclusion"] === "string" && parsed["conclusion"].trim()
-          ? parsed["conclusion"].trim().slice(0, 360)
+          ? parsed["conclusion"].trim().slice(0, 480)
           : fallback.conclusion;
       const reasoningFromJson =
         typeof parsed["reasoning"] === "string" && parsed["reasoning"].trim()
-          ? parsed["reasoning"].trim().slice(0, 520)
+          ? parsed["reasoning"].trim().slice(0, 1400)
           : null;
       const reasoning =
         reasoningFromJson ||
         (rawReasoning && rawReasoning.trim()
-          ? rawReasoning.trim().slice(0, 520)
+          ? rawReasoning.trim().slice(0, 1400)
           : fallback.reasoning);
       const rawTarget = typeof parsed["handoffTo"] === "string" ? parsed["handoffTo"].trim() : null;
       const validTarget =
@@ -516,8 +651,34 @@ function parseModelJsonResponse(
           : fallback.handoffTo;
       const handoffMessage =
         typeof parsed["handoffMessage"] === "string" && parsed["handoffMessage"].trim()
-          ? parsed["handoffMessage"].trim().slice(0, 320)
+          ? parsed["handoffMessage"].trim().slice(0, 900)
           : fallback.handoffMessage;
+      const rawActions = Array.isArray(parsed["autonomousActions"])
+        ? parsed["autonomousActions"]
+            .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+            .map((item) => item.trim().slice(0, 180))
+            .slice(0, 5)
+        : [];
+      const autonomousActions = rawActions.length > 0 ? rawActions : fallback.autonomousActions;
+
+      const structuredPacket: Record<string, string | number | boolean> = {
+        ...fallback.structuredPacket,
+      };
+      if (
+        parsed["packetMeta"] &&
+        typeof parsed["packetMeta"] === "object" &&
+        !Array.isArray(parsed["packetMeta"])
+      ) {
+        for (const [k, v] of Object.entries(parsed["packetMeta"] as Record<string, unknown>).slice(
+          0,
+          8,
+        )) {
+          if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+            structuredPacket[k.slice(0, 40)] = typeof v === "string" ? v.slice(0, 120) : v;
+          }
+        }
+      }
+
       const needsSupervisor = parsed["needsSupervisor"] === true;
 
       return {
@@ -525,6 +686,8 @@ function parseModelJsonResponse(
         reasoning,
         handoffTo: needsSupervisor && !agent.isSupervisor ? "superviseur_blocages" : validTarget,
         handoffMessage,
+        autonomousActions,
+        structuredPacket,
         needsSupervisor,
       };
     } catch {
@@ -534,13 +697,15 @@ function parseModelJsonResponse(
 
   if (cleaned.length > 15) {
     return {
-      conclusion: cleaned.slice(0, 320),
+      conclusion: cleaned.slice(0, 420),
       reasoning:
         rawReasoning && rawReasoning.trim()
-          ? rawReasoning.trim().slice(0, 480)
+          ? rawReasoning.trim().slice(0, 1200)
           : fallback.reasoning,
       handoffTo: fallback.handoffTo,
-      handoffMessage: cleaned.slice(0, 240),
+      handoffMessage: cleaned.slice(0, 600),
+      autonomousActions: fallback.autonomousActions,
+      structuredPacket: fallback.structuredPacket,
       needsSupervisor: fallback.needsSupervisor,
     };
   }
@@ -552,6 +717,8 @@ async function callNvidiaForAgent(params: {
   telemetry: TelemetryBrief;
   customTask?: string;
   incomingMessage?: string;
+  autonomousCrisisDirective?: string;
+  crisisStep?: CrisisWaveStep;
   priority: QueuePriority;
   cacheKey?: string;
   forceSupervisor?: boolean;
@@ -560,6 +727,7 @@ async function callNvidiaForAgent(params: {
   modelUsed: string;
   source: "nvidia-nim" | "cache" | "local-telemetry";
   latencyMs: number;
+  queueWaitMs: number;
 }> {
   const startedAt = Date.now();
   const fallback = buildDeterministicFallback(
@@ -567,6 +735,7 @@ async function callNvidiaForAgent(params: {
     params.telemetry,
     params.customTask,
     params.forceSupervisor,
+    params.crisisStep,
   );
   const nvidiaAvailable = isProviderConfigured("nvidia");
 
@@ -588,27 +757,38 @@ async function callNvidiaForAgent(params: {
         };
       }
 
-      const liveIds = await listProviderModels("nvidia", 5_000).catch(() => []);
+      const liveIds = await getCachedNvidiaLiveModels();
       const candidates = candidateModels("nvidia", params.agent.nvidiaModel, liveIds).slice(0, 2);
-      const allowedTargets = params.agent.collaboratesWith.join(", ");
+      const allowedTargets = [
+        ...new Set([
+          ...params.agent.collaboratesWith,
+          ...(params.crisisStep ? [params.crisisStep.targetAgentId] : []),
+        ]),
+      ].join(", ");
       const liveContext = buildClusterContext(params.agent, params.telemetry);
 
       const systemPrompt = [
-        `Tu es ${params.agent.name} dans l'écosystème multi-agents interne de Nocturia (plateforme d'animés).`,
-        `Directive : ${params.agent.systemDirective}`,
+        `Tu es ${params.agent.name} dans l'écosystème multi-agents autonome de Nocturia.`,
+        `Directive métier : ${params.agent.systemDirective}`,
+        params.autonomousCrisisDirective
+          ? `PROTOCOLE CRISE AUTONOME : ${params.autonomousCrisisDirective}`
+          : "Mode autonome : résous directement les anomalies détectées dans ton périmètre sans attendre d'intervention humaine.",
         `Collaborateurs autorisés : ${allowedTargets || "superviseur_blocages"}.`,
-        `Réponds STRICTEMENT en JSON valide sans texte hors JSON avec les clés :`,
-        `{"conclusion": "résumé factuel FR max 2 phrases", "reasoning": "cheminement de réflexion structuré en 2-3 étapes FR", "handoffTo": "id d'un collaborateur autorisé", "handoffMessage": "message structuré transmis au collaborateur", "needsSupervisor": false}`,
+        `Réponds STRICTEMENT en JSON valide (sans markdown) avec ces clés précises :`,
+        `{"conclusion":"synthèse factuelle FR claire","reasoning":"réflexion détaillée étape par étape (1. Diagnostic...\\n2. Analyse d'impact...\\n3. Contre-mesure autonome...)","handoffTo":"id d'un collaborateur autorisé","handoffMessage":"message complet et structuré envoyé à l'agent destinataire avec preuves et consignes","autonomousActions":["action concrète 1 exécutée par l'IA","action concrète 2"],"packetMeta":{"status":"CONFINÉ ou NOMINAL","confidence":"98%"},"needsSupervisor":false}`,
       ].join("\n");
 
       const userPrompt = [
-        `Télémétrie Nocturia en direct : ${liveContext}`,
-        params.incomingMessage ? `Message reçu d'un pair : ${params.incomingMessage}` : "",
+        `Télémétrie Nocturia : ${liveContext}`,
+        params.crisisStep
+          ? `Télémétrie incident critique (${params.crisisStep.phase}) : ${JSON.stringify(params.crisisStep.incidentTelemetry)}`
+          : "",
+        params.incomingMessage ? `Message reçu d'un agent pair : ${params.incomingMessage}` : "",
         params.customTask
-          ? `Tâche demandée : ${params.customTask}`
-          : "Exécute ton cycle d'analyse autonome.",
+          ? `Mission : ${params.customTask}`
+          : "Exécute ton cycle d'analyse et de remédiation autonome.",
         params.forceSupervisor
-          ? "Note : une anomalie ou un blocage complexe nécessite l'arbitrage du Superviseur (mets needsSupervisor à true)."
+          ? "Une décision collégiale est requise : mets needsSupervisor à true."
           : "",
       ]
         .filter(Boolean)
@@ -624,8 +804,8 @@ async function callNvidiaForAgent(params: {
               { role: "system", content: systemPrompt },
               { role: "user", content: userPrompt },
             ],
-            maxTokens: 420,
-            timeoutMs: 18_000,
+            maxTokens: 640,
+            timeoutMs: 16_000,
           });
           const choice = result.payload.choices?.[0]?.message;
           const visible = extractVisibleMessageText(choice);
@@ -659,6 +839,7 @@ async function callNvidiaForAgent(params: {
     modelUsed: queued.value.modelUsed,
     source: queued.fromCache ? "cache" : queued.value.source,
     latencyMs,
+    queueWaitMs: queued.waitedMs,
   };
 }
 
@@ -671,6 +852,12 @@ export async function triggerAgentTask(params: {
   actorName: string;
   customTask?: string;
   incomingMessage?: string;
+  autonomousCrisisDirective?: string;
+  crisisId?: CrisisScenarioId;
+  crisisPhase?: CrisisPhaseId;
+  crisisStep?: CrisisWaveStep;
+  correlationId?: string;
+  targetOverride?: string;
   priority?: QueuePriority;
   forceDebate?: boolean;
   allowChainedHandoff?: boolean;
@@ -698,7 +885,7 @@ export async function triggerAgentTask(params: {
     const telemetry = await fetchLiveNocturiaTelemetry();
     const cacheBucket = Math.floor(Date.now() / 60_000);
     const cacheKey =
-      !params.customTask && !params.incomingMessage && !params.forceDebate
+      !params.customTask && !params.incomingMessage && !params.forceDebate && !params.crisisStep
         ? `${agent.id}:${cacheBucket}`
         : undefined;
 
@@ -707,15 +894,19 @@ export async function triggerAgentTask(params: {
       telemetry,
       customTask: params.customTask,
       incomingMessage: params.incomingMessage,
+      autonomousCrisisDirective: params.autonomousCrisisDirective,
+      crisisStep: params.crisisStep,
       priority: params.priority ?? (agent.isSupervisor ? "critical" : "normal"),
       cacheKey,
       forceSupervisor: params.forceDebate,
     });
 
     const targetId =
-      result.output.handoffTo && getMultiAgentDefinition(result.output.handoffTo)
-        ? result.output.handoffTo
-        : (agent.collaboratesWith[0] ?? "superviseur_blocages");
+      params.targetOverride && getMultiAgentDefinition(params.targetOverride)
+        ? params.targetOverride
+        : result.output.handoffTo && getMultiAgentDefinition(result.output.handoffTo)
+          ? result.output.handoffTo
+          : (agent.collaboratesWith[0] ?? "superviseur_blocages");
 
     const needsSupervisor = Boolean(
       (result.output.needsSupervisor || params.forceDebate) && !agent.isSupervisor,
@@ -734,36 +925,62 @@ export async function triggerAgentTask(params: {
       cacheHits: (agentStates[agent.id]?.cacheHits ?? 0) + (result.source === "cache" ? 1 : 0),
     });
 
-    const kind: InterAgentMessageKind = needsSupervisor
-      ? "debate"
-      : agent.isSupervisor
-        ? "supervisor"
-        : agent.isPublicBridge
-          ? "gateway"
-          : "handoff";
+    const kind: InterAgentMessageKind =
+      params.crisisPhase === "detection"
+        ? "alert"
+        : params.crisisPhase === "verification"
+          ? "conclusion"
+          : needsSupervisor
+            ? "debate"
+            : agent.isSupervisor
+              ? "supervisor"
+              : agent.isPublicBridge
+                ? "gateway"
+                : "handoff";
+
+    const msgStatus: InterAgentMessage["status"] =
+      params.crisisPhase === "verification" || params.crisisPhase === "remediation"
+        ? "resolved"
+        : needsSupervisor
+          ? "waiting"
+          : "delivered";
 
     const msg = recordInterAgentMessage({
       fromAgentId: agent.id,
       toAgentId: needsSupervisor ? "superviseur_blocages" : targetId,
       kind,
-      status: needsSupervisor ? "waiting" : "delivered",
-      title: needsSupervisor
-        ? `Escalade blocage → Superviseur`
-        : `${agent.shortName} → ${getMultiAgentDefinition(targetId)?.shortName ?? targetId}`,
+      status: msgStatus,
+      title: params.crisisStep
+        ? `[${params.crisisStep.phase.toUpperCase()}] ${agent.shortName} → ${getMultiAgentDefinition(targetId)?.shortName ?? targetId}`
+        : needsSupervisor
+          ? `Escalade blocage → Superviseur`
+          : `${agent.shortName} → ${getMultiAgentDefinition(targetId)?.shortName ?? targetId}`,
       payload: result.output.handoffMessage || result.output.conclusion,
       reasoning: result.output.reasoning,
+      receivedInput:
+        params.incomingMessage ||
+        params.customTask ||
+        `Déclenchement autonome (${agent.cluster}) sur télémétrie Nocturia`,
+      autonomousActions: result.output.autonomousActions,
+      structuredPacket: result.output.structuredPacket,
+      correlationId: params.correlationId,
+      crisisId: params.crisisId,
+      crisisPhase: params.crisisPhase,
       modelUsed: result.modelUsed,
       source: result.source,
       latencyMs: result.latencyMs,
+      queueWaitMs: result.queueWaitMs,
     });
 
     // If supervisor resolution is needed, run the Supervisor debate automatically!
     if (needsSupervisor && depth < 2) {
-      await sleep(160);
+      await sleep(110);
       await resolveWithSupervisor({
         blockedAgentId: agent.id,
         problemStatement: result.output.handoffMessage || result.output.conclusion,
         actorName: params.actorName,
+        correlationId: params.correlationId,
+        crisisId: params.crisisId,
       });
     } else if (params.allowChainedHandoff && depth < 1 && targetId !== agent.id) {
       const targetState = agentStates[targetId];
@@ -772,11 +989,12 @@ export async function triggerAgentTask(params: {
           status: "active",
           currentTask: `Réception de ${agent.shortName}`,
         });
-        await sleep(120);
+        await sleep(80);
         await triggerAgentTask({
           agentId: targetId,
           actorName: params.actorName,
           incomingMessage: msg.payload,
+          correlationId: params.correlationId,
           priority: "normal",
           allowChainedHandoff: false,
           depth: depth + 1,
@@ -810,6 +1028,8 @@ async function resolveWithSupervisor(params: {
   blockedAgentId: string;
   problemStatement: string;
   actorName: string;
+  correlationId?: string;
+  crisisId?: CrisisScenarioId;
 }): Promise<void> {
   const supervisor = getMultiAgentDefinition("superviseur_blocages");
   const blocked = getMultiAgentDefinition(params.blockedAgentId);
@@ -822,12 +1042,13 @@ async function resolveWithSupervisor(params: {
   });
 
   const telemetry = await fetchLiveNocturiaTelemetry();
+  const incoming = `Blocage remonté par ${blocked.name} (${blocked.id}) : ${params.problemStatement}`;
   const result = await callNvidiaForAgent({
     agent: supervisor,
     telemetry,
     priority: "critical",
-    customTask: `Débloquer ${blocked.name} : ${params.problemStatement}`,
-    incomingMessage: `Blocage remonté par ${blocked.name} (${blocked.id}) : ${params.problemStatement}`,
+    customTask: `Résoudre de manière autonome le blocage de ${blocked.name} : ${params.problemStatement}`,
+    incomingMessage: incoming,
   });
 
   updateAgentState(supervisor.id, {
@@ -849,12 +1070,18 @@ async function resolveWithSupervisor(params: {
     title: `Consensus Superviseur → ${blocked.shortName}`,
     payload: result.output.conclusion,
     reasoning: result.output.reasoning,
+    receivedInput: incoming,
+    autonomousActions: result.output.autonomousActions,
+    structuredPacket: result.output.structuredPacket,
+    correlationId: params.correlationId,
+    crisisId: params.crisisId,
+    crisisPhase: params.crisisId ? "remediation" : undefined,
     modelUsed: result.modelUsed,
     source: result.source,
     latencyMs: result.latencyMs,
+    queueWaitMs: result.queueWaitMs,
   });
 
-  // Also broadcast summary to Admin Executive Summary agent
   recordInterAgentMessage({
     fromAgentId: supervisor.id,
     toAgentId: "synthese_admin",
@@ -863,9 +1090,16 @@ async function resolveWithSupervisor(params: {
     title: `Conclusion enregistrée (${blocked.shortName})`,
     payload: result.output.handoffMessage || result.output.conclusion,
     reasoning: result.output.reasoning,
+    receivedInput: incoming,
+    autonomousActions: result.output.autonomousActions,
+    structuredPacket: result.output.structuredPacket,
+    correlationId: params.correlationId,
+    crisisId: params.crisisId,
+    crisisPhase: params.crisisId ? "resolved" : undefined,
     modelUsed: result.modelUsed,
     source: result.source,
     latencyMs: result.latencyMs,
+    queueWaitMs: result.queueWaitMs,
   });
 
   const supFinal = updateAgentState(supervisor.id, {
@@ -873,6 +1107,132 @@ async function resolveWithSupervisor(params: {
     currentTask: null,
   });
   void persistAgentStateBestEffort(supFinal);
+}
+
+/**
+ * Exécute une simulation de crise avec résolution 100% autonome par vagues parallèles.
+ * Les agents diagnostiquent, contiennent, corrigent et vérifient la résolution eux-mêmes.
+ */
+export async function runCrisisSimulation(
+  crisisId: CrisisScenarioId,
+  actorName: string,
+  options: { sync?: boolean } = {},
+): Promise<
+  | { ok: true; crisisRun: ActiveCrisisRun; messages: InterAgentMessage[] }
+  | { ok: false; error: string }
+> {
+  if (rpmQueue.isPaused()) {
+    return {
+      ok: false,
+      error: "L'orchestrateur est en pause globale. Réactivez-le pour simuler une crise.",
+    };
+  }
+
+  const scenario = getCrisisScenario(crisisId);
+  const allSteps = scenario.waves.flat();
+  const involvedAgentIds = [...new Set(allSteps.flatMap((s) => [s.agentId, s.targetAgentId]))];
+
+  // Ensure participating agents are unpaused so they can handle the emergency autonomously
+  for (const agentId of involvedAgentIds) {
+    if (agentStates[agentId]?.paused) {
+      updateAgentState(agentId, { paused: false, status: "idle" });
+    }
+  }
+
+  const runId = `crisis_${crisisId}_${Date.now()}`;
+  const runState: ActiveCrisisRun = {
+    runId,
+    crisisId: scenario.id,
+    title: scenario.title,
+    severity: scenario.severity,
+    status: "running",
+    phase: "detection",
+    startedAt: new Date().toISOString(),
+    completedAt: null,
+    stepsCompleted: 0,
+    totalSteps: allSteps.length,
+    involvedAgentIds,
+    autonomousResolutionSummary: null,
+  };
+  emitCrisisUpdate(runState);
+
+  const collectedMessages: InterAgentMessage[] = [];
+
+  const executeWaves = async () => {
+    let previousWaveSummary = `ALERTE CRISE SIMULÉE (${scenario.title}) : ${scenario.summary}`;
+
+    for (const wave of scenario.waves) {
+      if (rpmQueue.isPaused()) {
+        runState.status = "aborted";
+        runState.completedAt = new Date().toISOString();
+        runState.autonomousResolutionSummary =
+          "Simulation interrompue par une mise en pause globale de l'administrateur.";
+        emitCrisisUpdate(runState);
+        return;
+      }
+
+      const wavePhase = wave[0]?.phase ?? "containment";
+      runState.phase = wavePhase;
+      emitCrisisUpdate(runState);
+
+      // Run all agents inside the same wave IN PARALLEL for optimized transmission speed
+      const waveResults = await Promise.all(
+        wave.map((step) =>
+          triggerAgentTask({
+            agentId: step.agentId,
+            actorName,
+            customTask: step.objective,
+            incomingMessage: previousWaveSummary,
+            autonomousCrisisDirective: scenario.autonomousDirective,
+            crisisId: scenario.id,
+            crisisPhase: step.phase,
+            crisisStep: step,
+            correlationId: runId,
+            targetOverride: step.targetAgentId,
+            priority: step.priority,
+            forceDebate: step.forceSupervisor,
+            allowChainedHandoff: false,
+          }),
+        ),
+      );
+
+      const waveOutputs: string[] = [];
+      for (const res of waveResults) {
+        if (res.ok) {
+          collectedMessages.push(res.message);
+          runState.stepsCompleted += 1;
+          const fromName =
+            getMultiAgentDefinition(res.message.fromAgentId)?.shortName ?? res.message.fromAgentId;
+          waveOutputs.push(`[${fromName}] ${res.message.payload}`);
+        }
+      }
+      if (waveOutputs.length > 0) {
+        previousWaveSummary = waveOutputs.join(" || ");
+      }
+      emitCrisisUpdate(runState);
+
+      if (!options.sync) {
+        await sleep(95);
+      }
+    }
+
+    const lastMsg = collectedMessages[collectedMessages.length - 1];
+    runState.status = "resolved";
+    runState.phase = "resolved";
+    runState.completedAt = new Date().toISOString();
+    runState.autonomousResolutionSummary =
+      lastMsg?.payload ??
+      `Crise « ${scenario.title} » entièrement diagnostiquée, contenue et résolue de manière autonome par ${involvedAgentIds.length} agents IA.`;
+    emitCrisisUpdate(runState);
+  };
+
+  if (options.sync) {
+    await executeWaves();
+    return { ok: true, crisisRun: { ...runState }, messages: collectedMessages };
+  }
+
+  void executeWaves();
+  return { ok: true, crisisRun: { ...runState }, messages: collectedMessages };
 }
 
 export async function runCollaborativeScenario(
@@ -883,98 +1243,122 @@ export async function runCollaborativeScenario(
     return { ok: false, error: "L'orchestrateur est en pause globale." };
   }
 
-  const chains: Record<
+  const correlationId = `scenario_${scenarioId}_${Date.now()}`;
+  const wavesByScenario: Record<
     CollaborativeScenarioId,
-    Array<{ agentId: string; task: string; forceDebate?: boolean; priority: QueuePriority }>
+    Array<Array<{ agentId: string; task: string; forceDebate?: boolean; priority: QueuePriority }>>
   > = {
     veille_to_gateway: [
-      {
-        agentId: "veille_nouveautes",
-        task: "Détecte les prochaines sorties d'épisodes et transmet au Planning et à Recommandation.",
-        priority: "high",
-      },
-      {
-        agentId: "analyse_tendances",
-        task: "Croise les animés les plus populaires du moment avec les nouvelles sorties.",
-        priority: "high",
-      },
-      {
-        agentId: "recommandation_notif",
-        task: "Prépare des notifications et suggestions « Cet animé pourrait te plaire ».",
-        priority: "normal",
-      },
-      {
-        agentId: "anti_spoiler",
-        task: "Vérifie l'absence totale de spoilers dans les recommandations et synopsis.",
-        priority: "high",
-      },
-      {
-        agentId: "passerelle_publique",
-        task: "Met à jour le cache lecture seule de la Bulle IA publique.",
-        priority: "high",
-      },
+      [
+        {
+          agentId: "veille_nouveautes",
+          task: "Détecte les prochaines sorties d'épisodes et transmet au Planning et à Recommandation.",
+          priority: "high",
+        },
+        {
+          agentId: "analyse_tendances",
+          task: "Croise les animés les plus populaires du moment avec les nouvelles sorties.",
+          priority: "high",
+        },
+      ],
+      [
+        {
+          agentId: "recommandation_notif",
+          task: "Prépare des notifications et suggestions « Cet animé pourrait te plaire ».",
+          priority: "normal",
+        },
+        {
+          agentId: "anti_spoiler",
+          task: "Vérifie l'absence totale de spoilers dans les recommandations et synopsis.",
+          priority: "high",
+        },
+      ],
+      [
+        {
+          agentId: "passerelle_publique",
+          task: "Met à jour le cache lecture seule de la Bulle IA publique.",
+          priority: "high",
+        },
+      ],
     ],
     supervisor_debate: [
-      {
-        agentId: "verification_flux",
-        task: "Conflit détecté sur un flux vidéo miroir et latence élevée — demande d'arbitrage au Superviseur.",
-        forceDebate: true,
-        priority: "critical",
-      },
-      {
-        agentId: "sante_api_latence",
-        task: "Confirme la latence des API AniList/HeiwaStream suite au consensus Superviseur.",
-        priority: "high",
-      },
-      {
-        agentId: "optimisation_quotas",
-        task: "Vérifie la marge restante sur le quota strict 40 RPM NVIDIA NIM.",
-        priority: "high",
-      },
+      [
+        {
+          agentId: "verification_flux",
+          task: "Conflit détecté sur un flux vidéo miroir et latence élevée — demande d'arbitrage au Superviseur.",
+          forceDebate: true,
+          priority: "critical",
+        },
+      ],
+      [
+        {
+          agentId: "sante_api_latence",
+          task: "Confirme la latence des API AniList/HeiwaStream suite au consensus Superviseur.",
+          priority: "high",
+        },
+        {
+          agentId: "optimisation_quotas",
+          task: "Vérifie la marge restante sur le quota strict 40 RPM NVIDIA NIM.",
+          priority: "high",
+        },
+      ],
     ],
     security_bubble_audit: [
-      {
-        agentId: "moderation_securite",
-        task: "Inspecte les incidents IA récents (Dangereux/Avertissement/Attention).",
-        priority: "critical",
-      },
-      {
-        agentId: "bouclier_vpn",
-        task: "Vérifie la corrélation IP/VPN/empreintes des comptes suspendus.",
-        priority: "high",
-      },
-      {
-        agentId: "audit_failles",
-        task: "Audite le cloisonnement de la Bulle IA et les tentatives d'injection de prompt.",
-        priority: "critical",
-      },
-      {
-        agentId: "synthese_admin",
-        task: "Compile le briefing sécurité pour l'équipe Nocturia.",
-        priority: "normal",
-      },
+      [
+        {
+          agentId: "moderation_securite",
+          task: "Inspecte les incidents IA récents (Dangereux/Avertissement/Attention).",
+          priority: "critical",
+        },
+        {
+          agentId: "bouclier_vpn",
+          task: "Vérifie la corrélation IP/VPN/empreintes des comptes suspendus.",
+          priority: "high",
+        },
+        {
+          agentId: "audit_failles",
+          task: "Audite le cloisonnement de la Bulle IA et les tentatives d'injection de prompt.",
+          priority: "critical",
+        },
+      ],
+      [
+        {
+          agentId: "synthese_admin",
+          task: "Compile le briefing sécurité pour l'équipe Nocturia.",
+          priority: "normal",
+        },
+      ],
     ],
   };
 
-  const steps = chains[scenarioId];
+  const waves = wavesByScenario[scenarioId];
   let stepsRun = 0;
   let lastPayload = "";
-  for (const step of steps) {
+  for (const wave of waves) {
     if (rpmQueue.isPaused()) break;
-    const res = await triggerAgentTask({
-      agentId: step.agentId,
-      actorName,
-      customTask: step.task,
-      incomingMessage: lastPayload || undefined,
-      priority: step.priority,
-      forceDebate: step.forceDebate,
-      allowChainedHandoff: false,
-    });
-    if (res.ok) {
-      stepsRun += 1;
-      lastPayload = res.message.payload;
+    const results = await Promise.all(
+      wave.map((step) =>
+        triggerAgentTask({
+          agentId: step.agentId,
+          actorName,
+          customTask: step.task,
+          incomingMessage: lastPayload || undefined,
+          correlationId,
+          priority: step.priority,
+          forceDebate: step.forceDebate,
+          allowChainedHandoff: false,
+        }),
+      ),
+    );
+    const waveSummaries: string[] = [];
+    for (const res of results) {
+      if (res.ok) {
+        stepsRun += 1;
+        waveSummaries.push(res.message.payload);
+      }
     }
-    await sleep(90);
+    if (waveSummaries.length > 0) lastPayload = waveSummaries.join(" | ");
+    await sleep(65);
   }
   return { ok: true, stepsRun };
 }
@@ -990,36 +1374,34 @@ export async function startAllAgentsCycle(actorName: string): Promise<{
     }
   }
 
-  // Launch a curated wave across all 5 clusters (10 agents staggered, well within 40 RPM budget)
-  const waveIds = [
-    "veille_nouveautes",
-    "analyse_tendances",
-    "recommandation_notif",
-    "metadonnees_synopsis",
-    "anti_spoiler",
-    "verification_flux",
-    "sante_api_latence",
-    "moderation_securite",
-    "optimisation_quotas",
-    "passerelle_publique",
-    "synthese_admin",
+  // Parallelized waves of 3 across all 5 clusters (11 agents total, 3x faster & well under 40 RPM)
+  const waves: string[][] = [
+    ["veille_nouveautes", "analyse_tendances", "moderation_securite"],
+    ["recommandation_notif", "metadonnees_synopsis", "verification_flux"],
+    ["anti_spoiler", "sante_api_latence", "optimisation_quotas"],
+    ["passerelle_publique", "synthese_admin"],
   ];
+  const correlationId = `wave_global_${Date.now()}`;
 
-  // Run asynchronously in background so the HTTP control response returns promptly while SSE streams live activity!
   void (async () => {
-    for (const agentId of waveIds) {
+    for (const batch of waves) {
       if (rpmQueue.isPaused()) break;
-      await triggerAgentTask({
-        agentId,
-        actorName,
-        priority: agentId === "moderation_securite" ? "high" : "normal",
-        allowChainedHandoff: false,
-      });
-      await sleep(140);
+      await Promise.all(
+        batch.map((agentId) =>
+          triggerAgentTask({
+            agentId,
+            actorName,
+            correlationId,
+            priority: agentId === "moderation_securite" ? "high" : "normal",
+            allowChainedHandoff: false,
+          }),
+        ),
+      );
+      await sleep(80);
     }
   })();
 
-  return { ok: true, scheduled: waveIds.length };
+  return { ok: true, scheduled: waves.flat().length };
 }
 
 export function pauseAllAgents(): MultiAgentSnapshot {
@@ -1085,6 +1467,7 @@ export function getMultiAgentSnapshot(): MultiAgentSnapshot {
     states: { ...agentStates },
     edges: MULTI_AGENT_EDGES,
     logs: messageLogs.slice(0, MAX_LOGS),
+    activeCrisis: activeCrisisRun ? { ...activeCrisisRun } : null,
     bubbleStats: { ...bubbleStats },
   };
 }

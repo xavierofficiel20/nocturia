@@ -96,6 +96,37 @@ export interface InterAgentMessage {
   source: "nvidia-nim" | "cache" | "local-telemetry";
   latencyMs: number;
   sandboxFiltered?: boolean;
+  /** Identifiant de corrélation regroupant tous les échanges d'une même crise ou vague. */
+  correlationId?: string;
+  /** Identifiant de la simulation de crise associée, si applicable. */
+  crisisId?: string;
+  /** Phase autonome de résolution de crise. */
+  crisisPhase?: "detection" | "containment" | "remediation" | "verification" | "resolved";
+  /** Contexte / message exact reçu en entrée par l'agent émetteur avant sa réflexion. */
+  receivedInput?: string;
+  /** Actions concrètes exécutées de façon autonome par l'IA pour résoudre l'incident. */
+  autonomousActions?: string[];
+  /** Paquet structuré (en-têtes protocole + métriques) transmis entre les deux agents. */
+  structuredPacket?: Record<string, string | number | boolean>;
+  /** Taille exacte du paquet transmis en octets (optimisation des transmissions). */
+  payloadBytes?: number;
+  /** Temps d'attente en file 40 RPM avant exécution (ms). */
+  queueWaitMs?: number;
+}
+
+export interface ActiveCrisisRun {
+  runId: string;
+  crisisId: string;
+  title: string;
+  severity: "critical" | "high" | "medium";
+  status: "running" | "resolved" | "aborted";
+  phase: "detection" | "containment" | "remediation" | "verification" | "resolved";
+  startedAt: string;
+  completedAt: string | null;
+  stepsCompleted: number;
+  totalSteps: number;
+  involvedAgentIds: string[];
+  autonomousResolutionSummary: string | null;
 }
 
 export interface RpmTelemetry {
@@ -128,6 +159,7 @@ export interface MultiAgentSnapshot {
   states: Record<string, AgentNodeRuntimeState>;
   edges: MultiAgentEdge[];
   logs: InterAgentMessage[];
+  activeCrisis: ActiveCrisisRun | null;
   bubbleStats: {
     totalPublicQueries: number;
     blockedInjections: number;
@@ -140,6 +172,7 @@ export type MultiAgentStreamEvent =
   | { type: "state"; agentId: string; state: AgentNodeRuntimeState; rpm: RpmTelemetry }
   | { type: "message"; message: InterAgentMessage; rpm: RpmTelemetry }
   | { type: "rpm"; rpm: RpmTelemetry; globalPaused: boolean }
+  | { type: "crisis"; crisis: ActiveCrisisRun; rpm: RpmTelemetry }
   | { type: "heartbeat"; at: string };
 
 export const AGENT_CLUSTER_LABELS: Record<AgentClusterId, string> = {

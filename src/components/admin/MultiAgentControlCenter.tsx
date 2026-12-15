@@ -1,61 +1,74 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
-  ArrowRight,
   Brain,
+  CheckCircle2,
   Cpu,
-  Filter,
+  Database,
+  EyeOff,
+  Flame,
   GitBranch,
+  Globe,
   Grid,
+  Layers,
   Loader2,
   Network,
   Pause,
   Play,
   RefreshCw,
-  Search,
-  ShieldCheck,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  Video,
   Zap,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import {
+  CRISIS_PHASE_LABELS,
+  CRISIS_SCENARIOS,
+  type CrisisScenarioId,
+} from "@/lib/multi-agent-crises";
 import {
   AGENT_CLUSTER_LABELS,
   AGENT_STATUS_META,
   MULTI_AGENT_DEFINITIONS,
   MULTI_AGENT_EDGES,
   createInitialAgentState,
+  type ActiveCrisisRun,
   type AgentClusterId,
   type AgentNodeRuntimeState,
   type InterAgentMessage,
   type InterAgentMessageKind,
   type MultiAgentSnapshot,
   type MultiAgentStreamEvent,
+  type RpmTelemetry,
 } from "@/lib/multi-agent-registry";
 import { MultiAgentGraphCanvas, type ActiveFlowParticle } from "./MultiAgentGraphCanvas";
+import { MultiAgentLogFeed } from "./MultiAgentLogFeed";
 
 interface MultiAgentControlCenterProps {
   onNotify?: (message: string, type?: "success" | "error") => void;
 }
-
-const KIND_LABELS: Record<InterAgentMessageKind, string> = {
-  handoff: "Transmission",
-  debate: "Débat / Blocage",
-  supervisor: "Arbitrage Superviseur",
-  conclusion: "Conclusion",
-  alert: "Alerte Sécurité",
-  gateway: "Passerelle Bulle",
-};
 
 const KIND_COLORS: Record<InterAgentMessageKind, string> = {
   handoff: "#38bdf8",
   debate: "#f59e0b",
   supervisor: "#10b981",
   conclusion: "#a78bfa",
-  alert: "#ef4444",
+  alert: "#f43f5e",
   gateway: "#38bdf8",
+};
+
+const CRISIS_ICONS: Record<CrisisScenarioId, typeof ShieldAlert> = {
+  db_intrusion: Database,
+  security_breach: ShieldAlert,
+  ddos_api_surge: Flame,
+  stream_outage: Video,
+  vpn_ban_evasion: ShieldCheck,
+  catalog_corruption: Layers,
+  spoiler_leak: EyeOff,
+  seo_deindexation: Globe,
 };
 
 function createFallbackSnapshot(): MultiAgentSnapshot {
@@ -83,6 +96,7 @@ function createFallbackSnapshot(): MultiAgentSnapshot {
     ),
     edges: MULTI_AGENT_EDGES,
     logs: [],
+    activeCrisis: null,
     bubbleStats: {
       totalPublicQueries: 0,
       blockedInjections: 0,
@@ -91,14 +105,34 @@ function createFallbackSnapshot(): MultiAgentSnapshot {
   };
 }
 
-function formatClock(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "--:--:--";
-  return d.toLocaleTimeString("fr-FR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+interface PendingSseBatch {
+  snapshot?: Partial<MultiAgentSnapshot>;
+  states: Record<string, AgentNodeRuntimeState>;
+  messages: InterAgentMessage[];
+  rpm?: RpmTelemetry;
+  globalPaused?: boolean;
+  crisis?: ActiveCrisisRun;
+}
+
+function mergeSnapshot(
+  prev: MultiAgentSnapshot,
+  incoming?: Partial<MultiAgentSnapshot> | null,
+): MultiAgentSnapshot {
+  if (!incoming) return prev;
+  return {
+    ...prev,
+    ...incoming,
+    agents:
+      Array.isArray(incoming.agents) && incoming.agents.length > 0 ? incoming.agents : prev.agents,
+    edges: Array.isArray(incoming.edges) && incoming.edges.length > 0 ? incoming.edges : prev.edges,
+    states: incoming.states ? { ...prev.states, ...incoming.states } : prev.states,
+    logs: Array.isArray(incoming.logs) ? incoming.logs : prev.logs,
+    rpm: incoming.rpm ? { ...prev.rpm, ...incoming.rpm } : prev.rpm,
+    bubbleStats: incoming.bubbleStats
+      ? { ...prev.bubbleStats, ...incoming.bubbleStats }
+      : prev.bubbleStats,
+    activeCrisis: incoming.activeCrisis !== undefined ? incoming.activeCrisis : prev.activeCrisis,
+  };
 }
 
 export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterProps) {
@@ -111,37 +145,86 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
   const [viewMode, setViewMode] = useState<"graph" | "matrix">("graph");
   const [zoom, setZoom] = useState<number>(1);
   const [customTask, setCustomTask] = useState("");
-
-  // Live Log Filters
-  const [logAgentFilter, setLogAgentFilter] = useState<string>("all");
-  const [logKindFilter, setLogKindFilter] = useState<"all" | InterAgentMessageKind>("all");
-  const [logStatusFilter, setLogStatusFilter] = useState<"all" | InterAgentMessage["status"]>(
-    "all",
-  );
-  const [logSearch, setLogSearch] = useState("");
-  const [expandedReasoningId, setExpandedReasoningId] = useState<string | null>(null);
+  const [crisisLogFilter, setCrisisLogFilter] = useState<string>("all");
 
   // Active animated particles along graph edges
   const [activeFlows, setActiveFlows] = useState<ActiveFlowParticle[]>([]);
   const flowTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  const pushAnimatedFlow = useCallback((msg: InterAgentMessage) => {
-    const flowId = `${msg.id}_${Math.random().toString(36).slice(2, 6)}`;
-    const flow: ActiveFlowParticle = {
-      id: flowId,
+  // 60ms coalescing buffer for SSE bursts (prevents render storms during parallel waves)
+  const pendingBatchRef = useRef<PendingSseBatch>({ states: {}, messages: [] });
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pushAnimatedFlows = useCallback((msgs: InterAgentMessage[]) => {
+    if (msgs.length === 0) return;
+    const newFlows: ActiveFlowParticle[] = msgs.slice(0, 6).map((msg) => ({
+      id: `${msg.id}_${Math.random().toString(36).slice(2, 6)}`,
       from: msg.fromAgentId,
       to: msg.toAgentId,
       color: KIND_COLORS[msg.kind] ?? "#38bdf8",
       label: msg.title,
       kind: msg.kind,
-    };
-    setActiveFlows((prev) => [flow, ...prev].slice(0, 8));
-    const timer = setTimeout(() => {
-      setActiveFlows((prev) => prev.filter((item) => item.id !== flowId));
-      flowTimersRef.current.delete(flowId);
-    }, 3400);
-    flowTimersRef.current.set(flowId, timer);
+    }));
+
+    setActiveFlows((prev) => [...newFlows, ...prev].slice(0, 10));
+
+    for (const flow of newFlows) {
+      const timer = setTimeout(() => {
+        setActiveFlows((prev) => prev.filter((item) => item.id !== flow.id));
+        flowTimersRef.current.delete(flow.id);
+      }, 3000);
+      flowTimersRef.current.set(flow.id, timer);
+    }
   }, []);
+
+  const flushPendingSseBatch = useCallback(() => {
+    flushTimerRef.current = null;
+    const batch = pendingBatchRef.current;
+    const hasStates = Object.keys(batch.states).length > 0;
+    const hasMessages = batch.messages.length > 0;
+    if (!batch.snapshot && !hasStates && !hasMessages && !batch.rpm && !batch.crisis) {
+      return;
+    }
+
+    const committed = batch;
+    pendingBatchRef.current = { states: {}, messages: [] };
+
+    if (committed.snapshot) {
+      setSnapshot((prev) => mergeSnapshot(prev, committed.snapshot));
+      setLoading(false);
+    } else {
+      setSnapshot((prev) => {
+        let nextLogs = prev.logs;
+        if (committed.messages.length > 0) {
+          const existingIds = new Set(prev.logs.map((l) => l.id));
+          const uniqueIncoming = committed.messages.filter((m) => !existingIds.has(m.id));
+          if (uniqueIncoming.length > 0) {
+            nextLogs = [...uniqueIncoming.reverse(), ...prev.logs].slice(0, 220);
+          }
+        }
+        return {
+          ...prev,
+          rpm: committed.rpm ?? prev.rpm,
+          globalPaused:
+            typeof committed.globalPaused === "boolean"
+              ? committed.globalPaused
+              : (committed.rpm?.globalPaused ?? prev.globalPaused),
+          states: hasStates ? { ...prev.states, ...committed.states } : prev.states,
+          logs: nextLogs,
+          activeCrisis: committed.crisis ?? prev.activeCrisis,
+        };
+      });
+    }
+
+    if (committed.messages.length > 0) {
+      pushAnimatedFlows(committed.messages);
+    }
+  }, [pushAnimatedFlows]);
+
+  const scheduleSseFlush = useCallback(() => {
+    if (flushTimerRef.current !== null) return;
+    flushTimerRef.current = setTimeout(flushPendingSseBatch, 55);
+  }, [flushPendingSseBatch]);
 
   const fetchSnapshot = useCallback(async () => {
     try {
@@ -149,7 +232,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
       if (!res.ok) return;
       const data = (await res.json()) as { ok?: boolean; snapshot?: MultiAgentSnapshot };
       if (data.ok && data.snapshot) {
-        setSnapshot(data.snapshot);
+        setSnapshot((prev) => mergeSnapshot(prev, data.snapshot));
       }
     } finally {
       setLoading(false);
@@ -160,7 +243,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
     void fetchSnapshot();
   }, [fetchSnapshot]);
 
-  // Real-time SSE connection for live agent status, RPM gauge & reasoning feed
+  // Real-time SSE connection with 55ms batch coalescing for buttery 60fps updates
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     const timers = flowTimersRef.current;
@@ -173,36 +256,26 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
     source.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data) as MultiAgentStreamEvent;
+        const batch = pendingBatchRef.current;
         if (parsed.type === "snapshot") {
-          setSnapshot(parsed.snapshot);
-          setLoading(false);
+          batch.snapshot = parsed.snapshot;
         } else if (parsed.type === "state") {
-          setSnapshot((prev) => ({
-            ...prev,
-            rpm: parsed.rpm,
-            globalPaused: parsed.rpm.globalPaused,
-            states: {
-              ...prev.states,
-              [parsed.agentId]: parsed.state,
-            },
-          }));
+          batch.states[parsed.agentId] = parsed.state;
+          batch.rpm = parsed.rpm;
+          batch.globalPaused = parsed.rpm.globalPaused;
         } else if (parsed.type === "message") {
-          setSnapshot((prev) => {
-            const exists = prev.logs.some((l) => l.id === parsed.message.id);
-            return {
-              ...prev,
-              rpm: parsed.rpm,
-              logs: exists ? prev.logs : [parsed.message, ...prev.logs].slice(0, 180),
-            };
-          });
-          pushAnimatedFlow(parsed.message);
+          batch.messages.push(parsed.message);
+          batch.rpm = parsed.rpm;
         } else if (parsed.type === "rpm") {
-          setSnapshot((prev) => ({
-            ...prev,
-            rpm: parsed.rpm,
-            globalPaused: parsed.globalPaused,
-          }));
+          batch.rpm = parsed.rpm;
+          batch.globalPaused = parsed.globalPaused;
+        } else if (parsed.type === "crisis") {
+          batch.crisis = parsed.crisis;
+          batch.rpm = parsed.rpm;
+        } else {
+          return;
         }
+        scheduleSseFlush();
       } catch {
         /* Ignore malformed heartbeat */
       }
@@ -214,12 +287,16 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
 
     return () => {
       source.close();
+      if (flushTimerRef.current !== null) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
       for (const timer of timers.values()) {
         clearTimeout(timer);
       }
       timers.clear();
     };
-  }, [pushAnimatedFlow]);
+  }, [scheduleSseFlush]);
 
   const runGlobalControl = async (
     action: "start_all" | "pause_all" | "resume_all" | "purge_queue" | "run_scenario",
@@ -245,10 +322,10 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
         onNotify?.(data.error ?? "Action impossible sur l'orchestrateur.", "error");
         return;
       }
-      if (data.snapshot) setSnapshot(data.snapshot);
+      if (data.snapshot) setSnapshot((prev) => mergeSnapshot(prev, data.snapshot));
       if (action === "start_all") {
         onNotify?.(
-          `Cycle multi-agents lancé (${data.scheduled ?? 0} agents planifiés sous 40 RPM).`,
+          `Vagues parallèles lancées (${data.scheduled ?? 0} agents planifiés sous 40 RPM).`,
         );
       } else if (action === "pause_all") {
         onNotify?.("Pause globale activée sur l'ensemble du réseau.");
@@ -263,6 +340,41 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
       setBusyAction(null);
     }
   };
+
+  const runCrisis = useCallback(
+    async (crisisId: CrisisScenarioId) => {
+      setBusyAction(`crisis:${crisisId}`);
+      try {
+        const res = await fetch("/api/admin/agents/control", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "run_crisis", crisisId }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          crisisRun?: ActiveCrisisRun;
+          snapshot?: MultiAgentSnapshot;
+        };
+        if (!res.ok || !data.ok) {
+          onNotify?.(data.error ?? "Impossible de lancer la simulation de crise.", "error");
+          return;
+        }
+        if (data.snapshot) {
+          setSnapshot((prev) => mergeSnapshot(prev, data.snapshot));
+        } else if (data.crisisRun) {
+          setSnapshot((prev) => ({ ...prev, activeCrisis: data.crisisRun ?? null }));
+        }
+        onNotify?.(
+          `Simulation lancée : ${data.crisisRun?.title ?? crisisId} — Les agents IA résolvent l'incident en autonomie.`,
+        );
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [onNotify],
+  );
 
   const runNodeAction = async (
     agentId: string,
@@ -290,8 +402,8 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
         onNotify?.(data.error ?? "Action refusée sur cet agent.", "error");
         return;
       }
-      if (data.snapshot) setSnapshot(data.snapshot);
-      if (data.message) pushAnimatedFlow(data.message);
+      if (data.snapshot) setSnapshot((prev) => mergeSnapshot(prev, data.snapshot));
+      if (data.message) pushAnimatedFlows([data.message]);
       if (action === "trigger" || action === "debate") setCustomTask("");
       onNotify?.(
         action === "pause"
@@ -316,26 +428,10 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
   const selectedState: AgentNodeRuntimeState =
     snapshot.states[selectedAgent.id] ?? createInitialAgentState(selectedAgent.id);
 
-  const filteredLogs = useMemo(() => {
-    const q = logSearch.trim().toLowerCase();
-    return snapshot.logs.filter((log) => {
-      if (
-        logAgentFilter !== "all" &&
-        log.fromAgentId !== logAgentFilter &&
-        log.toAgentId !== logAgentFilter
-      ) {
-        return false;
-      }
-      if (logKindFilter !== "all" && log.kind !== logKindFilter) return false;
-      if (logStatusFilter !== "all" && log.status !== logStatusFilter) return false;
-      if (q) {
-        const hay =
-          `${log.title} ${log.payload} ${log.reasoning} ${log.fromAgentId} ${log.toAgentId} ${log.modelUsed}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [snapshot.logs, logAgentFilter, logKindFilter, logStatusFilter, logSearch]);
+  const crisisAgentIdSet = useMemo(() => {
+    if (!snapshot.activeCrisis || snapshot.activeCrisis.status !== "running") return undefined;
+    return new Set(snapshot.activeCrisis.involvedAgentIds);
+  }, [snapshot.activeCrisis]);
 
   const rpmRatioPct = Math.min(
     100,
@@ -356,8 +452,20 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
     return { active, waiting, paused, error };
   }, [snapshot.states]);
 
+  const handleLaunchFirstCrisis = useCallback(() => {
+    void runCrisis("db_intrusion");
+  }, [runCrisis]);
+
+  const activeCrisis = snapshot.activeCrisis;
+  const crisisProgressPct = activeCrisis
+    ? Math.min(
+        100,
+        Math.round((activeCrisis.stepsCompleted / Math.max(1, activeCrisis.totalSteps)) * 100),
+      )
+    : 0;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header & Global Controls */}
       <section className="rounded-xl border border-white/[0.08] bg-[#101016] p-4 sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
@@ -367,7 +475,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
                 <span
                   className={`h-2 w-2 rounded-full ${streamConnected ? "bg-emerald-400" : "bg-amber-400"}`}
                 />
-                {streamConnected ? "Flux temps réel SSE actif" : "Synchronisation HTTP"}
+                {streamConnected ? "Flux SSE coalescé actif" : "Synchronisation HTTP"}
               </span>
               <span className="text-zinc-700">·</span>
               <span>
@@ -375,9 +483,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
                 <strong
                   className={snapshot.nvidiaConfigured ? "text-emerald-300" : "text-amber-300"}
                 >
-                  {snapshot.nvidiaConfigured
-                    ? "Connecté"
-                    : "Clé serveur absente (télémétrie locale)"}
+                  {snapshot.nvidiaConfigured ? "Connecté" : "Mode télémétrie autonome"}
                 </strong>
               </span>
               <span className="text-zinc-700">·</span>
@@ -392,8 +498,8 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
               Centre de Contrôle &amp; Orchestrateur Multi-Agents ({snapshot.agents.length} agents)
             </h2>
             <p className="text-xs text-zinc-400">
-              Supervision en direct de l&apos;écosystème autonome Nocturia, routage inter-agents,
-              arbitrage Superviseur et garde-fou strict 40 RPM.
+              Vagues parallèles optimisées, simulation de crises à résolution 100% autonome par les
+              IA et journal complet des transmissions sous 40 RPM.
             </p>
           </div>
 
@@ -527,21 +633,19 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
                 Sandbox ON
               </span>
             </div>
-            <p className="mt-2 font-mono text-[11px] tabular-nums text-zinc-400">
+            <p className="mt-2 truncate font-mono text-[11px] tabular-nums text-zinc-400">
               Requêtes publiques : {snapshot.bubbleStats.totalPublicQueries}
             </p>
-            <p className="mt-1 font-mono text-[11px] tabular-nums text-zinc-500">
+            <p className="mt-1 truncate font-mono text-[11px] tabular-nums text-zinc-500">
               Injections bloquées : {snapshot.bubbleStats.blockedInjections}
             </p>
           </div>
         </div>
 
-        {/* Collaborative Scenarios Bar */}
+        {/* Collaborative Routines & View Switch */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
-              Scénarios collaboratifs
-            </span>
+            <span className="text-xs font-medium text-zinc-500">Routines collaboratives</span>
             <button
               type="button"
               disabled={busyAction !== null || snapshot.globalPaused}
@@ -553,7 +657,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              <span>Veille → Recommandation → Passerelle</span>
+              <span>Veille → Reco → Passerelle</span>
             </button>
             <button
               type="button"
@@ -566,18 +670,18 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
               ) : (
                 <Brain className="h-3.5 w-3.5" />
               )}
-              <span>Débat Superviseur (Blocage Flux)</span>
+              <span>Débat Superviseur</span>
             </button>
             <button
               type="button"
               disabled={busyAction !== null || snapshot.globalPaused}
               onClick={() => void runGlobalControl("run_scenario", "security_bubble_audit")}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.08] disabled:opacity-50"
             >
               {busyAction === "security_bubble_audit" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <ShieldAlert className="h-3.5 w-3.5" />
+                <ShieldCheck className="h-3.5 w-3.5" />
               )}
               <span>Audit Sécurité &amp; Bulle</span>
             </button>
@@ -587,7 +691,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
             <button
               type="button"
               onClick={() => setViewMode("graph")}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium ${
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium ${
                 viewMode === "graph"
                   ? "bg-white/[0.12] text-white"
                   : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
@@ -599,7 +703,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
             <button
               type="button"
               onClick={() => setViewMode("matrix")}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium ${
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium ${
                 viewMode === "matrix"
                   ? "bg-white/[0.12] text-white"
                   : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
@@ -610,6 +714,130 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
             </button>
           </div>
         </div>
+      </section>
+
+      {/* Crisis Simulation Command Deck (Autonomous AI Self-Healing) */}
+      <section className="rounded-xl border border-rose-500/20 bg-[#101016] p-4 sm:p-5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+              <ShieldAlert className="h-4 w-4 text-rose-400" />
+              <span>Simulations de Crise — Résolution 100% Autonome par les IA</span>
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Déclenchez un incident critique : les agents s&apos;auto-organisent par vagues
+              parallèles pour détecter, contenir, corriger et valider le retour à la normale sans
+              action humaine.
+            </p>
+          </div>
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
+            {CRISIS_SCENARIOS.length} scénarios d&apos;urgence · Parallélisation active
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {CRISIS_SCENARIOS.map((crisis) => {
+            const Icon = CRISIS_ICONS[crisis.id] ?? ShieldAlert;
+            const isLaunching = busyAction === `crisis:${crisis.id}`;
+            const isCurrentlyRunning =
+              activeCrisis?.status === "running" && activeCrisis.crisisId === crisis.id;
+            const toneClass =
+              crisis.severity === "critical"
+                ? "border-rose-500/30 bg-rose-500/[0.08] text-rose-200 hover:bg-rose-500/[0.16]"
+                : crisis.severity === "high"
+                  ? "border-amber-500/30 bg-amber-500/[0.08] text-amber-200 hover:bg-amber-500/[0.16]"
+                  : "border-sky-500/30 bg-sky-500/[0.08] text-sky-200 hover:bg-sky-500/[0.16]";
+
+            return (
+              <button
+                key={crisis.id}
+                type="button"
+                title={crisis.summary}
+                disabled={busyAction !== null || snapshot.globalPaused}
+                onClick={() => void runCrisis(crisis.id)}
+                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-45 ${toneClass}`}
+              >
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 truncate text-xs font-semibold">
+                    {isLaunching || isCurrentlyRunning ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    ) : (
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">{crisis.shortLabel}</span>
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] text-zinc-400">
+                    {crisis.category} · {crisis.waves.flat().length} étapes IA
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Live Autonomous Crisis Resolution Tracker */}
+        {activeCrisis ? (
+          <div
+            className={`mt-3 rounded-lg border p-3 text-xs ${
+              activeCrisis.status === "resolved"
+                ? "border-emerald-500/30 bg-emerald-500/[0.06]"
+                : activeCrisis.status === "aborted"
+                  ? "border-amber-500/30 bg-amber-500/[0.06]"
+                  : "border-rose-500/35 bg-rose-500/[0.08]"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeCrisis.status === "resolved" ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <Loader2 className="h-4 w-4 animate-spin text-rose-400" />
+                )}
+                <span className="font-semibold text-white">{activeCrisis.title}</span>
+                <span className="text-zinc-500">·</span>
+                <span
+                  className={
+                    activeCrisis.status === "resolved"
+                      ? "font-semibold text-emerald-300"
+                      : "font-semibold text-rose-300"
+                  }
+                >
+                  {CRISIS_PHASE_LABELS[activeCrisis.phase]}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-[11px] tabular-nums text-zinc-300">
+                  {activeCrisis.stepsCompleted} / {activeCrisis.totalSteps} étapes ·{" "}
+                  {activeCrisis.involvedAgentIds.length} agents mobilisés
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCrisisLogFilter(activeCrisis.crisisId)}
+                  className="whitespace-nowrap rounded-md border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-white hover:bg-white/[0.12]"
+                >
+                  Voir logs de cette crise
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  activeCrisis.status === "resolved" ? "bg-emerald-400" : "bg-rose-400"
+                }`}
+                style={{ width: `${crisisProgressPct}%` }}
+              />
+            </div>
+
+            {activeCrisis.autonomousResolutionSummary ? (
+              <p className="mt-2 text-[11px] leading-relaxed text-zinc-200">
+                <strong className="text-emerald-300">Bilan autonome : </strong>
+                {activeCrisis.autonomousResolutionSummary}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {/* Main Split Workspace: Interactive Nodal Graph + Node Inspector */}
@@ -686,6 +914,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
               selectedAgentId={selectedAgent.id}
               clusterFilter={clusterFilter}
               activeFlows={activeFlows}
+              crisisAgentIds={crisisAgentIdSet}
               zoom={zoom}
               onSelectAgent={setSelectedAgentId}
             />
@@ -695,10 +924,10 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
                 <thead>
                   <tr className="border-b border-white/[0.08] text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
                     <th className="px-3.5 py-2.5">Agent</th>
-                    <th className="px-3 py-2.5">Modèle NVIDIA NIM</th>
-                    <th className="px-3 py-2.5">Statut</th>
-                    <th className="px-3 py-2.5 text-right">Cycles</th>
-                    <th className="px-3 py-2.5 text-right">Latence</th>
+                    <th className="px-3.5 py-2.5">Modèle NVIDIA NIM</th>
+                    <th className="px-3.5 py-2.5">Statut</th>
+                    <th className="px-3.5 py-2.5 text-right">Cycles</th>
+                    <th className="px-3.5 py-2.5 text-right">Latence</th>
                     <th className="px-3.5 py-2.5 text-right">Action</th>
                   </tr>
                 </thead>
@@ -723,10 +952,10 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
                               {AGENT_CLUSTER_LABELS[agent.cluster]}
                             </p>
                           </td>
-                          <td className="px-3 py-2.5 font-mono text-[11px] text-zinc-300">
+                          <td className="px-3.5 py-2.5 font-mono text-[11px] text-zinc-300">
                             {agent.nvidiaModel}
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center gap-1.5 whitespace-nowrap font-medium ${statusMeta.textClass}`}
                             >
@@ -736,10 +965,10 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
                               {statusMeta.label}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-300">
+                          <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-zinc-300">
                             {st.runsCount}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-400">
+                          <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-zinc-400">
                             {st.lastLatencyMs != null ? `${st.lastLatencyMs} ms` : "—"}
                           </td>
                           <td className="px-3.5 py-2.5 text-right">
@@ -775,7 +1004,7 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
               <h3 className="mt-0.5 text-sm font-bold text-white">{selectedAgent.name}</h3>
             </div>
             <span
-              className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold ${AGENT_STATUS_META[selectedState.status].textClass}`}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold ${AGENT_STATUS_META[selectedState.status].textClass}`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${AGENT_STATUS_META[selectedState.status].dotClass}`}
@@ -927,201 +1156,32 @@ export function MultiAgentControlCenter({ onNotify }: MultiAgentControlCenterPro
               <div className="mt-1.5 space-y-2 text-xs">
                 <p className="text-zinc-100">{selectedState.lastConclusion}</p>
                 {selectedState.lastReasoning ? (
-                  <p className="border-l-2 border-sky-500/50 pl-2.5 text-[11px] leading-relaxed text-zinc-400">
+                  <p className="whitespace-pre-line rounded-md border border-sky-500/20 bg-[#080c16] p-2 text-[11px] leading-relaxed text-zinc-400">
                     {selectedState.lastReasoning}
                   </p>
                 ) : null}
               </div>
             ) : (
               <p className="mt-1.5 text-[11px] text-zinc-500">
-                Aucune exécution enregistrée pour cet agent sur cette session. Cliquez sur «
-                Exécuter » ou « Démarrer tout ».
+                Aucune exécution enregistrée pour cet agent sur cette session. Lancez une simulation
+                de crise ou cliquez sur « Exécuter ».
               </p>
             )}
           </div>
         </aside>
       </div>
 
-      {/* Live Inter-Agent Logs & Chain-of-Thought Feed */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#101016] p-4 sm:p-5">
-        <div className="flex flex-col gap-3 border-b border-white/[0.08] pb-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-              <Activity className="h-4 w-4 text-sky-400" />
-              <span>Flux de Logs &amp; Réflexions en Direct (Chain-of-Thought)</span>
-              <span className="font-mono text-xs font-normal tabular-nums text-zinc-500">
-                {filteredLogs.length} / {snapshot.logs.length}
-              </span>
-            </h3>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Traçabilité complète des échanges structurés entre agents et arbitrages du
-              Superviseur.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
-              <input
-                type="search"
-                value={logSearch}
-                onChange={(e) => setLogSearch(e.target.value)}
-                placeholder="Filtrer les échanges…"
-                className="h-8 w-44 rounded-lg border border-white/[0.1] bg-[#0b0c12] pl-8 pr-2.5 text-xs text-white placeholder:text-zinc-600 focus:border-primary focus:outline-none"
-              />
-            </div>
-
-            <div className="inline-flex items-center gap-1.5">
-              <Filter className="h-3.5 w-3.5 text-zinc-500" />
-              <select
-                aria-label="Filtrer par agent"
-                value={logAgentFilter}
-                onChange={(e) => setLogAgentFilter(e.target.value)}
-                className="h-8 rounded-lg border border-white/[0.1] bg-[#0b0c12] px-2 text-xs text-zinc-200 focus:border-primary focus:outline-none"
-              >
-                <option value="all">Tous les agents</option>
-                {snapshot.agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.shortName}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filtrer par type d'action"
-                value={logKindFilter}
-                onChange={(e) => setLogKindFilter(e.target.value as "all" | InterAgentMessageKind)}
-                className="h-8 rounded-lg border border-white/[0.1] bg-[#0b0c12] px-2 text-xs text-zinc-200 focus:border-primary focus:outline-none"
-              >
-                <option value="all">Tous les types</option>
-                {(Object.keys(KIND_LABELS) as InterAgentMessageKind[]).map((k) => (
-                  <option key={k} value={k}>
-                    {KIND_LABELS[k]}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filtrer par statut"
-                value={logStatusFilter}
-                onChange={(e) =>
-                  setLogStatusFilter(e.target.value as "all" | InterAgentMessage["status"])
-                }
-                className="h-8 rounded-lg border border-white/[0.1] bg-[#0b0c12] px-2 text-xs text-zinc-200 focus:border-primary focus:outline-none"
-              >
-                <option value="all">Tous les statuts</option>
-                <option value="delivered">Transmis</option>
-                <option value="waiting">En attente</option>
-                <option value="resolved">Résolu</option>
-                <option value="blocked">Bloqué (Bulle)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {filteredLogs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 text-center">
-            <p className="text-xs font-medium text-zinc-300">
-              Aucun échange inter-agents affiché pour ces filtres.
-            </p>
-            <p className="mt-1 max-w-md text-xs text-zinc-500">
-              Lancez « Démarrer tout » ou un scénario collaboratif pour observer en temps réel les
-              flux animés et le cheminement de réflexion des 22 agents.
-            </p>
-            <button
-              type="button"
-              disabled={busyAction !== null || snapshot.globalPaused}
-              onClick={() => void runGlobalControl("run_scenario", "veille_to_gateway")}
-              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>Lancer le premier cycle collaboratif</span>
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3 max-h-[420px] divide-y divide-white/[0.06] overflow-y-auto pr-1">
-            {filteredLogs.map((log) => {
-              const fromDef = agentMap[log.fromAgentId];
-              const toDef = agentMap[log.toAgentId];
-              const expanded = expandedReasoningId === log.id;
-              return (
-                <article key={log.id} className="py-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[11px] tabular-nums text-zinc-500">
-                        [{formatClock(log.at)}]
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAgentId(log.fromAgentId)}
-                        className="font-semibold text-white hover:text-sky-300"
-                      >
-                        {fromDef?.shortName ?? log.fromAgentId}
-                      </button>
-                      <ArrowRight className="h-3 w-3 text-sky-400" />
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAgentId(log.toAgentId)}
-                        className="font-semibold text-sky-300 hover:underline"
-                      >
-                        {toDef?.shortName ?? log.toAgentId}
-                      </button>
-                      <span className="text-zinc-600">·</span>
-                      <span className="font-medium text-zinc-300">{KIND_LABELS[log.kind]}</span>
-                      {log.sandboxFiltered ? (
-                        <>
-                          <span className="text-zinc-600">·</span>
-                          <span className="font-medium text-emerald-400">Bulle vérifiée</span>
-                        </>
-                      ) : null}
-                    </div>
-
-                    <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-zinc-500">
-                      <span>{log.modelUsed}</span>
-                      <span>·</span>
-                      <span>{log.latencyMs} ms</span>
-                      <span>·</span>
-                      <span
-                        className={
-                          log.status === "blocked"
-                            ? "font-semibold text-red-400"
-                            : log.status === "resolved"
-                              ? "font-semibold text-emerald-400"
-                              : log.status === "waiting"
-                                ? "font-semibold text-amber-300"
-                                : "text-zinc-400"
-                        }
-                      >
-                        {log.status}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="mt-1.5 text-zinc-200">{log.payload}</p>
-
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedReasoningId(expanded ? null : log.id)}
-                      className="text-[11px] font-medium text-sky-400 hover:text-sky-300"
-                    >
-                      {expanded
-                        ? "Masquer le cheminement de réflexion"
-                        : "Voir le cheminement de réflexion (Chain-of-Thought)"}
-                    </button>
-                    {expanded ? (
-                      <div className="mt-1.5 rounded-lg border border-sky-500/20 bg-[#080c16] p-2.5 text-[11px] leading-relaxed text-zinc-300">
-                        <span className="font-semibold text-sky-300">Raisonnement : </span>
-                        {log.reasoning}
-                      </div>
-                    ) : null}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      {/* Ultra-Detailed Memoized Live Logs & Chain-of-Thought Feed */}
+      <MultiAgentLogFeed
+        logs={snapshot.logs}
+        agents={snapshot.agents}
+        agentMap={agentMap}
+        crisisFilter={crisisLogFilter}
+        onCrisisFilterChange={setCrisisLogFilter}
+        onSelectAgent={setSelectedAgentId}
+        onLaunchFirstCrisis={handleLaunchFirstCrisis}
+        disabledLaunch={busyAction !== null || snapshot.globalPaused}
+      />
     </div>
   );
 }
