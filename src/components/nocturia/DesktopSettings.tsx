@@ -1034,17 +1034,17 @@ export function DesktopSettings() {
                       {
                         value: "auto",
                         label: "Automatique",
-                        hint: "Adapte au matériel détecté",
+                        sub: "Adapte au matériel détecté",
                       },
                       {
                         value: "enabled",
                         label: "Activée (GPU)",
-                        hint: "Effets de verre et animations GPU",
+                        sub: "Effets de verre et animations GPU",
                       },
                       {
                         value: "disabled",
                         label: "Désactivée (Éco CPU)",
-                        hint: "Coupe flous lourds et effets continus",
+                        sub: "Coupe flous lourds et effets continus",
                       },
                     ]}
                   />
@@ -1457,9 +1457,9 @@ export function DesktopSettings() {
                     value={preferences.hardwareAcceleration}
                     onChange={setHardwareAcceleration}
                     options={[
-                      { value: "auto", label: "Automatique", hint: "Recommandé" },
-                      { value: "enabled", label: "Activée (GPU)", hint: "Fluidité maximale" },
-                      { value: "disabled", label: "Désactivée", hint: "Économie CPU / batterie" },
+                      { value: "auto", label: "Automatique", sub: "Recommandé" },
+                      { value: "enabled", label: "Activée (GPU)", sub: "Fluidité maximale" },
+                      { value: "disabled", label: "Désactivée", sub: "Économie CPU / batterie" },
                     ]}
                   />
                   <p className="text-xs text-muted-foreground">{hardwareAccelerationReason}</p>

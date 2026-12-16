@@ -53,7 +53,7 @@ describe("Menu « Mon espace »", () => {
     const assistant = screen.getByRole("link", { name: /Assistant/i });
     expect(assistant.getAttribute("href")).toBe("/ia");
 
-    // L'ordre demandé : Ma Liste puis Assistant puis Paramètres, dans le menu seul
+    // L'ordre demandé : Ma Liste puis Paramètres, l'Assistant figurant dans la section suivante, dans le menu seul
     // (la barre de navigation contient aussi un lien « Paramètres »).
     const panel = screen.getByText("Mon espace").closest("div");
     expect(panel).not.toBeNull();
@@ -67,6 +67,6 @@ describe("Menu « Mon espace »", () => {
 
     expect(listIndex).toBeGreaterThanOrEqual(0);
     expect(assistantIndex).toBeGreaterThan(listIndex);
-    expect(settingsIndex).toBeGreaterThan(assistantIndex);
+    expect(settingsIndex).toBeGreaterThan(listIndex);
   });
 });

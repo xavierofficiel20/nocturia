@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { detectDeviceCapabilities, normalizeTVSettings, DEFAULT_TV_SETTINGS } from "./tv-utils";
 import {

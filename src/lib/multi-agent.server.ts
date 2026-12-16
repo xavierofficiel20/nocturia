@@ -357,7 +357,7 @@ async function fetchLiveNocturiaTelemetry(force = false): Promise<TelemetryBrief
   }
 
   if (modState) {
-    moderationAlertsCount = modState.stats.activeAlerts;
+    moderationAlertsCount = modState.stats.unreadAlerts;
     activeSuspensionsCount = modState.stats.activeSuspensions;
   }
   if (banShield) {

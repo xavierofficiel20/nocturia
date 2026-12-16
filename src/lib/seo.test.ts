@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   ANIME_SITEMAP_SHARD_COUNT,
@@ -154,7 +154,11 @@ test("buildAnimeDetailHead generates canonical slug, OpenGraph, and TVSeries JSO
     studio: "Wit Studio",
     coverImage: "https://s4.anilist.co/cover.jpg",
     bannerImage: "https://s4.anilist.co/banner.jpg",
-  });
+  }) as unknown as {
+    meta: Array<Record<string, string>>;
+    links: Array<{ href: string }>;
+    scripts?: Array<{ children: string }>;
+  };
 
   assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/anime/16498-attack-on-titan`);
   assert.ok(head.meta.some((m) => m.title === "Attack on Titan en VOSTFR & VF — Nocturia"));

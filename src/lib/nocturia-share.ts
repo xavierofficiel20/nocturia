@@ -84,7 +84,11 @@ export function decodeTierListShare(token: string): SharedTierListPayload | null
         ? row.items
             .slice(0, 16)
             .filter(
-              (it): it is { id: number; title: string; coverImage?: string } =>
+              (it: {
+                id?: unknown;
+                title?: unknown;
+                coverImage?: unknown;
+              }): it is { id: number; title: string; coverImage?: string } =>
                 Boolean(it) &&
                 typeof it === "object" &&
                 typeof it.id === "number" &&
@@ -166,7 +170,11 @@ export function decodeCollectionShare(token: string): SharedCollectionPayload | 
       ? raw.items
           .slice(0, 20)
           .filter(
-            (it): it is { id: number; title: string; coverImage?: string } =>
+            (it: {
+              id?: unknown;
+              title?: unknown;
+              coverImage?: unknown;
+            }): it is { id: number; title: string; coverImage?: string } =>
               Boolean(it) &&
               typeof it === "object" &&
               typeof it.id === "number" &&

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import {
   ADMIN_BOT_DEFINITIONS,
   ADMIN_BOT_IDS,

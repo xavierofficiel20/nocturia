@@ -349,7 +349,7 @@ function SeasonSpotlightCard({ season }: { season: Media[] }) {
           (b.nextAiringEpisode?.timeUntilAiring ?? Infinity),
       )[0] ?? season[0];
 
-  const eta = formatAiringEta(nextAiring?.nextAiringEpisode?.timeUntilAiring);
+  const eta = formatAiringEta(nextAiring?.nextAiringEpisode?.timeUntilAiring ?? undefined);
 
   const handleMove = (e: React.PointerEvent<HTMLAnchorElement>) => {
     if (preferences.reducedMotion || e.pointerType === "touch") return;

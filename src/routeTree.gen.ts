@@ -19,12 +19,14 @@ import { Route as IaRouteImport } from './routes/ia'
 import { Route as JeuxRouteImport } from './routes/jeux'
 import { Route as MaListeRouteImport } from './routes/ma-liste'
 import { Route as MentionsLegalesRouteImport } from './routes/mentions-legales'
+import { Route as OutilsRouteImport } from './routes/outils'
 import { Route as ParametresRouteImport } from './routes/parametres'
 import { Route as PopulairesRouteImport } from './routes/populaires'
 import { Route as ProfilRouteImport } from './routes/profil'
 import { Route as ProfilsRouteImport } from './routes/profils'
 import { Route as SaisonRouteImport } from './routes/saison'
 import { Route as AnimeIdRouteImport } from './routes/anime.$id'
+import { Route as MembreIdRouteImport } from './routes/membre.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -76,6 +78,11 @@ const MentionsLegalesRoute = MentionsLegalesRouteImport.update({
   path: '/mentions-legales',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OutilsRoute = OutilsRouteImport.update({
+  id: '/outils',
+  path: '/outils',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ParametresRoute = ParametresRouteImport.update({
   id: '/parametres',
   path: '/parametres',
@@ -106,6 +113,11 @@ const AnimeIdRoute = AnimeIdRouteImport.update({
   path: '/anime/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MembreIdRoute = MembreIdRouteImport.update({
+  id: '/membre/$id',
+  path: '/membre/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -118,12 +130,14 @@ export interface FileRoutesByFullPath {
   '/jeux': typeof JeuxRoute
   '/ma-liste': typeof MaListeRoute
   '/mentions-legales': typeof MentionsLegalesRoute
+  '/outils': typeof OutilsRoute
   '/parametres': typeof ParametresRoute
   '/populaires': typeof PopulairesRoute
   '/profil': typeof ProfilRoute
   '/profils': typeof ProfilsRoute
   '/saison': typeof SaisonRoute
   '/anime/$id': typeof AnimeIdRoute
+  '/membre/$id': typeof MembreIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -136,12 +150,14 @@ export interface FileRoutesByTo {
   '/jeux': typeof JeuxRoute
   '/ma-liste': typeof MaListeRoute
   '/mentions-legales': typeof MentionsLegalesRoute
+  '/outils': typeof OutilsRoute
   '/parametres': typeof ParametresRoute
   '/populaires': typeof PopulairesRoute
   '/profil': typeof ProfilRoute
   '/profils': typeof ProfilsRoute
   '/saison': typeof SaisonRoute
   '/anime/$id': typeof AnimeIdRoute
+  '/membre/$id': typeof MembreIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -155,12 +171,14 @@ export interface FileRoutesById {
   '/jeux': typeof JeuxRoute
   '/ma-liste': typeof MaListeRoute
   '/mentions-legales': typeof MentionsLegalesRoute
+  '/outils': typeof OutilsRoute
   '/parametres': typeof ParametresRoute
   '/populaires': typeof PopulairesRoute
   '/profil': typeof ProfilRoute
   '/profils': typeof ProfilsRoute
   '/saison': typeof SaisonRoute
   '/anime/$id': typeof AnimeIdRoute
+  '/membre/$id': typeof MembreIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -175,12 +193,14 @@ export interface FileRouteTypes {
     | '/jeux'
     | '/ma-liste'
     | '/mentions-legales'
+    | '/outils'
     | '/parametres'
     | '/populaires'
     | '/profil'
     | '/profils'
     | '/saison'
     | '/anime/$id'
+    | '/membre/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -193,12 +213,14 @@ export interface FileRouteTypes {
     | '/jeux'
     | '/ma-liste'
     | '/mentions-legales'
+    | '/outils'
     | '/parametres'
     | '/populaires'
     | '/profil'
     | '/profils'
     | '/saison'
     | '/anime/$id'
+    | '/membre/$id'
   id:
     | '__root__'
     | '/'
@@ -211,12 +233,14 @@ export interface FileRouteTypes {
     | '/jeux'
     | '/ma-liste'
     | '/mentions-legales'
+    | '/outils'
     | '/parametres'
     | '/populaires'
     | '/profil'
     | '/profils'
     | '/saison'
     | '/anime/$id'
+    | '/membre/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -230,12 +254,14 @@ export interface RootRouteChildren {
   JeuxRoute: typeof JeuxRoute
   MaListeRoute: typeof MaListeRoute
   MentionsLegalesRoute: typeof MentionsLegalesRoute
+  OutilsRoute: typeof OutilsRoute
   ParametresRoute: typeof ParametresRoute
   PopulairesRoute: typeof PopulairesRoute
   ProfilRoute: typeof ProfilRoute
   ProfilsRoute: typeof ProfilsRoute
   SaisonRoute: typeof SaisonRoute
   AnimeIdRoute: typeof AnimeIdRoute
+  MembreIdRoute: typeof MembreIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -310,6 +336,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MentionsLegalesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/outils': {
+      id: '/outils'
+      path: '/outils'
+      fullPath: '/outils'
+      preLoaderRoute: typeof OutilsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/parametres': {
       id: '/parametres'
       path: '/parametres'
@@ -352,6 +385,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnimeIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/membre/$id': {
+      id: '/membre/$id'
+      path: '/membre/$id'
+      fullPath: '/membre/$id'
+      preLoaderRoute: typeof MembreIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -366,12 +406,14 @@ const rootRouteChildren: RootRouteChildren = {
   JeuxRoute: JeuxRoute,
   MaListeRoute: MaListeRoute,
   MentionsLegalesRoute: MentionsLegalesRoute,
+  OutilsRoute: OutilsRoute,
   ParametresRoute: ParametresRoute,
   PopulairesRoute: PopulairesRoute,
   ProfilRoute: ProfilRoute,
   ProfilsRoute: ProfilsRoute,
   SaisonRoute: SaisonRoute,
   AnimeIdRoute: AnimeIdRoute,
+  MembreIdRoute: MembreIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

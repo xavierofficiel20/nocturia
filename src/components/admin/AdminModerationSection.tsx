@@ -202,7 +202,7 @@ export function AdminModerationSection({
   const [accountSearch, setAccountSearch] = useState("");
   const [extendChoiceByAlert, setExtendChoiceByAlert] = useState<Record<string, number>>({});
   const [suspendTarget, setSuspendTarget] = useState<ModerationEvaluation | null>(null);
-  const [suspendDurationMs, setSuspendDurationMs] = useState<number>(DURATION_PRESETS[2].ms);
+  const [suspendDurationMs, setSuspendDurationMs] = useState<number>(DURATION_PRESETS[2]!.ms);
   const [suspendReason, setSuspendReason] = useState("");
   const [whitelistInput, setWhitelistInput] = useState("");
 
@@ -1110,7 +1110,7 @@ export function AdminModerationSection({
                   alert.status !== "false_positive" &&
                   alert.status !== "expired";
                 const selectedExtendMs =
-                  extendChoiceByAlert[alert.id] ?? alert.durationMs ?? DURATION_PRESETS[2].ms;
+                  extendChoiceByAlert[alert.id] ?? alert.durationMs ?? DURATION_PRESETS[2]!.ms;
 
                 return (
                   <article
@@ -1475,7 +1475,7 @@ export function AdminModerationSection({
                                   onClick={() => {
                                     setSuspendTarget(item);
                                     setSuspendDurationMs(
-                                      item.recommendedDurationMs ?? DURATION_PRESETS[2].ms,
+                                      item.recommendedDurationMs ?? DURATION_PRESETS[2]!.ms,
                                     );
                                     setSuspendReason(item.signals.length > 0 ? item.summary : "");
                                   }}

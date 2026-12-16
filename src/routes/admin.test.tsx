@@ -303,6 +303,7 @@ describe("AdminDashboardPage", () => {
           isAuthenticated: false,
           signInWithDiscord: vi.fn(),
           signOut: vi.fn(),
+          shieldBan: null,
           refreshUser: vi.fn(),
         }}
       >
@@ -327,6 +328,7 @@ describe("AdminDashboardPage", () => {
           isAuthenticated: true,
           signInWithDiscord: vi.fn(),
           signOut: vi.fn(),
+          shieldBan: null,
           refreshUser: vi.fn(),
         }}
       >

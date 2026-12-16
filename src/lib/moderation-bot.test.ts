@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   DEFAULT_MODERATION_CONFIG,
@@ -405,7 +405,8 @@ test("manual admin suspensions parse timed prefixes and unsuspendUserFromModerat
   resetAdminRuntimeStateForTests();
 
   const targetId = "444444444444444449";
-  const expiresAt = "2026-12-15T12:00:00.000Z";
+  const startedAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 24 * HOUR_MS).toISOString();
   const adminFormatted = formatTimedBanReason(
     "Non-respect du règlement",
     24 * HOUR_MS,
@@ -424,7 +425,7 @@ test("manual admin suspensions parse timed prefixes and unsuspendUserFromModerat
     ips: ["203.0.113.55"],
     reason: "Non-respect du règlement",
     bannedBy: "Founder",
-    startedAt: "2026-12-14T12:00:00.000Z",
+    startedAt,
     expiresAt,
     durationLabel: "24 heures",
   });
@@ -432,7 +433,7 @@ test("manual admin suspensions parse timed prefixes and unsuspendUserFromModerat
     discordId: targetId,
     username: "manual_target",
     durationMs: 24 * HOUR_MS,
-    startedAt: "2026-12-14T12:00:00.000Z",
+    startedAt,
     expiresAt,
     durationLabel: "24 heures",
     reason: "Non-respect du règlement",

@@ -41,16 +41,30 @@ describe("AmbientMusic", () => {
     vi.unstubAllGlobals();
   });
 
-  it("joue en boucle sur les pages du site et se coupe sur les fiches d'animé", async () => {
+  const unlock = async () => {
+    fireEvent.pointerDown(window);
+    await act(async () => {});
+  };
+
+  it("attend un geste utilisateur puis joue en boucle, et se coupe sur les fiches d'animé", async () => {
     const { rerender } = render(<AmbientMusic pathname="/" />);
     await act(async () => {});
+
+    expect(instances).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: /Lancer la musique d'ambiance/i }),
+    ).toBeInTheDocument();
+
+    await unlock();
 
     expect(instances).toHaveLength(1);
     const audio = instances[0]!;
     expect(audio.src).toContain("/assets/aistudio/atlasaudio-calm-621544_bb0fbb1a.mp3");
     expect(audio.loop).toBe(true);
     expect(audio.play).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: /musique d'ambiance/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Couper la musique d'ambiance/i }),
+    ).toBeInTheDocument();
 
     rerender(<AmbientMusic pathname="/anime/16498" />);
     await act(async () => {});
@@ -61,18 +75,18 @@ describe("AmbientMusic", () => {
   it("ne lance pas la musique si la page initiale est une fiche d'animé", async () => {
     render(<AmbientMusic pathname="/anime/21" />);
     await act(async () => {});
+    await unlock();
 
-    expect(instances).toHaveLength(1);
-    expect(instances[0]!.play).not.toHaveBeenCalled();
+    expect(instances).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /musique d'ambiance/i })).toBeNull();
   });
 
   it("permet de couper et réactiver la musique d'ambiance", async () => {
     render(<AmbientMusic pathname="/catalogue" />);
     await act(async () => {});
+    await unlock();
 
-    const button = screen.getByRole("button", { name: /Couper la musique d'ambiance/i });
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: /Couper la musique d'ambiance/i }));
 
     expect(window.localStorage.getItem("nocturia:ambient-music-muted")).toBe("true");
     expect(screen.getByRole("button", { name: /Activer la musique d'ambiance/i })).toBeTruthy();
@@ -86,9 +100,9 @@ describe("AmbientMusic", () => {
     window.localStorage.setItem("nocturia:ambient-music-muted", "true");
     render(<AmbientMusic pathname="/" />);
     await act(async () => {});
+    await unlock();
 
-    expect(instances).toHaveLength(1);
-    expect(instances[0]!.play).not.toHaveBeenCalled();
+    expect(instances.every((i) => i.play.mock.calls.length === 0)).toBe(true);
     expect(screen.getByRole("button", { name: /Activer la musique d'ambiance/i })).toBeTruthy();
   });
 });

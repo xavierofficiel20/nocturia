@@ -16,6 +16,7 @@ import { getOptionalSupabaseServer } from "./supabase.server";
 const MAX_MEMORY_LOGS = 500;
 const ALLOWED_CATEGORIES = new Set<SiteLogCategory>([
   "auth",
+  "security",
   "ai",
   "watch",
   "profile",

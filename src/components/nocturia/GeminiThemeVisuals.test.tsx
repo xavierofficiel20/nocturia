@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { unlockGeminiThemeSecret } from "@/lib/nocturia-extras";
 import { normalizePreferences, ThemeProvider, useThemePreferences } from "@/lib/theme";
+import { TVProvider } from "@/lib/tv-context";
 import { DesktopSettings } from "./DesktopSettings";
 import { GeminiSiteGlow } from "./GeminiThemeVisuals";
 
@@ -33,7 +34,9 @@ function renderWithProviders() {
   return render(
     <QueryClientProvider client={qc}>
       <ThemeProvider>
-        <TestHarness />
+        <TVProvider>
+          <TestHarness />
+        </TVProvider>
       </ThemeProvider>
     </QueryClientProvider>,
   );

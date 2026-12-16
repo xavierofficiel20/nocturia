@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { OWNER_DISCORD_ID } from "./admin-features";
 import {

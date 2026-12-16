@@ -453,7 +453,7 @@ function Saison() {
                             id: it.entry.animeId,
                             title: it.title,
                             episode: it.nextAiring.episode,
-                            airingAtMs: baseNow + it.nextAiring.timeUntilAiring * 1000,
+                            airingAtMs: baseNow + (it.nextAiring.timeUntilAiring ?? 0) * 1000,
                             durationMinutes: 24,
                             url:
                               typeof window !== "undefined"

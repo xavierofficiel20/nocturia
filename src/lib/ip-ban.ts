@@ -221,7 +221,7 @@ export function recordUserNetworkObservation(
   if (keys.length > MAX_USER_NETWORKS) {
     keys.sort(
       (a, b) =>
-        Date.parse(nextUserNetworks[b].lastSeenAt) - Date.parse(nextUserNetworks[a].lastSeenAt),
+        Date.parse(nextUserNetworks[b]!.lastSeenAt) - Date.parse(nextUserNetworks[a]!.lastSeenAt),
     );
     for (const staleKey of keys.slice(MAX_USER_NETWORKS)) {
       delete nextUserNetworks[staleKey];
@@ -277,7 +277,7 @@ export function upsertBanShieldRecord(
   });
 
   if (existingIndex !== -1) {
-    const prev = state.records[existingIndex];
+    const prev = state.records[existingIndex]!;
     let ips = [...prev.ips];
     for (const ip of mergedIpsRaw) ips = dedupePushCapped(ips, ip, MAX_IPS_PER_RECORD);
     let fingerprints = [...prev.fingerprints];
@@ -403,7 +403,7 @@ export function evaluateBanShieldMatch(
     };
   }
 
-  const matchedRecord = activeRecords[matchIdx];
+  const matchedRecord = activeRecords[matchIdx]!;
   const evasionReasons: BanEvasionReason[] = [];
   let updatedIps = matchedRecord.ips;
   let updatedFps = matchedRecord.fingerprints;

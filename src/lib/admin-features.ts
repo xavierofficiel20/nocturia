@@ -22,7 +22,16 @@ export interface ServerAuditEntry {
 }
 
 export type SiteLogCategory =
-  "auth" | "ai" | "watch" | "profile" | "settings" | "extras" | "admin" | "system" | "error";
+  | "auth"
+  | "ai"
+  | "watch"
+  | "profile"
+  | "settings"
+  | "extras"
+  | "admin"
+  | "system"
+  | "error"
+  | "security";
 
 export type SiteLogLevel = "info" | "success" | "warning" | "error";
 

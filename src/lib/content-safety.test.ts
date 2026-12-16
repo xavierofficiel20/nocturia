@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   BLOCKED_ADULT_ANIME_IDS,
@@ -128,8 +128,8 @@ test("content suspension helper utilities remain consistent while auto-ban on se
   assert.equal(formatSuspensionCountdown(record.expiresAt, now + 60 * 60 * 1000), "00m 00s");
 
   // Auto-ban on hentai/adult searches must always be a no-op
-  assert.equal(scheduleContentViolationSuspension("hentai"), 0);
-  assert.equal(scheduleContentViolationSuspension("overflow"), 0);
+  assert.equal(scheduleContentViolationSuspension({ query: "hentai" }), 0);
+  assert.equal(scheduleContentViolationSuspension({ query: "overflow" }), 0);
 });
 
 test("server timed ban reason round-trips through parseTimedSuspension and strips any legacy prevention quote", () => {

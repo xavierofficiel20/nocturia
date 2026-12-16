@@ -555,17 +555,20 @@ async function executeCatalogIntegrityBot(): Promise<AdminBotReport> {
   findings.push({
     id: "cat_frieren_check",
     severity: frierenAudit.items.length === 1 ? "info" : "warning",
-    title: `Contrôle franchise « Frieren » : ${frierenAudit.rawCount} brut(s) → ${frierenAudit.items.length} entrée(s) officielle(s)`,
-    detail: `${frierenAudit.duplicatesCollapsed} doublon(s) de saisons fusionné(s) et ${frierenAudit.nonOfficialFiltered} contenu(s) non officiel(s)/mini-animés écarté(s).`,
+    title: `Contrôle franchise « Frieren » : ${frierenAudit.stats.rawCount} brut(s) → ${frierenAudit.items.length} entrée(s) officielle(s)`,
+    detail: `${frierenAudit.stats.collapsedDuplicateCount} doublon(s) de saisons fusionné(s) et ${frierenAudit.stats.filteredNonOfficialCount} contenu(s) non officiel(s)/mini-animés écarté(s).`,
     target: "/catalogue?q=frieren",
   });
 
-  if (trendingAudit.duplicatesCollapsed > 0 || trendingAudit.nonOfficialFiltered > 0) {
+  if (
+    trendingAudit.stats.collapsedDuplicateCount > 0 ||
+    trendingAudit.stats.filteredNonOfficialCount > 0
+  ) {
     findings.push({
       id: "cat_trending_clean",
       severity: "info",
-      title: `Nettoyage Tendances : ${trendingAudit.duplicatesCollapsed} doublon(s) & ${trendingAudit.nonOfficialFiltered} non-officiel(s) filtrés`,
-      detail: `${trendingAudit.items.length} animés officiels uniques retenus sur ${trendingAudit.rawCount} résultats AniList bruts.`,
+      title: `Nettoyage Tendances : ${trendingAudit.stats.collapsedDuplicateCount} doublon(s) & ${trendingAudit.stats.filteredNonOfficialCount} non-officiel(s) filtrés`,
+      detail: `${trendingAudit.items.length} animés officiels uniques retenus sur ${trendingAudit.stats.rawCount} résultats AniList bruts.`,
       target: "/catalogue",
     });
   }
@@ -588,10 +591,12 @@ async function executeCatalogIntegrityBot(): Promise<AdminBotReport> {
     status,
     lastRunAt: new Date().toISOString(),
     durationMs: Date.now() - started,
-    summary: `Catalogue sain : ${trendingAudit.duplicatesCollapsed + frierenAudit.duplicatesCollapsed} doublon(s) et ${trendingAudit.nonOfficialFiltered + frierenAudit.nonOfficialFiltered} contenu(s) non-officiels neutralisés.`,
+    summary: `Catalogue sain : ${trendingAudit.stats.collapsedDuplicateCount + frierenAudit.stats.collapsedDuplicateCount} doublon(s) et ${trendingAudit.stats.filteredNonOfficialCount + frierenAudit.stats.filteredNonOfficialCount} contenu(s) non-officiels neutralisés.`,
     metrics: {
-      "Doublons bloqués": trendingAudit.duplicatesCollapsed + frierenAudit.duplicatesCollapsed,
-      "Non-officiels filtrés": trendingAudit.nonOfficialFiltered + frierenAudit.nonOfficialFiltered,
+      "Doublons bloqués":
+        trendingAudit.stats.collapsedDuplicateCount + frierenAudit.stats.collapsedDuplicateCount,
+      "Non-officiels filtrés":
+        trendingAudit.stats.filteredNonOfficialCount + frierenAudit.stats.filteredNonOfficialCount,
       "Test Frieren": `${frierenAudit.items.length} unique`,
       "Sans synopsis": missingSynopsis,
     },
