@@ -337,7 +337,7 @@ describe("AdminDashboardPage", () => {
       </AuthContext.Provider>,
     );
 
-    // 1. Mode Ultra-Simplifié affiché par défaut
+    // 1. Mode Ultra-Simplifié affiché par défaut avec accès complet à toutes les fonctions
     expect(screen.getByTestId("admin-simple-view")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getAllByText("420").length).toBeGreaterThanOrEqual(1);
@@ -346,13 +346,22 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByText("KiritoTest")).toBeInTheDocument();
     expect(screen.getAllByText(/Solo Leveling/i).length).toBeGreaterThanOrEqual(1);
 
-    // 2. Bascule en un clic vers le Mode Ultra-Complet (Poste de Commandement NOC)
+    // Vérifie l'accès direct aux modules complets depuis le Mode Simplifié
+    fireEvent.click(screen.getByTestId("simple-nav-security"));
+    expect(screen.getByText(/Protection & 7 bots automatiques/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("simple-nav-features"));
+    expect(screen.getByText(/Tous les réglages \(300\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("simple-nav-agents"));
+    expect(screen.getByText(/Orchestrateur IA — 22 agents autonomes/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("simple-nav-essential"));
+
+    // 2. Bascule en un clic vers le Mode Détaillé visuel
     fireEvent.click(screen.getByTestId("admin-mode-toggle"));
     await waitFor(() => {
       expect(screen.getByTestId("admin-expert-view")).toBeInTheDocument();
     });
     expect(screen.getByTestId("admin-mission-control")).toBeInTheDocument();
-    expect(screen.getByText("NOC FLIGHT DECK")).toBeInTheDocument();
+    expect(screen.getByText(/Activité de la plateforme/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Solo Leveling/i).length).toBeGreaterThanOrEqual(1);
     expect(window.localStorage.getItem("nocturia:admin-ui-mode")).toBe("expert");
 

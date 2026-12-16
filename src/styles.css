@@ -1619,47 +1619,46 @@ html[data-theme="kaze"][data-hw-accel="off"] .nx-liquid-glass-subtle {
 }
 
 /* ==========================================================================
-   Nocturia Admin — Architecture Double Interface (Zen Essentiel & NOC Expert)
+   Nocturia Admin — Architecture Double Interface (Visuelle Simplifiée & Détaillée)
    ========================================================================== */
 .nx-admin-simple-canvas {
-  background-color: var(--background);
+  background-color: #08090e;
   background-image: radial-gradient(
-    72rem 36rem at 50% -12rem,
-    color-mix(in oklab, var(--primary) 10%, transparent),
+    68rem 32rem at 50% -14rem,
+    color-mix(in oklab, var(--primary) 8%, transparent),
     transparent 65%
   );
 }
 
 .nx-admin-simple-card {
-  background-color: color-mix(in oklab, var(--surface) 92%, #181820);
-  border: 1px solid var(--line);
+  background-color: #0e1017;
+  border: 1px solid rgba(255, 255, 255, 0.075);
   box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.04) inset,
-    0 20px 42px -28px rgba(0, 0, 0, 0.8);
+    0 1px 0 0 rgba(255, 255, 255, 0.03) inset,
+    0 16px 36px -26px rgba(0, 0, 0, 0.72);
   transition:
     border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .nx-admin-simple-card:hover {
-  border-color: rgba(244, 242, 248, 0.16);
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .nx-admin-expert-canvas {
-  background-color: #060609;
-  color: #f2f1f6;
+  background-color: #08090e;
+  color: #f4f4f8;
 }
 
 .nx-admin-expert-pane {
-  background-color: #0b0b10;
-  border: 1px solid rgba(244, 242, 248, 0.085);
+  background-color: #0e1017;
+  border: 1px solid rgba(255, 255, 255, 0.075);
   box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.025) inset;
 }
 
 .nx-admin-expert-pane-header {
-  background-color: rgba(255, 255, 255, 0.018);
-  border-bottom: 1px solid rgba(244, 242, 248, 0.075);
+  background-color: rgba(255, 255, 255, 0.015);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
 }
 
 .nx-admin-mode-switch {
@@ -1668,18 +1667,16 @@ html[data-theme="kaze"][data-hw-accel="off"] .nx-liquid-glass-subtle {
   align-items: center;
   border-radius: 9999px;
   padding: 3px;
-  background-color: rgba(15, 15, 21, 0.92);
-  border: 1px solid rgba(244, 242, 248, 0.15);
-  box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
-    0 10px 24px -12px rgba(0, 0, 0, 0.8);
+  background-color: #0e1017;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset;
   transition:
     border-color 0.18s ease,
     transform 0.15s ease;
 }
 
 .nx-admin-mode-switch:hover {
-  border-color: rgba(244, 242, 248, 0.28);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .nx-admin-mode-switch:active {

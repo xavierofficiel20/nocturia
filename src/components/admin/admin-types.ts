@@ -276,7 +276,7 @@ export const REASON_LABELS: Record<ReasonType, string> = {
 };
 
 export const WORKSPACE_LABELS: Record<AdminWorkspaceId, string> = {
-  command: "Poste de Commandement NOC",
+  command: "Poste de pilotage",
   overview: "Vue d'ensemble",
   analytics: "Analytique complète",
   users: "Utilisateurs & RBAC",

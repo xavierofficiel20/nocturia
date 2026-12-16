@@ -1923,7 +1923,7 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
   );
 
   /* ==========================================================================
-     INTERFACE 1 : MODE ULTRA-ULTRA SIMPLIFIÉ (Essentiel & Zen)
+     INTERFACE 1 : MODE SIMPLIFIÉ VISUEL (100 % des fonctions en version ultra-simple)
      ========================================================================== */
   if (uiMode === "simple") {
     return (
@@ -1935,6 +1935,7 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
             persistUiMode("expert");
             setWorkspace(ws);
           }}
+          onOpenPalette={() => setPaletteOpen(true)}
           currentUser={{
             id: user.id,
             username: user.discordUsername || user.username || "Admin",
@@ -1944,11 +1945,20 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
           isFounder={isFounder}
           stats={stats}
           analytics={analytics}
+          analyticsDays={analyticsDays}
           health={health}
           users={users}
+          banShieldRecords={banShieldRecords}
+          selectedDetailsId={selectedDetailsId}
+          selectedDetails={selectedDetails}
           moderation={moderation}
+          botsState={botsState}
+          runningBotId={runningBotId}
           siteStatus={siteStatus}
-          featureValues={configState.values}
+          configState={configState}
+          audit={audit}
+          siteLogs={siteLogs}
+          siteLogsSource={siteLogsSource}
           loading={loadingCore || loadingHealth}
           savingSite={savingSite}
           scanningModeration={scanningModeration}
@@ -1957,14 +1967,63 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
             void loadAll();
             void runHealth(undefined, true);
           }}
+          onChangeDays={(d) => {
+            setAnalyticsDays(d);
+            void fetchAnalytics(d);
+          }}
+          onProbeService={(svc) => void runHealth(svc, true)}
+          onRunBot={(botId) => void runAdminBot(botId ?? "all")}
+          onRunModerationScan={(discordId) => void runModerationBotScan(discordId)}
+          onMarkAllModerationRead={() => void handleMarkAllModerationRead()}
+          onUpdateModerationConfig={(patch) => void handleUpdateModerationConfig(patch)}
           onToggleSiteLock={(nextLocked) => void saveSiteStatus({ isLocked: nextLocked })}
+          onChangeSiteStatus={setSiteStatus}
+          onSaveSiteStatus={(override) => void saveSiteStatus(override)}
           onUpdateConfigPatch={(patch) => void updateConfigPatch(patch)}
+          onApplyPreset={(presetId) => void applyPreset(presetId)}
+          onRunAction={handleRunAction}
           onToggleModerationBot={(enabled) => void handleUpdateModerationConfig({ enabled })}
           onResolveAlert={(alertId, action) =>
             void handleModerationAlertAction({ alertId, action })
           }
+          onUnsuspendUser={(discordId) => void handleModerationUnsuspend(discordId)}
+          onLiftAiSuspension={(params) => void handleLiftAiSuspension(params)}
+          onSelectUser={setSelectedDetailsId}
           onRequestBanUser={openBanModal}
+          onRequestKickUser={openKickModal}
+          onRequestRoleChange={requestRoleChange}
           onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+          onBanIp={handleBanIp}
+          onLiftBanShield={handleLiftBanShield}
+          onExportUsersCsv={exportUsersCsv}
+          onExportUsersJson={(rows) => {
+            downloadBlob(
+              `nocturia-users-${new Date().toISOString().slice(0, 10)}.json`,
+              JSON.stringify(rows, null, 2),
+              "application/json",
+            );
+            notify(`${rows.length} compte(s) exporté(s) en JSON.`);
+          }}
+          onClearAudit={() => handleRunAction("clear_audit")}
+          onClearSiteLogs={() => {
+            void (async () => {
+              const res = await fetch("/api/admin/logs", {
+                method: "DELETE",
+                credentials: "include",
+              });
+              if (res.ok) {
+                notify("Logs du site purgés.");
+                void fetchSiteLogs();
+                void fetchAudit();
+              } else {
+                notify("Action réservée au Fondateur.", "error");
+              }
+            })();
+          }}
+          onRefreshSiteLogs={() => void fetchSiteLogs()}
+          onExportAuditCsv={exportAuditCsv}
+          onExportSiteLogsCsv={exportSiteLogsCsv}
+          onNotify={notify}
           onSignOut={() => void signOut()}
         />
         {sharedOverlays}
@@ -1973,12 +2032,8 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
   }
 
   /* ==========================================================================
-     INTERFACE 2 : MODE ULTRA-ULTRA COMPLET & COMPLEXE (Poste de Commandement NOC)
+     INTERFACE 2 : MODE DÉTAILLÉ VISUEL (Complet, clair et lisible)
      ========================================================================== */
-  const workspaceCode = String(
-    Math.max(1, ORDERED_EXPERT_WORKSPACES.indexOf(workspace) + 1),
-  ).padStart(2, "0");
-
   return (
     <div
       data-testid="admin-expert-view"
@@ -2016,33 +2071,49 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Double barre supérieure : Commandes + Ruban Télémétrique NOC */}
-        <header className="sticky top-0 z-30 shrink-0 border-b border-white/[0.08] bg-[#07070b]/95 backdrop-blur-md">
-          <div className="flex h-12 items-center justify-between gap-2 px-3 lg:px-5">
-            <div className="flex min-w-0 items-center gap-2.5">
+        {/* Barre supérieure unique, aérée et lisible */}
+        <header className="sticky top-0 z-30 shrink-0 border-b border-white/[0.07] bg-[#08090e]/92 backdrop-blur-md">
+          <div className="flex h-16 items-center justify-between gap-3 px-4 lg:px-6">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Ouvrir la navigation"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-white/[0.1] text-zinc-300 lg:hidden"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/[0.09] text-zinc-300 lg:hidden"
               >
                 <Menu className="h-4 w-4" />
               </button>
-              <div className="flex min-w-0 items-center gap-2 text-xs">
-                <span className="hidden font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase sm:inline">
-                  NOC // {workspaceCode}
-                </span>
-                <span className="hidden text-zinc-700 sm:inline">/</span>
-                <h1 className="truncate font-sans text-sm font-semibold tracking-tight text-white">
-                  {WORKSPACE_LABELS[workspace]}
-                </h1>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate font-sans text-base font-semibold tracking-tight text-white">
+                    {WORKSPACE_LABELS[workspace]}
+                  </h1>
+                  <span className="hidden items-center gap-1.5 text-xs text-zinc-400 xl:inline-flex">
+                    <span className="text-zinc-700">·</span>
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        health?.database.ok ? "bg-emerald-400" : "bg-amber-400"
+                      }`}
+                    />
+                    <span>
+                      {health?.database.ok ? `Base ${health.database.latency} ms` : "Base mémoire"}
+                    </span>
+                    <span className="text-zinc-700">·</span>
+                    <span>API {onlineServicesLabel}</span>
+                    {stats?.server.uptimeSeconds ? (
+                      <>
+                        <span className="text-zinc-700">·</span>
+                        <span>En ligne {formatUptime(stats.server.uptimeSeconds)}</span>
+                      </>
+                    ) : null}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              {/* Sélecteur d'auto-refresh temps réel */}
-              <div className="hidden items-center rounded-md border border-white/[0.09] bg-[#0c0c12] p-0.5 font-mono text-[10px] xl:inline-flex">
-                <span className="px-1.5 text-zinc-500">POLL</span>
+            <div className="flex shrink-0 items-center gap-2">
+              {/* Auto-refresh discret */}
+              <div className="hidden items-center rounded-xl border border-white/[0.08] bg-[#0e1017] p-0.5 text-[11px] 2xl:inline-flex">
                 {[15, 30, 60].map((sec) => {
                   const active = autoRefreshEnabled && autoRefreshSec === sec;
                   return (
@@ -2055,10 +2126,10 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                           overview_refresh_interval_sec: sec,
                         })
                       }
-                      className={`rounded-xs px-1.5 py-0.5 ${
+                      className={`rounded-lg px-2 py-1 font-mono tabular-nums transition-colors ${
                         active
-                          ? "bg-primary/25 font-semibold text-primary"
-                          : "text-zinc-400 hover:text-white"
+                          ? "bg-white/[0.12] font-semibold text-white"
+                          : "text-zinc-500 hover:text-zinc-200"
                       }`}
                     >
                       {sec}s
@@ -2070,23 +2141,23 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                   onClick={() =>
                     void updateConfigPatch({ overview_auto_refresh: !autoRefreshEnabled })
                   }
-                  className={`rounded-xs px-1.5 py-0.5 ${
+                  className={`rounded-lg px-2 py-1 text-[11px] transition-colors ${
                     !autoRefreshEnabled
                       ? "bg-amber-400/20 font-semibold text-amber-300"
-                      : "text-zinc-500 hover:text-zinc-300"
+                      : "text-zinc-500 hover:text-zinc-200"
                   }`}
                 >
-                  OFF
+                  Pause
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="hidden h-8 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0c0c12] px-2.5 text-xs text-zinc-300 transition-colors hover:border-white/20 hover:text-white md:inline-flex"
+                className="hidden h-9 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-[#0e1017] px-3 text-xs text-zinc-300 transition-colors hover:border-white/20 hover:text-white md:inline-flex"
               >
-                <Command className="h-3.5 w-3.5 text-primary" />
-                <span className="font-mono text-[11px]">300 clés</span>
+                <Command className="h-3.5 w-3.5 text-zinc-400" />
+                <span className="hidden lg:inline">Rechercher</span>
                 <kbd className="font-mono text-[10px] text-zinc-500">⌘K</kbd>
               </button>
 
@@ -2094,29 +2165,29 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                 type="button"
                 onClick={() => setConsoleOpen((v) => !v)}
                 aria-label="Basculer la console CLI"
-                title="Console & CLI Temps Réel (Alt+C)"
-                className={`hidden h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px] transition-colors sm:inline-flex ${
+                title="Console & Terminal (Alt+C)"
+                className={`hidden h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors sm:inline-flex ${
                   consoleOpen
                     ? "border-primary/45 bg-primary/15 text-primary"
-                    : "border-white/[0.1] bg-[#0c0c12] text-zinc-300 hover:border-white/20 hover:text-white"
+                    : "border-white/[0.09] bg-[#0e1017] text-zinc-300 hover:border-white/20 hover:text-white"
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">CLI</span>
+                <span className="hidden xl:inline">Console</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setInspectorOpen((v) => !v)}
                 aria-label="Basculer l'inspecteur latéral"
-                title="Inspecteur Forensique (Alt+I)"
-                className={`hidden h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px] transition-colors 2xl:inline-flex ${
+                title="Inspecteur latéral (Alt+I)"
+                className={`hidden h-9 w-9 place-items-center rounded-xl border transition-colors 2xl:grid ${
                   inspectorOpen
                     ? "border-white/25 bg-white/[0.08] text-white"
-                    : "border-white/[0.1] bg-[#0c0c12] text-zinc-400 hover:border-white/20 hover:text-white"
+                    : "border-white/[0.09] bg-[#0e1017] text-zinc-400 hover:border-white/20 hover:text-white"
                 }`}
               >
-                <PanelRight className="h-3.5 w-3.5" />
+                <PanelRight className="h-4 w-4" />
               </button>
 
               <button
@@ -2127,12 +2198,12 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                 }}
                 disabled={loadingCore || loadingHealth}
                 aria-label="Actualiser toutes les sondes"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.1] bg-[#0c0c12] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 disabled:opacity-50"
+                title="Actualiser"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/[0.09] bg-[#0e1017] text-zinc-300 transition-colors hover:border-white/20 hover:text-white disabled:opacity-50"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${loadingCore || loadingHealth ? "animate-spin" : ""}`}
+                  className={`h-4 w-4 ${loadingCore || loadingHealth ? "animate-spin" : ""}`}
                 />
-                <span className="hidden xl:inline">Actualiser</span>
               </button>
 
               {isFounder ? (
@@ -2142,8 +2213,8 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                   onClick={() => void saveSiteStatus({ isLocked: !siteStatus.isLocked })}
                   className={
                     siteStatus.isLocked
-                      ? "hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-400 px-2.5 text-xs font-semibold text-black hover:bg-amber-300 disabled:opacity-50 sm:inline-flex"
-                      : "hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.12] bg-[#0c0c12] px-2.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50 sm:inline-flex"
+                      ? "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-400 px-3 text-xs font-semibold text-zinc-950 hover:bg-amber-300 disabled:opacity-50 sm:inline-flex"
+                      : "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.1] bg-[#0e1017] px-3 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50 sm:inline-flex"
                   }
                 >
                   {siteStatus.isLocked ? (
@@ -2152,7 +2223,7 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                     <Lock className="h-3.5 w-3.5" />
                   )}
                   <span className="hidden lg:inline">
-                    {siteStatus.isLocked ? "Rouvrir le site" : "Verrouiller"}
+                    {siteStatus.isLocked ? "Rouvrir le site" : "Maintenance"}
                   </span>
                 </button>
               ) : null}
@@ -2160,96 +2231,11 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
               <AdminModeSwitchButton mode={uiMode} onToggle={toggleUiMode} size="compact" />
             </div>
           </div>
-
-          {/* Ruban Télémétrique Temps Réel NOC */}
-          <div className="no-scrollbar flex h-7 items-center gap-4 overflow-x-auto border-t border-white/[0.06] bg-[#050508] px-3 font-mono text-[10px] tabular-nums text-zinc-400 lg:px-5">
-            <span className="inline-flex shrink-0 items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span className="text-zinc-500">RUNTIME</span>
-              <span className="text-zinc-200">
-                {stats?.server.node ?? "node"} · {formatUptime(stats?.server.uptimeSeconds)}
-              </span>
-            </span>
-
-            <span className="inline-flex shrink-0 items-center gap-1.5">
-              <span className="text-zinc-500">MEM</span>
-              <span className="text-zinc-200">
-                RSS {stats?.server.memoryMb ?? 0}Mo · Heap {stats?.server.heapUsedMb ?? 0}/
-                {stats?.server.heapTotalMb ?? 0}Mo
-              </span>
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setWorkspace("health")}
-              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  health?.database.ok ? "bg-emerald-400" : "bg-amber-400"
-                }`}
-              />
-              <span className="text-zinc-500">SUPABASE</span>
-              <span className={health?.database.ok ? "text-emerald-300" : "text-amber-300"}>
-                {health?.database.ok ? `${health.database.latency}ms` : "MEMORY"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setWorkspace("health")}
-              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
-            >
-              <span className="text-zinc-500">API</span>
-              <span className="text-zinc-200">{onlineServicesLabel} ONLINE</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setWorkspace("moderation")}
-              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
-            >
-              <span className="text-zinc-500">7-BOTS</span>
-              <span
-                className={
-                  (moderation?.stats.unreadAlerts ?? 0) > 0 ? "text-red-400" : "text-emerald-300"
-                }
-              >
-                {botsState ? `${botsState.totals.okCount} OK` : "READY"} ·{" "}
-                {moderation?.stats.unreadAlerts ?? 0} ALERTE
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setWorkspace("agents")}
-              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
-            >
-              <span className="text-zinc-500">IA</span>
-              <span className="text-primary">
-                {(analytics?.aiStatus.primaryProvider ?? "NVIDIA").toUpperCase()} ·{" "}
-                {analytics?.aiStatus.toolCount ?? 27}T · {analytics?.aiStatus.rateLimitPerMin ?? 40}
-                RPM
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setWorkspace("features")}
-              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
-            >
-              <span className="text-zinc-500">CFG</span>
-              <span className="text-zinc-200">
-                {configState.modifiedCount}/{ADMIN_FEATURES.length} ·{" "}
-                {configState.preset.toUpperCase()}
-              </span>
-            </button>
-          </div>
         </header>
 
         <div className="flex min-w-0 flex-1">
-          <main className="mx-auto w-full max-w-[1640px] min-w-0 flex-1 px-3 py-4 lg:px-5">
-            {(moderation?.stats.unreadAlerts ?? 0) > 0 &&
+          <main className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-6 lg:px-7">
+            {(moderation?.stats?.unreadAlerts ?? 0) > 0 &&
             workspace !== "moderation" &&
             workspace !== "command" ? (
               <div
@@ -2260,7 +2246,8 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
                   <Bot className="h-4 w-4 shrink-0 text-red-400" />
                   <span className="truncate">
                     <strong className="font-semibold text-white">
-                      {moderation?.stats.unreadAlerts} nouvelle(s) alerte(s) du bot de modération
+                      {moderation?.stats?.unreadAlerts ?? 0} nouvelle(s) alerte(s) du bot de
+                      modération
                     </strong>
                     {moderation?.alerts[0]
                       ? ` — ${moderation.alerts[0].username} (${moderation.alerts[0].riskScore}/100) : ${moderation.alerts[0].summary}`

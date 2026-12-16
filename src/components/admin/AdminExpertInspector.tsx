@@ -22,6 +22,8 @@ import {
   diffFeatureConfigs,
   type AdminFeatureValue,
 } from "@/lib/admin-features";
+import { computeMemoryUsage } from "@/lib/admin-visuals";
+import { HorizontalMeter } from "./AdminVisualPrimitives";
 import {
   formatDate,
   formatNum,
@@ -94,6 +96,7 @@ export function AdminExpertInspector({
   onUnbanUser,
 }: AdminExpertInspectorProps) {
   const diffs = useMemo(() => diffFeatureConfigs(configState.values), [configState.values]);
+  const memory = useMemo(() => computeMemoryUsage(stats, health, 512), [stats, health]);
 
   const activeUser = useMemo(() => {
     if (selectedDetails?.user) return selectedDetails.user;
@@ -117,8 +120,8 @@ export function AdminExpertInspector({
   const macros = [
     {
       id: "macro-full-diag",
-      label: "Diagnostic Complet (7 Bots + API)",
-      sub: "Exécute toutes les sondes et l'escadron de bots",
+      label: "Diagnostic complet (7 bots + API)",
+      sub: "Exécute toutes les sondes et les bots",
       icon: Bot,
       onClick: () => {
         onRunAction("run_all_bots");
@@ -127,57 +130,57 @@ export function AdminExpertInspector({
     },
     {
       id: "macro-bundle",
-      label: "Pack Forensique Complet (.json)",
-      sub: "Stats, analytique, santé, config 300 clés & audit",
+      label: "Pack diagnostic complet (.json)",
+      sub: "Stats, analytique, santé, réglages et audit",
       icon: Download,
       onClick: () => onRunAction("export_full_bundle"),
     },
     {
       id: "macro-users-csv",
-      label: "Exporter Base Utilisateurs (.csv)",
-      sub: `${users.length} comptes avec protection formules`,
+      label: "Exporter les membres (.csv)",
+      sub: `${users.length} comptes protégés`,
       icon: Download,
       onClick: () => onRunAction("export_users_csv"),
     },
     {
       id: "macro-audit-csv",
-      label: "Exporter Journal d'Audit (.csv)",
-      sub: "Traçabilité complète des opérations admin",
+      label: "Exporter l'audit (.csv)",
+      sub: "Historique des actions admin",
       icon: Download,
       onClick: () => onRunAction("export_audit_csv"),
     },
     {
       id: "macro-top-csv",
-      label: "Exporter Top Animés (.csv)",
-      sub: "Classement lectures et profils uniques",
+      label: "Exporter le Top Animés (.csv)",
+      sub: "Classement des lectures",
       icon: Download,
       onClick: () => onRunAction("export_top_anime_csv"),
     },
     {
       id: "macro-exec-md",
-      label: "Copier Bilan Exécutif (Markdown)",
-      sub: "Prêt à coller dans un salon Staff Discord",
+      label: "Copier le bilan exécutif",
+      sub: "Format prêt pour Discord",
       icon: Copy,
       onClick: () => onRunAction("copy_exec_summary"),
     },
     {
       id: "macro-cfg-json",
-      label: "Copier Snapshot 300 Clés (JSON)",
-      sub: "Copie l'état complet de admin_config",
+      label: "Copier la config (JSON)",
+      sub: "Copie l'état des 300 clés",
       icon: Copy,
       onClick: () => onRunAction("copy_config_json"),
     },
     {
       id: "macro-diff",
-      label: "Ouvrir Comparateur Diff Config",
-      sub: `${diffs.length} écart(s) par rapport aux défauts`,
+      label: "Comparateur de configuration",
+      sub: `${diffs.length} écart(s) détecté(s)`,
       icon: GitCompare,
       onClick: () => onRunAction("open_diff_tool"),
     },
     {
       id: "macro-snowflake",
-      label: "Ouvrir Décodeur Snowflake Discord",
-      sub: "Analyse forensique d'horodatage ID 64-bit",
+      label: "Décodeur ID Discord",
+      sub: "Date exacte de création d'un ID",
       icon: Hash,
       onClick: () => onRunAction("open_snowflake_tool"),
     },
@@ -185,29 +188,26 @@ export function AdminExpertInspector({
 
   return (
     <aside
-      aria-label="Inspecteur forensique et macros"
+      aria-label="Inspecteur latéral et actions rapides"
       data-testid="admin-expert-inspector"
-      className="hidden w-[308px] shrink-0 border-l border-white/[0.08] bg-[#08080c] 2xl:block"
+      className="hidden w-[320px] shrink-0 border-l border-white/[0.06] bg-[#090a10] 2xl:block"
     >
-      <div className="sticky top-12 flex h-[calc(100vh-3rem)] flex-col">
-        {/* En-tête de l'inspecteur */}
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.08] px-3">
-          <div className="flex items-center gap-1 font-mono text-[10px]">
+      <div className="sticky top-16 flex h-[calc(100vh-4rem)] flex-col">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-3.5">
+          <div className="inline-flex items-center gap-1 rounded-xl bg-white/[0.04] p-1 text-xs">
             {(
               [
-                ["system", "SYSTÈME"],
-                ["member", "MEMBRE"],
-                ["macros", "MACROS"],
+                ["system", "Système"],
+                ["member", "Membre"],
+                ["macros", "Outils"],
               ] as const
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => onChangeTab(id)}
-                className={`rounded px-2 py-1 transition-colors ${
-                  tab === id
-                    ? "bg-white/[0.12] font-semibold text-white"
-                    : "text-zinc-500 hover:text-zinc-300"
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                  tab === id ? "bg-white/[0.14] text-white" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 {label}
@@ -219,122 +219,126 @@ export function AdminExpertInspector({
             onClick={onClose}
             aria-label="Masquer l'inspecteur"
             title="Masquer l'inspecteur (Alt+I)"
-            className="grid h-6 w-6 place-items-center rounded text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+            className="grid h-7 w-7 place-items-center rounded-lg text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Contenu de l'onglet actif */}
-        <div className="nx-admin-scrollbar flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+        <div className="nx-admin-scrollbar flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           {tab === "system" ? (
             <>
-              <div className="nx-admin-expert-pane rounded-lg p-3">
-                <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
-                  <Cpu className="h-3 w-3 text-primary" />
-                  <span>Télémétrie Runtime</span>
+              <div className="space-y-3 rounded-2xl bg-white/[0.025] p-4">
+                <p className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Cpu className="h-3.5 w-3.5 text-primary" />
+                  <span>Serveur & Mémoire</span>
                 </p>
-                <dl className="mt-2.5 divide-y divide-white/[0.05] font-mono text-[11px]">
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">Node / OS</dt>
-                    <dd className="text-zinc-200">
-                      {stats?.server.node ?? "—"} ({stats?.server.platform ?? "linux"})
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-400">V8 Heap</span>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {memory.heapUsedMb}/{memory.heapTotalMb} Mo ({memory.heapPct}%)
+                    </span>
+                  </div>
+                  <HorizontalMeter
+                    pct={memory.heapPct}
+                    tone={
+                      memory.tone === "critical"
+                        ? "red"
+                        : memory.tone === "warning"
+                          ? "amber"
+                          : "primary"
+                    }
+                  />
+                </div>
+
+                <dl className="divide-y divide-white/[0.05] text-xs">
+                  <div className="flex justify-between py-2">
+                    <dt className="text-zinc-500">Node</dt>
+                    <dd className="font-mono tabular-nums text-zinc-200">
+                      {stats?.server.node ?? "—"}
                     </dd>
                   </div>
-                  <div className="flex justify-between py-1.5">
+                  <div className="flex justify-between py-2">
                     <dt className="text-zinc-500">Uptime</dt>
-                    <dd className="text-zinc-200">{formatUptime(stats?.server.uptimeSeconds)}</dd>
+                    <dd className="font-mono tabular-nums text-zinc-200">
+                      {formatUptime(stats?.server.uptimeSeconds)}
+                    </dd>
                   </div>
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">RSS / Ext</dt>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-zinc-500">Base de données</dt>
+                    <dd
+                      className={`font-mono tabular-nums ${
+                        health?.database.ok ? "text-emerald-400" : "text-amber-300"
+                      }`}
+                    >
+                      {health?.database.ok ? `${health.database.latency} ms` : "Mémoire"}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-zinc-500">Stockage config</dt>
                     <dd className="text-zinc-200">
-                      {stats?.server.memoryMb ?? 0} Mo / {stats?.server.externalMb ?? 0} Mo
+                      {configState.storage === "supabase" ? "Supabase" : "Mémoire"}
                     </dd>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">V8 Heap</dt>
-                    <dd className="text-zinc-200">
-                      {stats?.server.heapUsedMb ?? 0} / {stats?.server.heapTotalMb ?? 0} Mo
-                    </dd>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">PostgreSQL</dt>
-                    <dd className={health?.database.ok ? "text-emerald-400" : "text-amber-300"}>
-                      {health?.database.ok ? `OK · ${health.database.latency}ms` : "NON CONFIG"}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">Stockage Config</dt>
-                    <dd className="uppercase text-zinc-200">{configState.storage ?? "memory"}</dd>
                   </div>
                 </dl>
               </div>
 
-              <div className="nx-admin-expert-pane rounded-lg p-3">
-                <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
-                  <Activity className="h-3 w-3 text-sky-400" />
-                  <span>Moteur IA &amp; Sécurité</span>
+              <div className="space-y-2.5 rounded-2xl bg-white/[0.025] p-4">
+                <p className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Activity className="h-3.5 w-3.5 text-sky-400" />
+                  <span>IA & Protection</span>
                 </p>
-                <dl className="mt-2.5 divide-y divide-white/[0.05] font-mono text-[11px]">
-                  <div className="flex justify-between gap-2 py-1.5">
-                    <dt className="shrink-0 text-zinc-500">Provider</dt>
-                    <dd className="truncate uppercase text-zinc-200">
-                      {analytics?.aiStatus.primaryProvider ?? "—"}
+                <dl className="divide-y divide-white/[0.05] text-xs">
+                  <div className="flex justify-between gap-2 py-2">
+                    <dt className="shrink-0 text-zinc-500">Fournisseur</dt>
+                    <dd className="truncate font-medium text-zinc-200">
+                      {(analytics?.aiStatus.primaryProvider ?? "—").toUpperCase()}
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-2 py-1.5">
+                  <div className="flex justify-between gap-2 py-2">
                     <dt className="shrink-0 text-zinc-500">Modèle</dt>
-                    <dd className="truncate text-zinc-200">
+                    <dd className="truncate font-mono text-[11px] text-zinc-300">
                       {analytics?.aiStatus.activeModel ?? "—"}
                     </dd>
                   </div>
-                  <div className="flex justify-between py-1.5">
+                  <div className="flex justify-between py-2">
                     <dt className="text-zinc-500">Outils / Quota</dt>
-                    <dd className="text-zinc-200">
+                    <dd className="font-mono tabular-nums text-zinc-200">
                       {analytics?.aiStatus.toolCount ?? 0} ·{" "}
                       {analytics?.aiStatus.rateLimitPerMin ?? 40} RPM
                     </dd>
                   </div>
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">Ban Shield IP</dt>
-                    <dd className="text-zinc-200">{banShieldRecords.length} empreinte(s)</dd>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <dt className="text-zinc-500">Incidents IA</dt>
-                    <dd className="text-zinc-200">
-                      {moderation?.aiIncidents?.length ??
-                        (moderation?.stats?.aiDangerCount ?? 0) +
-                          (moderation?.stats?.aiWarningCount ?? 0) +
-                          (moderation?.stats?.aiAttentionCount ?? 0)}{" "}
-                      total
+                  <div className="flex justify-between py-2">
+                    <dt className="text-zinc-500">Bouclier IP</dt>
+                    <dd className="font-mono tabular-nums text-zinc-200">
+                      {banShieldRecords.length} blocage(s)
                     </dd>
                   </div>
                 </dl>
               </div>
 
-              <div className="nx-admin-expert-pane rounded-lg p-3">
+              <div className="space-y-2.5 rounded-2xl bg-white/[0.025] p-4">
                 <div className="flex items-center justify-between">
-                  <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
-                    Écarts Config ({diffs.length})
+                  <p className="text-xs font-semibold text-white">
+                    Réglages modifiés ({diffs.length})
                   </p>
                   <button
                     type="button"
                     onClick={() => onNavigate("features")}
-                    className="font-mono text-[10px] text-primary hover:underline"
+                    className="text-xs font-medium text-primary hover:underline"
                   >
-                    Matrice →
+                    Voir tout
                   </button>
                 </div>
 
                 {diffs.length > 0 ? (
-                  <ul className="mt-2 divide-y divide-white/[0.05]">
-                    {diffs.slice(0, 10).map((d) => (
-                      <li key={d.key} className="flex items-center justify-between gap-2 py-1.5">
+                  <ul className="divide-y divide-white/[0.05]">
+                    {diffs.slice(0, 8).map((d) => (
+                      <li key={d.key} className="flex items-center justify-between gap-2 py-2">
                         <div className="min-w-0">
-                          <p className="truncate text-[11px] text-zinc-200">
-                            <span className="mr-1 font-mono text-[10px] text-primary">{d.id}</span>
-                            {d.title}
-                          </p>
+                          <p className="truncate text-xs text-zinc-200">{d.title}</p>
                           <p className="truncate font-mono text-[10px] text-zinc-500">
                             {String(d.defaultValue)} → {String(d.currentValue)}
                           </p>
@@ -342,37 +346,37 @@ export function AdminExpertInspector({
                         {isFounder ? (
                           <button
                             type="button"
-                            title="Restaurer valeur par défaut"
+                            title="Restaurer la valeur par défaut"
                             onClick={() => onRevertFeature(d.key, d.defaultValue)}
-                            className="grid h-6 w-6 shrink-0 place-items-center rounded text-zinc-500 hover:bg-white/[0.08] hover:text-white"
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-zinc-500 hover:bg-white/[0.08] hover:text-white"
                           >
-                            <RotateCcw className="h-3 w-3" />
+                            <RotateCcw className="h-3.5 w-3.5" />
                           </button>
                         ) : null}
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-2 font-mono text-[11px] text-zinc-500">
-                    Les 300 réglages sont alignés sur leurs valeurs par défaut.
+                  <p className="text-xs text-zinc-500">
+                    Tous les 300 réglages sont sur leurs valeurs par défaut.
                   </p>
                 )}
               </div>
             </>
           ) : tab === "member" ? (
             <>
-              <div className="nx-admin-expert-pane rounded-lg p-2.5">
-                <label className="block font-mono text-[10px] text-zinc-500 uppercase">
-                  Cible Inspecteur ({users.length})
+              <div className="rounded-2xl bg-white/[0.025] p-3.5">
+                <label className="block text-xs font-medium text-zinc-400">
+                  Choisir un membre ({users.length})
                   <select
                     value={activeUser?.discordId ?? ""}
                     onChange={(e) => onSelectUser(e.target.value || null)}
-                    className="mt-1.5 h-8 w-full rounded border border-white/[0.1] bg-[#060609] px-2 font-mono text-[11px] text-white focus:border-primary focus:outline-none"
+                    className="mt-2 h-9 w-full rounded-xl border border-white/[0.1] bg-[#08090e] px-3 text-xs text-white focus:border-primary focus:outline-none"
                   >
                     {users.length === 0 ? <option value="">Aucun membre</option> : null}
                     {users.map((u) => (
                       <option key={u.discordId} value={u.discordId}>
-                        {u.username} ({roleLabel(u.role)}) {u.isBanned ? "[BAN]" : ""}
+                        {u.username} ({roleLabel(u.role)}) {u.isBanned ? "— Suspendu" : ""}
                       </option>
                     ))}
                   </select>
@@ -380,158 +384,156 @@ export function AdminExpertInspector({
               </div>
 
               {activeUser ? (
-                <>
-                  <div className="nx-admin-expert-pane space-y-3 rounded-lg p-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-white/[0.08] font-semibold text-white">
-                        {activeUser.avatar ? (
-                          <img
-                            src={activeUser.avatar}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <User className="h-4 w-4 text-zinc-400" />
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">
-                          {activeUser.username}
-                        </p>
-                        <p className="truncate font-mono text-[10px] text-zinc-500">
-                          {activeUser.discordId}
-                        </p>
-                      </div>
+                <div className="space-y-4 rounded-2xl bg-white/[0.025] p-4">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/[0.08] font-semibold text-white">
+                      {activeUser.avatar ? (
+                        <img
+                          src={activeUser.avatar}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <User className="h-4 w-4 text-zinc-400" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {activeUser.username}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-zinc-500">
+                        {activeUser.discordId}
+                      </p>
                     </div>
+                  </div>
 
-                    <dl className="divide-y divide-white/[0.05] font-mono text-[11px]">
-                      <div className="flex justify-between py-1.5">
-                        <dt className="text-zinc-500">Rôle RBAC</dt>
-                        <dd className="text-zinc-200">{roleLabel(activeUser.role)}</dd>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <dt className="text-zinc-500">Statut</dt>
-                        <dd className={activeUser.isBanned ? "text-red-400" : "text-emerald-400"}>
-                          {activeUser.isBanned ? "SUSPENDU" : "ACTIF"}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <dt className="text-zinc-500">Dernière visite</dt>
-                        <dd className="text-zinc-200">{formatRelative(activeUser.lastLoginAt)}</dd>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <dt className="text-zinc-500">Âge Discord</dt>
+                  <dl className="divide-y divide-white/[0.05] text-xs">
+                    <div className="flex justify-between py-2">
+                      <dt className="text-zinc-500">Rôle</dt>
+                      <dd className="text-zinc-200">{roleLabel(activeUser.role)}</dd>
+                    </div>
+                    <div className="flex justify-between py-2">
+                      <dt className="text-zinc-500">Statut</dt>
+                      <dd className={activeUser.isBanned ? "text-red-400" : "text-emerald-400"}>
+                        {activeUser.isBanned ? "Suspendu" : "Actif"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between py-2">
+                      <dt className="text-zinc-500">Dernière visite</dt>
+                      <dd className="text-zinc-200">{formatRelative(activeUser.lastLoginAt)}</dd>
+                    </div>
+                    <div className="flex justify-between py-2">
+                      <dt className="text-zinc-500">Ancienneté Discord</dt>
+                      <dd className="font-mono tabular-nums text-zinc-200">
+                        {snowflake?.valid && snowflake.ageDays !== null
+                          ? `${formatNum(snowflake.ageDays)} j`
+                          : formatDate(activeUser.discordCreatedAt)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between py-2">
+                      <dt className="text-zinc-500">Activité</dt>
+                      <dd className="font-mono tabular-nums text-zinc-200">
+                        {activeUser.profilesCount} prof. · {activeUser.historyCount} ép. ·{" "}
+                        {activeUser.watchListCount} liste
+                      </dd>
+                    </div>
+                    {selectedDetails?.settings ? (
+                      <div className="flex justify-between py-2">
+                        <dt className="text-zinc-500">Préférences</dt>
                         <dd className="text-zinc-200">
-                          {snowflake?.valid && snowflake.ageDays !== null
-                            ? `${formatNum(snowflake.ageDays)} j`
-                            : formatDate(activeUser.discordCreatedAt)}
+                          {selectedDetails.settings.preferred_language ?? "VOSTFR"} ·{" "}
+                          {selectedDetails.settings.theme ?? "violet"}
                         </dd>
                       </div>
-                      <div className="flex justify-between py-1.5">
-                        <dt className="text-zinc-500">Activité</dt>
-                        <dd className="text-zinc-200">
-                          {activeUser.profilesCount}p · {activeUser.historyCount}ép ·{" "}
-                          {activeUser.watchListCount}l
-                        </dd>
-                      </div>
-                      {selectedDetails?.settings ? (
-                        <div className="flex justify-between py-1.5">
-                          <dt className="text-zinc-500">Préférences</dt>
-                          <dd className="text-zinc-200">
-                            {selectedDetails.settings.preferred_language ?? "VOSTFR"} ·{" "}
-                            {selectedDetails.settings.theme ?? "violet"}
-                          </dd>
-                        </div>
-                      ) : null}
-                    </dl>
+                    ) : null}
+                  </dl>
 
-                    {!isProtectedUser ? (
-                      <div className="space-y-1.5 pt-1">
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {activeUser.isBanned ? (
+                  {!isProtectedUser ? (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        {activeUser.isBanned ? (
+                          <button
+                            type="button"
+                            onClick={() => onUnbanUser(activeUser.discordId)}
+                            className="col-span-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" />
+                            <span>Réactiver le compte</span>
+                          </button>
+                        ) : (
+                          <>
                             <button
                               type="button"
-                              onClick={() => onUnbanUser(activeUser.discordId)}
-                              className="col-span-2 inline-flex h-7 items-center justify-center gap-1.5 rounded bg-emerald-500/20 font-mono text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                              onClick={() => onRequestBan(activeUser)}
+                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-red-500/18 text-xs font-semibold text-red-300 hover:bg-red-500/28"
                             >
-                              <Undo2 className="h-3 w-3" />
-                              <span>LEVER SUSPENSION</span>
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Suspendre</span>
                             </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onRequestBan(activeUser)}
-                                className="inline-flex h-7 items-center justify-center gap-1 rounded bg-red-500/20 font-mono text-[11px] font-semibold text-red-300 hover:bg-red-500/30"
-                              >
-                                <Ban className="h-3 w-3" />
-                                <span>SUSPENDRE</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onRequestKick(activeUser)}
-                                className="inline-flex h-7 items-center justify-center gap-1 rounded border border-white/[0.12] font-mono text-[11px] text-zinc-200 hover:bg-white/[0.06]"
-                              >
-                                <DoorOpen className="h-3 w-3" />
-                                <span>KICK</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => onRequestKick(activeUser)}
+                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] text-xs font-medium text-zinc-200 hover:bg-white/[0.06]"
+                            >
+                              <DoorOpen className="h-3.5 w-3.5" />
+                              <span>Déconnecter</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
 
-                        {isFounder ? (
-                          <div className="flex items-center justify-between gap-1.5 rounded border border-white/[0.08] bg-[#060609] px-2 py-1 font-mono text-[10px]">
-                            <span className="text-zinc-500">PROMOUVOIR :</span>
+                      {isFounder ? (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#08090e] px-3 py-2 text-xs">
+                          <span className="text-zinc-500">Rôle</span>
+                          <div className="flex items-center gap-1">
                             {(["user", "staff", "founder"] as const).map((r) => (
                               <button
                                 key={r}
                                 type="button"
                                 disabled={activeUser.role === r}
                                 onClick={() => onRequestRole(activeUser, r)}
-                                className={`rounded px-1.5 py-0.5 uppercase ${
+                                className={`rounded-lg px-2 py-1 text-[11px] font-medium ${
                                   activeUser.role === r
-                                    ? "bg-primary/25 font-semibold text-primary"
+                                    ? "bg-primary/20 text-primary"
                                     : "text-zinc-400 hover:text-white"
                                 }`}
                               >
-                                {r}
+                                {roleLabel(r)}
                               </button>
                             ))}
                           </div>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 rounded bg-white/[0.03] px-2.5 py-1.5 font-mono text-[10px] text-zinc-400">
-                        <Shield className="h-3 w-3 text-primary" />
-                        <span>Compte protégé par la hiérarchie RBAC</span>
-                      </div>
-                    )}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-xl bg-white/[0.03] px-3 py-2 text-xs text-zinc-400">
+                      <Shield className="h-3.5 w-3.5 text-primary" />
+                      <span>Compte protégé</span>
+                    </div>
+                  )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectUser(activeUser.discordId);
-                        onNavigate("users");
-                      }}
-                      className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-white/[0.1] font-mono text-[10px] text-zinc-300 hover:border-white/25 hover:text-white"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      <span>OUVRIR FICHE COMPLÈTE</span>
-                    </button>
-                  </div>
-                </>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectUser(activeUser.discordId);
+                      onNavigate("users");
+                    }}
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] text-xs font-medium text-zinc-200 hover:border-white/20 hover:text-white"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Ouvrir la fiche complète</span>
+                  </button>
+                </div>
               ) : (
-                <div className="nx-admin-expert-pane rounded-lg p-6 text-center font-mono text-[11px] text-zinc-500">
-                  Sélectionnez un membre pour inspecter ses métadonnées.
+                <div className="rounded-2xl bg-white/[0.025] p-6 text-center text-xs text-zinc-500">
+                  Sélectionnez un membre pour consulter sa fiche.
                 </div>
               )}
             </>
           ) : (
-            <div className="space-y-1.5">
-              <p className="px-1 font-mono text-[10px] tracking-wider text-zinc-500 uppercase">
-                Exécution Batch &amp; Exports Forensiques
-              </p>
+            <div className="space-y-2">
+              <p className="px-1 text-xs font-medium text-zinc-400">Exports & outils directs</p>
               {macros.map((m) => {
                 const Icon = m.icon;
                 return (
@@ -539,45 +541,45 @@ export function AdminExpertInspector({
                     key={m.id}
                     type="button"
                     onClick={m.onClick}
-                    className="nx-admin-expert-pane flex w-full items-start gap-2.5 rounded-lg p-2.5 text-left transition-colors hover:border-white/20 hover:bg-[#101018]"
+                    className="flex w-full items-start gap-3 rounded-2xl bg-white/[0.025] p-3 text-left transition-colors hover:bg-white/[0.05]"
                   >
-                    <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded bg-primary/15 text-primary">
-                      <Icon className="h-3.5 w-3.5" />
+                    <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+                      <Icon className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-zinc-100">{m.label}</p>
-                      <p className="mt-0.5 text-[10px] text-zinc-500">{m.sub}</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">{m.sub}</p>
                     </div>
                   </button>
                 );
               })}
 
               <div className="pt-2">
-                <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5 font-mono text-[10px] text-zinc-500">
-                  <p className="flex items-center gap-1 font-semibold text-zinc-300">
-                    <Zap className="h-3 w-3 text-amber-300" />
-                    <span>Raccourcis Clavier NOC</span>
+                <div className="rounded-2xl bg-white/[0.025] p-3.5 text-xs text-zinc-400">
+                  <p className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                    <Zap className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Raccourcis clavier</span>
                   </p>
-                  <ul className="mt-1.5 space-y-1">
+                  <ul className="mt-2.5 space-y-1.5 text-[11px]">
                     <li className="flex justify-between">
-                      <span>Changer Mode</span>
-                      <kbd className="text-zinc-300">Alt + M</kbd>
+                      <span>Changer de vue</span>
+                      <kbd className="font-mono text-zinc-200">Alt + M</kbd>
                     </li>
                     <li className="flex justify-between">
-                      <span>Palette 300 fonctions</span>
-                      <kbd className="text-zinc-300">⌘ / Ctrl + K</kbd>
+                      <span>Recherche globale</span>
+                      <kbd className="font-mono text-zinc-200">⌘ / Ctrl + K</kbd>
                     </li>
                     <li className="flex justify-between">
-                      <span>Console &amp; CLI</span>
-                      <kbd className="text-zinc-300">Alt + C</kbd>
+                      <span>Console & terminal</span>
+                      <kbd className="font-mono text-zinc-200">Alt + C</kbd>
                     </li>
                     <li className="flex justify-between">
                       <span>Inspecteur latéral</span>
-                      <kbd className="text-zinc-300">Alt + I</kbd>
+                      <kbd className="font-mono text-zinc-200">Alt + I</kbd>
                     </li>
                     <li className="flex justify-between">
-                      <span>Espaces 01 → 10</span>
-                      <kbd className="text-zinc-300">Alt + 1..0</kbd>
+                      <span>Espaces 1 à 10</span>
+                      <kbd className="font-mono text-zinc-200">Alt + 1..0</kbd>
                     </li>
                   </ul>
                 </div>

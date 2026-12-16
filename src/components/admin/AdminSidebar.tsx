@@ -7,7 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Command,
-  Cpu,
+  Compass,
   FileClock,
   Globe,
   LayoutDashboard,
@@ -52,7 +52,6 @@ interface AdminSidebarProps {
 
 interface NavItem {
   id: AdminWorkspaceId;
-  code: string;
   label: string;
   icon: typeof LayoutDashboard;
   meta?: string;
@@ -82,60 +81,46 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const combinedBotAlerts = moderationUnreadCount + botsAlertCount;
 
-  const flightDeckNav: NavItem[] = [
+  const pilotageNav: NavItem[] = [
     {
       id: "command",
-      code: "01",
-      label: "Poste NOC",
-      icon: Cpu,
-      meta: "LIVE",
+      label: "Poste de pilotage",
+      icon: Compass,
     },
     {
       id: "overview",
-      code: "02",
       label: "Vue d'ensemble",
       icon: LayoutDashboard,
     },
     {
       id: "analytics",
-      code: "03",
       label: "Analytique",
       icon: BarChart3,
-      meta: "360°",
     },
   ];
 
-  const securityAndAiNav: NavItem[] = [
+  const communityAndAiNav: NavItem[] = [
     {
       id: "users",
-      code: "04",
       label: "Utilisateurs",
       icon: Users,
       meta: String(usersCount),
     },
     {
       id: "moderation",
-      code: "05",
       label: "Centre Bots",
       icon: Bot,
-      meta:
-        combinedBotAlerts > 0
-          ? `${combinedBotAlerts} alerte${combinedBotAlerts > 1 ? "s" : ""}`
-          : moderationEnabled
-            ? "7 bots"
-            : "Pause",
+      meta: combinedBotAlerts > 0 ? `${combinedBotAlerts}` : moderationEnabled ? "7" : "Pause",
       alertTone: combinedBotAlerts > 0,
     },
     {
       id: "agents",
-      code: "06",
       label: "Orchestrateur IA",
       icon: Network,
-      meta: "22 agents",
+      meta: "22",
     },
     {
       id: "health",
-      code: "07",
       label: "Santé API",
       icon: Activity,
       meta: onlineServicesLabel,
@@ -145,7 +130,6 @@ export function AdminSidebar({
   const opsNav: NavItem[] = [
     {
       id: "site",
-      code: "08",
       label: "Site & Annonces",
       icon: Globe,
       meta: siteLocked ? "Fermé" : "Ouvert",
@@ -153,7 +137,6 @@ export function AdminSidebar({
     },
     {
       id: "features",
-      code: "09",
       label: "Centre 300 Fonctions",
       icon: Sliders,
       meta:
@@ -163,7 +146,6 @@ export function AdminSidebar({
     },
     {
       id: "audit",
-      code: "10",
       label: "Audit & Outils",
       icon: FileClock,
       meta: String(auditCount),
@@ -171,11 +153,9 @@ export function AdminSidebar({
   ];
 
   const renderNavGroup = (heading: string, items: NavItem[]) => (
-    <div className="space-y-0.5">
+    <div className="space-y-1">
       {!collapsed ? (
-        <p className="px-2.5 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-          {heading}
-        </p>
+        <p className="px-3 pb-1 text-[11px] font-medium text-zinc-500">{heading}</p>
       ) : null}
       {items.map((item) => {
         const Icon = item.icon;
@@ -188,21 +168,18 @@ export function AdminSidebar({
               onSelectWorkspace(item.id);
               onCloseMobile();
             }}
-            title={collapsed ? `[${item.code}] ${item.label}` : undefined}
+            title={collapsed ? item.label : undefined}
             className={
               active
-                ? "flex w-full items-center justify-between gap-2 rounded-md border border-white/[0.1] bg-white/[0.08] px-2.5 py-1.5 text-left text-[12.5px] font-semibold text-white transition-colors"
-                : "flex w-full items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-1.5 text-left text-[12.5px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.04] hover:text-zinc-100"
+                ? "flex w-full items-center justify-between gap-2 rounded-xl bg-white/[0.09] px-3 py-2 text-left text-[13px] font-semibold text-white transition-colors"
+                : "flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.04] hover:text-zinc-100"
             }
           >
-            <span className="flex min-w-0 items-center gap-2">
-              {!collapsed ? (
-                <span className="w-4 shrink-0 font-mono text-[10px] text-zinc-600">
-                  {item.code}
-                </span>
-              ) : null}
+            <span className="flex min-w-0 items-center gap-2.5">
               <Icon
-                className={active ? "h-3.5 w-3.5 shrink-0 text-primary" : "h-3.5 w-3.5 shrink-0"}
+                className={
+                  active ? "h-4 w-4 shrink-0 text-primary" : "h-4 w-4 shrink-0 text-zinc-500"
+                }
               />
               {!collapsed ? <span className="truncate">{item.label}</span> : null}
             </span>
@@ -210,10 +187,10 @@ export function AdminSidebar({
               <span
                 className={
                   item.alertTone
-                    ? "shrink-0 whitespace-nowrap font-mono text-[10px] font-semibold tabular-nums text-red-400"
+                    ? "shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-red-400"
                     : active
-                      ? "shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-primary"
-                      : "shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-zinc-500"
+                      ? "shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-primary"
+                      : "shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-500"
                 }
               >
                 {item.meta}
@@ -226,22 +203,17 @@ export function AdminSidebar({
   );
 
   const sidebarBody = (
-    <div className="flex h-full flex-col bg-[#08080c] text-zinc-100">
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.08] px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-primary/35 bg-primary/15 text-primary">
-            <Shield className="h-3.5 w-3.5" />
+    <div className="flex h-full flex-col bg-[#090a10] text-zinc-100">
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.06] px-3.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+            <Shield className="h-4 w-4" />
           </div>
           {!collapsed ? (
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="truncate text-xs font-bold tracking-tight text-white">NOCTURIA NOC</p>
-                <span className="rounded bg-white/[0.08] px-1 py-0.5 font-mono text-[9px] font-semibold text-zinc-300">
-                  EXPERT
-                </span>
-              </div>
-              <p className="truncate font-mono text-[10px] text-zinc-500">
-                {roleLabel(currentUser.role)} · 10 modules
+              <p className="truncate text-sm font-semibold tracking-tight text-white">Nocturia</p>
+              <p className="truncate text-[11px] text-zinc-400">
+                Administration · {roleLabel(currentUser.role)}
               </p>
             </div>
           ) : null}
@@ -250,25 +222,21 @@ export function AdminSidebar({
           type="button"
           onClick={onToggleCollapse}
           aria-label={collapsed ? "Déplier la barre latérale" : "Réduire la barre latérale"}
-          className="hidden h-6 w-6 items-center justify-center rounded text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200 lg:inline-flex"
+          className="hidden h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200 lg:inline-flex"
         >
-          {collapsed ? (
-            <ChevronRight className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronLeft className="h-3.5 w-3.5" />
-          )}
+          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         </button>
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Fermer le menu"
-          className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-400 hover:bg-white/[0.06] lg:hidden"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.06] lg:hidden"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="p-2.5">
+      <div className="p-3">
         <button
           type="button"
           onClick={() => {
@@ -277,62 +245,60 @@ export function AdminSidebar({
           }}
           className={
             collapsed
-              ? "grid h-8 w-full place-items-center rounded-md border border-white/[0.1] bg-white/[0.03] text-zinc-400 transition-colors hover:border-white/20 hover:text-white"
-              : "flex h-8 w-full items-center justify-between rounded-md border border-white/[0.1] bg-[#0c0c12] px-2.5 text-xs text-zinc-400 transition-colors hover:border-white/20 hover:text-zinc-200"
+              ? "grid h-9 w-full place-items-center rounded-xl border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition-colors hover:border-white/20 hover:text-white"
+              : "flex h-9 w-full items-center justify-between rounded-xl border border-white/[0.08] bg-[#0e1018] px-3 text-xs text-zinc-400 transition-colors hover:border-white/20 hover:text-zinc-200"
           }
         >
           <span className="flex items-center gap-2">
             <Command className="h-3.5 w-3.5 shrink-0 text-primary" />
-            {!collapsed ? (
-              <span className="font-mono text-[11px]">Palette &amp; 300 clés…</span>
-            ) : null}
+            {!collapsed ? <span>Recherche rapide…</span> : null}
           </span>
           {!collapsed ? <kbd className="font-mono text-[10px] text-zinc-500">⌘K</kbd> : null}
         </button>
       </div>
 
       <nav
-        className="nx-admin-scrollbar flex-1 space-y-4 overflow-y-auto px-2.5 py-1"
+        className="nx-admin-scrollbar flex-1 space-y-5 overflow-y-auto px-3 py-1"
         aria-label="Navigation admin"
       >
-        {renderNavGroup("Poste & Télémétrie", flightDeckNav)}
-        {renderNavGroup("Sécurité, IA & Infra", securityAndAiNav)}
-        {renderNavGroup("Gouvernance & Forensique", opsNav)}
+        {renderNavGroup("Pilotage", pilotageNav)}
+        {renderNavGroup("Communauté & IA", communityAndAiNav)}
+        {renderNavGroup("Système & Réglages", opsNav)}
       </nav>
 
-      <div className="shrink-0 space-y-1.5 border-t border-white/[0.08] p-2.5">
+      <div className="shrink-0 space-y-2 border-t border-white/[0.06] p-3">
         {!collapsed && onSwitchToSimpleMode ? (
           <button
             type="button"
             onClick={onSwitchToSimpleMode}
-            className="flex h-8 w-full items-center justify-between rounded-md border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+            className="flex h-9 w-full items-center justify-between rounded-xl border border-primary/25 bg-primary/10 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
           >
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Vue Ultra-Simplifiée</span>
+              <span>Vue Simplifiée</span>
             </span>
             <kbd className="font-mono text-[10px] opacity-75">Alt+M</kbd>
           </button>
         ) : null}
 
         {!collapsed ? (
-          <div className="flex items-center justify-between rounded-md border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[11px]">
-            <span className="flex items-center gap-1.5 text-zinc-400">
+          <div className="flex items-center justify-between rounded-xl bg-white/[0.025] px-3 py-2 text-xs">
+            <span className="flex items-center gap-2 text-zinc-400">
               {siteLocked ? (
-                <Lock className="h-3 w-3 text-amber-400" />
+                <Lock className="h-3.5 w-3.5 text-amber-400" />
               ) : (
-                <Unlock className="h-3 w-3 text-emerald-400" />
+                <Unlock className="h-3.5 w-3.5 text-emerald-400" />
               )}
               <span>Accès public</span>
             </span>
             <span
               className={
                 siteLocked
-                  ? "font-mono text-[10px] font-semibold text-amber-300"
-                  : "font-mono text-[10px] font-semibold text-emerald-400"
+                  ? "text-xs font-medium text-amber-300"
+                  : "text-xs font-medium text-emerald-400"
               }
             >
-              {siteLocked ? "LOCKED" : "OPEN"}
+              {siteLocked ? "Maintenance" : "Ouvert"}
             </span>
           </div>
         ) : null}
@@ -341,8 +307,8 @@ export function AdminSidebar({
           to="/"
           className={
             collapsed
-              ? "grid h-8 w-full place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-white"
-              : "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-white"
+              ? "grid h-9 w-full place-items-center rounded-xl text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-white"
+              : "flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-white"
           }
           title={collapsed ? "Retour au site" : undefined}
         >
@@ -351,8 +317,8 @@ export function AdminSidebar({
         </Link>
 
         <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-md bg-white/[0.08] text-xs font-semibold text-zinc-300">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/[0.08] text-xs font-semibold text-zinc-200">
               {currentUser.avatar ? (
                 <img
                   src={currentUser.avatar}
@@ -366,10 +332,8 @@ export function AdminSidebar({
             </span>
             {!collapsed ? (
               <div className="min-w-0">
-                <p className="truncate text-xs font-medium text-zinc-200">{currentUser.username}</p>
-                <p className="truncate font-mono text-[10px] text-zinc-500">
-                  {roleLabel(currentUser.role)}
-                </p>
+                <p className="truncate text-xs font-medium text-zinc-100">{currentUser.username}</p>
+                <p className="truncate text-[11px] text-zinc-500">{roleLabel(currentUser.role)}</p>
               </div>
             ) : null}
           </div>
@@ -379,7 +343,7 @@ export function AdminSidebar({
               onClick={onSignOut}
               title="Se déconnecter"
               aria-label="Se déconnecter"
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-red-400"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-red-400"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
@@ -392,8 +356,8 @@ export function AdminSidebar({
   return (
     <>
       <aside
-        className={`hidden shrink-0 border-r border-white/[0.08] transition-[width] duration-200 lg:block ${
-          collapsed ? "w-[60px]" : "w-[244px]"
+        className={`hidden shrink-0 border-r border-white/[0.06] transition-[width] duration-200 lg:block ${
+          collapsed ? "w-[68px]" : "w-[252px]"
         }`}
       >
         <div className="sticky top-0 h-screen">{sidebarBody}</div>
@@ -407,7 +371,7 @@ export function AdminSidebar({
             onClick={onCloseMobile}
             className="fixed inset-0 bg-black/70 backdrop-blur-xs"
           />
-          <div className="relative z-10 h-full w-[256px] border-r border-white/[0.08]">
+          <div className="relative z-10 h-full w-[264px] border-r border-white/[0.06]">
             {sidebarBody}
           </div>
         </div>

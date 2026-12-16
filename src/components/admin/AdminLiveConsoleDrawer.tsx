@@ -84,7 +84,7 @@ export function AdminLiveConsoleDrawer({
       id: "init-1",
       ts: new Date().toTimeString().slice(0, 8),
       kind: "ok",
-      text: "Nocturia Admin CLI prête. Tapez 'help' pour afficher toutes les commandes temps réel.",
+      text: "Console prête. Tapez 'help' pour voir les commandes disponibles.",
     },
   ]);
 
@@ -94,7 +94,7 @@ export function AdminLiveConsoleDrawer({
       id: `aud-${a.id}`,
       at: a.at,
       ts: new Date(a.at).getTime() || 0,
-      source: "AUDIT" as const,
+      source: "Audit" as const,
       level: a.severity,
       actor: a.actorName,
       tag: a.action,
@@ -104,9 +104,9 @@ export function AdminLiveConsoleDrawer({
       id: `log-${l.id}`,
       at: l.createdAt,
       ts: new Date(l.createdAt).getTime() || 0,
-      source: "HTTP" as const,
+      source: "Site" as const,
       level: l.level,
-      actor: l.username ?? l.userId ?? "system",
+      actor: l.username ?? l.userId ?? "système",
       tag: l.path ? `${l.method ?? "GET"} ${l.path}` : l.eventType,
       message: l.details,
     }));
@@ -149,18 +149,18 @@ export function AdminLiveConsoleDrawer({
           "out",
           [
             "Commandes disponibles :",
-            "  status                   → Résumé télémétrique du serveur, BDD et membres",
+            "  status                   → Résumé serveur, BDD et membres",
             "  probe [all|anilist|db]   → Lancer une sonde réseau HTTP / PostgreSQL",
-            "  bots                     → Exécuter l'escadron complet des 7 bots",
-            "  scan                     → Lancer une analyse du bot de modération",
-            "  whois <pseudo|discordId> → Rechercher et inspecter un membre",
-            "  toggle <F001..F300>      → Inverser un interrupteur de la matrice 300 fonctions",
+            "  bots                     → Exécuter les 7 bots de vérification",
+            "  scan                     → Lancer le bot de modération",
+            "  whois <pseudo|discordId> → Inspecter un membre",
+            "  toggle <F001..F300>      → Inverser un réglage parmi les 300",
             "  preset <id>              → Appliquer un profil (production, high_security, eco…)",
-            "  goto <workspace>         → Naviguer (command, overview, analytics, users, moderation, agents, health, site, features, audit)",
-            "  lock | unlock            → Verrouiller ou rouvrir l'accès public (Fondateur)",
-            "  export                   → Télécharger le pack diagnostic JSON complet",
-            "  mode simple              → Basculer vers l'interface Ultra-Simplifiée",
-            "  clear                    → Vider l'historique du terminal",
+            "  goto <workspace>         → Naviguer vers un module",
+            "  lock | unlock            → Verrouiller ou rouvrir le site",
+            "  export                   → Télécharger le pack diagnostic JSON",
+            "  mode simple              → Passer à la vue Simplifiée",
+            "  clear                    → Vider le terminal",
           ].join("\n"),
         );
         break;
@@ -199,12 +199,12 @@ export function AdminLiveConsoleDrawer({
 
       case "bots":
         onRunAction("run_all_bots");
-        pushCli("ok", "Exécution des 7 bots de vérification démarrée.");
+        pushCli("ok", "Exécution des 7 bots démarrée.");
         break;
 
       case "scan":
         onRunAction("run_moderation_scan");
-        pushCli("ok", "Analyse comportementale du bot de modération démarrée.");
+        pushCli("ok", "Analyse du bot de modération démarrée.");
         break;
 
       case "whois": {
@@ -222,7 +222,7 @@ export function AdminLiveConsoleDrawer({
           onInspectUser(found.discordId);
           pushCli(
             "ok",
-            `${found.username} (${found.discordId}) · Rôle=${found.role} · Statut=${found.isBanned ? "SUSPENDU" : "ACTIF"} · ${found.historyCount} ép. — Ouvert dans l'inspecteur.`,
+            `${found.username} (${found.discordId}) · Rôle=${found.role} · Statut=${found.isBanned ? "SUSPENDU" : "ACTIF"} · ${found.historyCount} ép.`,
           );
         }
         break;
@@ -234,15 +234,15 @@ export function AdminLiveConsoleDrawer({
           (f) => f.id.toUpperCase() === code || f.key.toLowerCase() === arg1.toLowerCase(),
         );
         if (!feat) {
-          pushCli("err", `Fonction introuvable '${arg1}'. Exemple : toggle F001`);
+          pushCli("err", `Réglage introuvable '${arg1}'. Exemple : toggle F001`);
         } else if (feat.kind !== "toggle") {
-          pushCli("err", `${feat.id} (${feat.title}) est de type '${feat.kind}', pas un toggle.`);
+          pushCli("err", `${feat.id} (${feat.title}) n'est pas un interrupteur.`);
         } else if (feat.tier === "founder" && !isFounder) {
           pushCli("err", `Accès refusé : ${feat.id} est réservé au Fondateur.`);
         } else {
           const cur = Boolean(featureValues[feat.key] ?? feat.defaultValue);
           onUpdateFeature(feat.key, !cur);
-          pushCli("ok", `${feat.id} · ${feat.title} → ${!cur ? "ACTIVÉ" : "DÉSACTIVÉ"}`);
+          pushCli("ok", `${feat.id} · ${feat.title} → ${!cur ? "Activé" : "Désactivé"}`);
         }
         break;
       }
@@ -260,7 +260,7 @@ export function AdminLiveConsoleDrawer({
           break;
         }
         onApplyPreset(arg1);
-        pushCli("ok", `Profil '${arg1}' transmis au serveur.`);
+        pushCli("ok", `Profil '${arg1}' appliqué.`);
         break;
       }
 
@@ -268,45 +268,40 @@ export function AdminLiveConsoleDrawer({
         const ws = arg1.toLowerCase() as AdminWorkspaceId;
         if (ws in WORKSPACE_LABELS) {
           onSelectWorkspace(ws);
-          pushCli("ok", `Navigation vers [${WORKSPACE_LABELS[ws]}].`);
+          pushCli("ok", `Ouverture de ${WORKSPACE_LABELS[ws]}.`);
         } else {
           pushCli(
             "err",
-            `Espace inconnu '${arg1}'. Valeurs : ${Object.keys(WORKSPACE_LABELS).join(", ")}`,
+            `Module inconnu '${arg1}'. Valeurs : ${Object.keys(WORKSPACE_LABELS).join(", ")}`,
           );
         }
         break;
       }
 
       case "lock":
-        if (!isFounder) {
-          pushCli("err", "Action réservée au Fondateur.");
-        } else {
+        if (!isFounder) pushCli("err", "Action réservée au Fondateur.");
+        else {
           onRunAction("lock_site");
-          pushCli("ok", "Verrouillage public activé.");
+          pushCli("ok", "Site verrouillé.");
         }
         break;
 
       case "unlock":
-        if (!isFounder) {
-          pushCli("err", "Action réservée au Fondateur.");
-        } else {
+        if (!isFounder) pushCli("err", "Action réservée au Fondateur.");
+        else {
           onRunAction("unlock_site");
-          pushCli("ok", "Site rouvert au public.");
+          pushCli("ok", "Site rouvert.");
         }
         break;
 
       case "export":
         onRunAction("export_full_bundle");
-        pushCli("ok", "Téléchargement du bundle diagnostic JSON lancé.");
+        pushCli("ok", "Téléchargement du pack diagnostic lancé.");
         break;
 
       case "mode":
-        if (arg1.toLowerCase() === "simple") {
-          onSwitchToSimpleMode();
-        } else {
-          pushCli("out", "Mode actuel : ULTRA-COMPLET. Tapez 'mode simple' pour basculer.");
-        }
+        if (arg1.toLowerCase() === "simple") onSwitchToSimpleMode();
+        else pushCli("out", "Mode actuel : Détaillé. Tapez 'mode simple' pour basculer.");
         break;
 
       default:
@@ -331,29 +326,31 @@ export function AdminLiveConsoleDrawer({
     <section
       aria-label="Console opérationnelle temps réel"
       data-testid="admin-live-console"
-      className="sticky bottom-0 z-20 shrink-0 border-t border-white/[0.1] bg-[#07070b]/98 backdrop-blur-md"
+      className="sticky bottom-0 z-20 shrink-0 border-t border-white/[0.07] bg-[#090a10]/96 backdrop-blur-md"
     >
-      {/* Barre de contrôle de la console */}
-      <div className="flex h-9 items-center justify-between gap-2 px-3 font-mono text-[11px]">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex h-11 items-center justify-between gap-2 px-4 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             id="admin-console-toggle-btn"
             type="button"
             onClick={onToggleOpen}
-            className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold text-zinc-200 hover:bg-white/[0.06]"
+            className="inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-zinc-100 hover:bg-white/[0.06]"
           >
             <Terminal className="h-3.5 w-3.5 text-primary" />
-            <span>CONSOLE NOC</span>
-            {open ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+            <span>Console en direct</span>
+            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
           </button>
 
-          <div className="hidden items-center gap-1 sm:flex">
+          <div className="hidden items-center gap-1 rounded-xl bg-white/[0.04] p-0.5 sm:flex">
             {(
               [
-                ["unified", `FLUX (${audit.length + siteLogs.length})`],
-                ["cli", "TERMINAL CLI >_"],
-                ["audit", `AUDIT (${audit.length})`],
-                ["http", `HTTP/${siteLogsSource.toUpperCase()} (${siteLogs.length})`],
+                ["unified", `Flux (${audit.length + siteLogs.length})`],
+                ["cli", "TERMINAL CLI"],
+                ["audit", `Audit (${audit.length})`],
+                [
+                  "http",
+                  `Logs ${siteLogsSource === "supabase" ? "Supabase" : "Mémoire"} (${siteLogs.length})`,
+                ],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -363,10 +360,10 @@ export function AdminLiveConsoleDrawer({
                   setTab(id);
                   if (!open) onToggleOpen();
                 }}
-                className={`rounded px-2 py-0.5 text-[10px] transition-colors ${
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   open && tab === id
-                    ? "bg-white/[0.12] font-semibold text-white"
-                    : "text-zinc-500 hover:text-zinc-300"
+                    ? "bg-white/[0.14] text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 {label}
@@ -375,28 +372,28 @@ export function AdminLiveConsoleDrawer({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           {open && tab !== "cli" ? (
             <>
-              <div className="hidden items-center gap-1 rounded border border-white/[0.09] bg-[#0b0b10] px-2 py-0.5 md:flex">
+              <div className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0d0f17] px-2.5 py-1 md:flex">
                 <Search className="h-3 w-3 text-zinc-500" />
                 <input
                   value={filterQuery}
                   onChange={(e) => setFilterQuery(e.target.value)}
-                  placeholder="Filtrer flux…"
-                  className="w-28 bg-transparent text-[10px] text-white placeholder:text-zinc-600 focus:outline-none"
+                  placeholder="Filtrer…"
+                  className="w-32 bg-transparent text-xs text-white placeholder:text-zinc-600 focus:outline-none"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => setOnlyAlerts((v) => !v)}
-                className={`rounded border px-2 py-0.5 text-[10px] ${
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
                   onlyAlerts
                     ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
-                    : "border-white/[0.09] text-zinc-500 hover:text-zinc-300"
+                    : "border-white/[0.08] text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                WARN/ERR
+                Alertes seules
               </button>
             </>
           ) : null}
@@ -406,42 +403,45 @@ export function AdminLiveConsoleDrawer({
             onClick={onRefreshLogs}
             title="Rafraîchir les journaux"
             aria-label="Rafraîchir les journaux"
-            className="grid h-6 w-6 place-items-center rounded text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+            className="grid h-7 w-7 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.06] hover:text-white"
           >
-            <RefreshCw className="h-3 w-3" />
+            <RefreshCw className="h-3.5 w-3.5" />
           </button>
 
           {open ? (
             <button
               type="button"
               onClick={onToggleExpanded}
-              title={expanded ? "Réduire la hauteur" : "Agrandir la console"}
-              aria-label={expanded ? "Réduire la hauteur" : "Agrandir la console"}
-              className="grid h-6 w-6 place-items-center rounded text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+              title={expanded ? "Réduire la console" : "Agrandir la console"}
+              aria-label={expanded ? "Réduire la console" : "Agrandir la console"}
+              className="grid h-7 w-7 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.06] hover:text-white"
             >
-              {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              {expanded ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
             </button>
           ) : null}
         </div>
       </div>
 
-      {/* Corps de la console */}
       {open ? (
         <div
-          className={`border-t border-white/[0.07] ${
-            expanded ? "h-[340px]" : "h-[196px]"
-          } flex flex-col`}
+          className={`flex flex-col border-t border-white/[0.06] ${
+            expanded ? "h-[340px]" : "h-[210px]"
+          }`}
         >
           {tab === "cli" ? (
             <div className="flex flex-1 flex-col overflow-hidden">
-              <div className="flex flex-wrap items-center gap-1 border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5 font-mono text-[10px]">
-                <span className="text-zinc-500">MACROS CLI :</span>
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.05] bg-white/[0.015] px-4 py-2 text-[11px]">
+                <span className="text-zinc-500">Raccourcis :</span>
                 {["status", "probe all", "bots", "scan", "export", "help"].map((macro) => (
                   <button
                     key={macro}
                     type="button"
                     onClick={() => executeCliCommand(macro)}
-                    className="rounded border border-white/[0.1] bg-[#0c0c12] px-1.5 py-0.5 text-zinc-300 hover:border-primary/50 hover:text-primary"
+                    className="rounded-lg border border-white/[0.09] bg-[#0e1018] px-2 py-0.5 font-mono text-[11px] text-zinc-300 hover:border-primary/45 hover:text-primary"
                   >
                     {macro}
                   </button>
@@ -451,12 +451,12 @@ export function AdminLiveConsoleDrawer({
                   onClick={() => setCliHistory([])}
                   className="ml-auto inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-300"
                 >
-                  <Trash2 className="h-2.5 w-2.5" />
-                  <span>clear</span>
+                  <Trash2 className="h-3 w-3" />
+                  <span>Effacer</span>
                 </button>
               </div>
 
-              <div className="nx-admin-scrollbar flex-1 space-y-1 overflow-y-auto px-3 py-2 font-mono text-[11px]">
+              <div className="nx-admin-scrollbar flex-1 space-y-1.5 overflow-y-auto px-4 py-2.5 font-mono text-xs">
                 {cliHistory.map((line) => (
                   <pre
                     key={line.id}
@@ -470,7 +470,7 @@ export function AdminLiveConsoleDrawer({
                             : "text-zinc-300"
                     }`}
                   >
-                    <span className="mr-2 text-zinc-600">[{line.ts}]</span>
+                    <span className="mr-2 text-zinc-600">{line.ts}</span>
                     {line.text}
                   </pre>
                 ))}
@@ -478,9 +478,11 @@ export function AdminLiveConsoleDrawer({
 
               <form
                 onSubmit={handleSubmit}
-                className="flex items-center gap-2 border-t border-white/[0.08] bg-[#050508] px-3 py-1.5 font-mono text-xs"
+                className="flex items-center gap-2 border-t border-white/[0.07] bg-[#06070b] px-4 py-2 font-mono text-xs"
               >
-                <span className="font-semibold text-primary">nocturia@noc:~$</span>
+                <span className="shrink-0 whitespace-nowrap font-semibold text-primary">
+                  nocturia $
+                </span>
                 <input
                   id="admin-cli-input"
                   value={cliInput}
@@ -491,47 +493,42 @@ export function AdminLiveConsoleDrawer({
               </form>
             </div>
           ) : tab === "unified" ? (
-            <div className="nx-admin-scrollbar flex-1 divide-y divide-white/[0.04] overflow-y-auto px-3 font-mono text-[11px]">
+            <div className="nx-admin-scrollbar flex-1 divide-y divide-white/[0.04] overflow-y-auto px-4 font-mono text-xs">
               {unifiedStream.length > 0 ? (
                 unifiedStream.map((item) => (
-                  <div key={item.id} className="flex items-baseline gap-2.5 py-1.5">
-                    <span className="shrink-0 text-[10px] tabular-nums text-zinc-600">
+                  <div key={item.id} className="flex items-baseline gap-3 py-2">
+                    <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
                       {formatDate(item.at, true)}
                     </span>
                     <span
-                      className={`w-11 shrink-0 text-[10px] font-semibold ${
-                        item.source === "AUDIT" ? "text-primary" : "text-sky-400"
+                      className={`w-12 shrink-0 text-[11px] font-medium ${
+                        item.source === "Audit" ? "text-primary" : "text-sky-400"
                       }`}
                     >
-                      [{item.source}]
+                      {item.source}
                     </span>
-                    <span
-                      className={`w-14 shrink-0 text-[10px] uppercase ${levelColor(item.level)}`}
-                    >
+                    <span className={`w-16 shrink-0 text-[11px] ${levelColor(item.level)}`}>
                       {item.level}
                     </span>
                     <span className="shrink-0 text-zinc-400">{item.actor}</span>
-                    <span className="shrink-0 text-zinc-500">{item.tag}</span>
                     <span className="min-w-0 truncate text-zinc-200">{item.message}</span>
                   </div>
                 ))
               ) : (
-                <div className="grid h-full place-items-center text-xs text-zinc-600">
-                  Aucune entrée dans le flux temps réel.
+                <div className="grid h-full place-items-center font-sans text-xs text-zinc-500">
+                  Aucune entrée dans le flux en direct.
                 </div>
               )}
             </div>
           ) : tab === "audit" ? (
-            <div className="nx-admin-scrollbar flex-1 divide-y divide-white/[0.04] overflow-y-auto px-3 font-mono text-[11px]">
+            <div className="nx-admin-scrollbar flex-1 divide-y divide-white/[0.04] overflow-y-auto px-4 font-mono text-xs">
               {audit.length > 0 ? (
                 audit.map((a) => (
-                  <div key={a.id} className="flex items-baseline gap-2.5 py-1.5">
-                    <span className="shrink-0 text-[10px] text-zinc-600">
+                  <div key={a.id} className="flex items-baseline gap-3 py-2">
+                    <span className="shrink-0 text-[11px] text-zinc-500">
                       {formatDate(a.at, true)}
                     </span>
-                    <span
-                      className={`w-16 shrink-0 text-[10px] uppercase ${levelColor(a.severity)}`}
-                    >
+                    <span className={`w-16 shrink-0 text-[11px] ${levelColor(a.severity)}`}>
                       {a.severity}
                     </span>
                     <span className="shrink-0 font-semibold text-zinc-300">{a.actorName}</span>
@@ -540,20 +537,20 @@ export function AdminLiveConsoleDrawer({
                   </div>
                 ))
               ) : (
-                <div className="grid h-full place-items-center text-xs text-zinc-600">
+                <div className="grid h-full place-items-center font-sans text-xs text-zinc-500">
                   Journal d&apos;audit vide.
                 </div>
               )}
             </div>
           ) : (
-            <div className="nx-admin-scrollbar flex-1 divide-y divide-white/[0.04] overflow-y-auto px-3 font-mono text-[11px]">
+            <div className="nx-admin-scrollbar flex-1 divide-y divide-white/[0.04] overflow-y-auto px-4 font-mono text-xs">
               {siteLogs.length > 0 ? (
                 siteLogs.map((l) => (
-                  <div key={l.id} className="flex items-baseline gap-2.5 py-1.5">
-                    <span className="shrink-0 text-[10px] text-zinc-600">
+                  <div key={l.id} className="flex items-baseline gap-3 py-2">
+                    <span className="shrink-0 text-[11px] text-zinc-500">
                       {formatDate(l.createdAt, true)}
                     </span>
-                    <span className={`w-14 shrink-0 text-[10px] uppercase ${levelColor(l.level)}`}>
+                    <span className={`w-14 shrink-0 text-[11px] ${levelColor(l.level)}`}>
                       {l.statusCode ?? l.level}
                     </span>
                     <span className="shrink-0 text-sky-300">{l.category}</span>
@@ -564,7 +561,7 @@ export function AdminLiveConsoleDrawer({
                   </div>
                 ))
               ) : (
-                <div className="grid h-full place-items-center text-xs text-zinc-600">
+                <div className="grid h-full place-items-center font-sans text-xs text-zinc-500">
                   Aucun log HTTP enregistré.
                 </div>
               )}

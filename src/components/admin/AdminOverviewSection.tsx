@@ -495,19 +495,19 @@ export function AdminOverviewSection({
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3 text-xs">
               <span className="text-zinc-400">
-                {botsState
+                {botsState?.totals
                   ? `${botsState.totals.okCount} OK · ${botsState.totals.warningCount} vigilance · ${botsState.totals.criticalCount} critique`
                   : "7 bots de vérification prêts"}
               </span>
               <span
                 className={`font-mono tabular-nums ${
-                  (moderation?.stats.unreadAlerts ?? 0) > 0
+                  (moderation?.stats?.unreadAlerts ?? 0) > 0
                     ? "font-semibold text-red-400"
                     : "text-emerald-400"
                 }`}
               >
-                {moderation?.stats.unreadAlerts ?? 0} alerte(s) ·{" "}
-                {moderation?.stats.activeSuspensions ?? 0} suspension(s)
+                {moderation?.stats?.unreadAlerts ?? 0} alerte(s) ·{" "}
+                {moderation?.stats?.activeSuspensions ?? 0} suspension(s)
               </span>
             </div>
             {moderation && moderation.alerts.length > 0 ? (
