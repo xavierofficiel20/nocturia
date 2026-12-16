@@ -29,6 +29,7 @@ export function MobileSettings() {
   const {
     preferences,
     setTheme,
+    setAuroraBackground,
     setCinemaMode,
     setSpoilerFree,
     setDefaultLanguage,
@@ -55,7 +56,7 @@ export function MobileSettings() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-28 pt-[calc(4.75rem+env(safe-area-inset-top))] lg:hidden">
+    <div className="min-h-screen pb-28 pt-[calc(4.75rem+env(safe-area-inset-top))] lg:hidden">
       <div className="mx-auto max-w-lg space-y-8 px-4">
         {/* En-tête sobre */}
         <header className="flex items-end justify-between gap-3">
@@ -242,6 +243,12 @@ export function MobileSettings() {
             Confort
           </h2>
           <div className="divide-y divide-white/[0.06] rounded-2xl border border-white/[0.08] bg-surface/75 px-4">
+            <SettingSwitchRow
+              title="Fond animé Aurora"
+              description="Arrière-plan fluide synchronisé aux couleurs de ton thème."
+              checked={preferences.auroraBackground}
+              onCheckedChange={setAuroraBackground}
+            />
             <SettingSwitchRow
               title="Mode Cinéma"
               description="Assombrit le fond autour du lecteur pour mieux profiter de l'image."

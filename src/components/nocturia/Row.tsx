@@ -23,7 +23,7 @@ export function Row({ title, subtitle, index, action, to, loading, children }: P
 
   return (
     <CinemaReveal className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-      <div className="mb-5 flex items-end justify-between gap-4 border-t border-white/[0.08] pt-6">
+      <div className="mb-3.5 flex items-end justify-between gap-4 border-t border-white/[0.08] pt-4">
         <div className="min-w-0">
           <div className="flex items-baseline gap-3">
             {index ? (

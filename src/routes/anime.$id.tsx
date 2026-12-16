@@ -139,7 +139,7 @@ function AnimeSeoInitialView({ seo }: { seo: AnimeSeoSummary }) {
   return (
     <article className="nx-hero-stage relative isolate overflow-hidden bg-background pb-16 pt-28 lg:pt-32">
       {backdrop ? (
-        <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
+        <div className="nx-hero-backdrop pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
           <img
             src={backdrop}
             alt=""
@@ -527,9 +527,11 @@ function AnimeView({ media }: { media: MediaDetail }) {
     <div className="overflow-x-clip">
       {/* ——— EN-TÊTE MOBILE DÉDIÉ : affiche verticale immersive + boutons sous le pouce ——— */}
       <section className="nx-hero-stage relative isolate overflow-hidden bg-background pb-8 pt-16 lg:hidden">
-        <CinemaAmbientBlur src={posterImage || fallbackImage} intensity="rich" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/50 via-background/72 to-background" />
-        <div className="nx-hero-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-48" />
+        <div className="nx-hero-backdrop pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
+          <CinemaAmbientBlur src={posterImage || fallbackImage} intensity="rich" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/50 via-background/72 to-background" />
+          <div className="nx-hero-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-48" />
+        </div>
 
         <CinemaReveal immediate className="relative z-10 px-4 pt-3">
           <div className="mx-auto w-44 overflow-hidden rounded-2xl border border-white/15 bg-surface shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)]">
@@ -667,7 +669,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
 
       {/* ——— EN-TÊTE DESKTOP PC DÉDIÉ : salle de projection panoramique + fiche technique ——— */}
       <section className="nx-hero-stage relative isolate hidden min-h-[38rem] overflow-hidden bg-background pb-14 pt-32 lg:block">
-        <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
+        <div className="nx-hero-backdrop pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
           {fallbackImage ? (
             <img
               src={fallbackImage}

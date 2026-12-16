@@ -312,6 +312,56 @@ html[data-film-grain="false"] .cinema-grain {
   );
 }
 
+/* Fondu dégradé sans couture entre les scènes Hero et le fond animé Aurora */
+html[data-aurora="true"] .nx-hero-stage,
+html[data-aurora="true"] .nx-aurora-transparent {
+  background-color: transparent !important;
+}
+
+html[data-aurora="true"] .nx-hero-backdrop {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 46%,
+    rgba(0, 0, 0, 0.94) 58%,
+    rgba(0, 0, 0, 0.78) 70%,
+    rgba(0, 0, 0, 0.5) 81%,
+    rgba(0, 0, 0, 0.22) 91%,
+    rgba(0, 0, 0, 0.06) 97%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 46%,
+    rgba(0, 0, 0, 0.94) 58%,
+    rgba(0, 0, 0, 0.78) 70%,
+    rgba(0, 0, 0, 0.5) 81%,
+    rgba(0, 0, 0, 0.22) 91%,
+    rgba(0, 0, 0, 0.06) 97%,
+    transparent 100%
+  );
+}
+
+html[data-aurora="true"] .nx-hero-stage .nx-hero-scrim-bottom {
+  background-image: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--background) 82%, transparent) 0%,
+    color-mix(in srgb, var(--background) 60%, transparent) 30%,
+    color-mix(in srgb, var(--background) 30%, transparent) 62%,
+    transparent 100%
+  );
+}
+
+html[data-aurora="true"][data-theme="kaze"] .nx-hero-stage .nx-hero-scrim-bottom {
+  background-image: linear-gradient(
+    to top,
+    rgba(246, 241, 230, 0.84) 0%,
+    rgba(246, 241, 230, 0.52) 48%,
+    transparent 100%
+  );
+}
+
 @utility cinema-blur {
   background-color: rgba(10, 10, 13, 0.72);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.12);
@@ -1174,7 +1224,9 @@ html[data-tv-mode="true"][data-tv-perf="true"] .tv-focusable:focus,
 html[data-tv-mode="true"][data-tv-perf="true"] .tv-focusable:focus-visible {
   animation: none !important;
   transform: none !important;
-  box-shadow: 0 0 0 3px var(--primary), 0 0 0 5px rgba(255, 255, 255, 0.22) !important;
+  box-shadow:
+    0 0 0 3px var(--primary),
+    0 0 0 5px rgba(255, 255, 255, 0.22) !important;
 }
 
 /* Ken Burns lent pour l'écran de veille ambiant TV */
@@ -1202,3 +1254,34 @@ html[data-tv-mode="true"] .tv-subtitle-overlay[data-sub-size="xlarge"] {
   font-size: 1.85rem;
 }
 
+/* ==========================================================================
+   Accueil Redesigned — Shine Border lumineux (sans repaint CPU par frame)
+   ========================================================================== */
+.nx-shine-border {
+  position: relative;
+}
+
+.nx-shine-border::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background-image: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--primary) 90%, #ffffff 10%) 0%,
+    rgba(34, 211, 238, 0.78) 38%,
+    rgba(244, 114, 182, 0.65) 68%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 2;
+}

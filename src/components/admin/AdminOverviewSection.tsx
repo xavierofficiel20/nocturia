@@ -14,6 +14,7 @@ import {
   Copy,
   Database,
   Download,
+  Network,
   RefreshCw,
   Server,
   ShieldAlert,
@@ -21,6 +22,9 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { AuroraBubbles } from "@/components/ui/aurora-bubbles";
+import { resolveSiteAuroraConfig } from "@/lib/aurora-theme";
+import { useThemePreferences } from "@/lib/theme";
 import {
   formatNum,
   formatRelative,
@@ -70,6 +74,20 @@ export function AdminOverviewSection({
   onSelectUser,
   onRunAction,
 }: AdminOverviewSectionProps) {
+  const { preferences } = useThemePreferences();
+  const auroraConfig = resolveSiteAuroraConfig({
+    theme: preferences.theme,
+    customAccent: preferences.customAccent,
+    surfaceMood: preferences.surfaceMood,
+    auroraBackground: preferences.auroraBackground,
+    auroraIntensity: preferences.auroraIntensity,
+    auroraSpeed: preferences.auroraSpeed,
+    auroraInteractive: preferences.auroraInteractive,
+    cinemaMode: preferences.cinemaMode,
+    reducedMotion: preferences.reducedMotion,
+    dataSaver: preferences.dataSaver,
+  });
+
   const compactNumbers = featureValues["overview_number_format"] === "compact";
   const showDeltas = featureValues["overview_show_deltas"] !== false;
   const showRecentSignups = featureValues["overview_show_recent_signups"] !== false;
@@ -165,6 +183,80 @@ export function AdminOverviewSection({
 
   return (
     <div className="space-y-6">
+      {/* Bannière Infos Plateforme — Fond Aurora synchronisé au thème */}
+      <section
+        aria-label="Informations plateforme Nocturia"
+        className="relative overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0a0a12]"
+      >
+        <AuroraBubbles
+          colors={auroraConfig.colors}
+          baseColor="#090910"
+          speed={auroraConfig.speed}
+          blur={54}
+          paused={auroraConfig.paused || !auroraConfig.enabled}
+          interactive={auroraConfig.interactive}
+          layerOpacity={auroraConfig.enabled ? 0.62 : 0.24}
+          dotOpacity={0.14}
+          className="p-5 sm:p-6"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#08080e]/85 via-[#090912]/65 to-[#08080e]/75"
+          />
+          <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-zinc-300/90">
+                <span>Nocturia Admin</span>
+                <span aria-hidden="true" className="text-zinc-600">
+                  ·
+                </span>
+                <span>Node {stats?.server.node ?? "—"}</span>
+                <span aria-hidden="true" className="text-zinc-600">
+                  ·
+                </span>
+                <span>Uptime {formatUptime(stats?.server.uptimeSeconds)}</span>
+                <span aria-hidden="true" className="text-zinc-600">
+                  ·
+                </span>
+                <span className={health?.database.ok ? "text-emerald-300" : "text-amber-200"}>
+                  BDD {health?.database.ok ? `${health.database.latency} ms` : "en attente"}
+                </span>
+              </div>
+              <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                Centre de pilotage &amp; informations système
+              </h2>
+              <p className="max-w-2xl text-xs leading-relaxed text-zinc-300 sm:text-sm">
+                {formatNum(counts?.users, compactNumbers)} comptes suivis,{" "}
+                {formatNum(counts?.active24h, compactNumbers)} actifs sur 24 h,{" "}
+                {totalServices
+                  ? `${onlineServices}/${totalServices} services en ligne`
+                  : "sondes prêtes"}{" "}
+                et {totalFeaturesCount} réglages administrables.
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate("agents")}
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <Network className="h-3.5 w-3.5" />
+                <span>Orchestrateur IA</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("health")}
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.16] bg-black/35 px-3.5 text-xs font-medium text-white backdrop-blur-md transition-colors hover:bg-white/[0.1]"
+              >
+                <Activity className="h-3.5 w-3.5 text-emerald-300" />
+                <span>Santé API</span>
+              </button>
+            </div>
+          </div>
+        </AuroraBubbles>
+      </section>
+
       {stats && !stats.configured ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-4 py-3 text-xs text-amber-200">
           <div className="flex items-center gap-2.5">

@@ -30,6 +30,8 @@ import { AuthProvider, useAuth } from "../lib/auth";
 import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
 import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
+import { SiteAuroraBackground } from "../components/nocturia/SiteAuroraBackground";
+import { NotFound } from "../components/ui/not-found-2";
 import { GlobalUtilities } from "../components/nocturia/GlobalUtilities";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
 import { OfflineIndicator } from "../components/nocturia/PWAControls";
@@ -51,27 +53,7 @@ const AiCompanion = lazy(() =>
 );
 
 function NotFoundComponent() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <p className="font-mono text-xs tracking-[0.3em] text-muted-foreground uppercase">
-          Erreur 404
-        </p>
-        <h1 className="mt-3 text-3xl font-bold tracking-tight text-foreground">Page introuvable</h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Cette page n'existe pas ou a été déplacée.
-        </p>
-        <div className="mt-7">
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Retour à l'accueil
-          </Link>
-        </div>
-      </div>
-    </div>
-  );
+  return <NotFound />;
 }
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
@@ -200,6 +182,7 @@ function RootShell({ children }: { children: ReactNode }) {
       data-density="normal"
       data-language="VOSTFR"
       data-cinema-mode="false"
+      data-aurora="true"
       suppressHydrationWarning
     >
       <head>
@@ -381,6 +364,7 @@ function RootContent({ pathname }: { pathname: string }) {
   return (
     <>
       <CinemaIntro />
+      {isAdminRoute ? null : <SiteAuroraBackground />}
       <GeminiSiteGlow />
       <div aria-hidden="true" className="cinema-grain" />
       {showSmartTvBanner ? (
@@ -430,10 +414,14 @@ function RootContent({ pathname }: { pathname: string }) {
       ) : null}
       {immersive ? null : <Navbar />}
       {immersive ? null : <GlobalAnnouncementBanner />}
-      <main className={immersive ? undefined : "pb-24 lg:pb-0"}>
+      <main className={immersive ? "relative z-[1]" : "relative z-[1] pb-24 lg:pb-0"}>
         <Outlet />
       </main>
-      {immersive ? null : <Footer />}
+      {immersive ? null : (
+        <div className="relative z-[1]">
+          <Footer />
+        </div>
+      )}
       {immersive || !siteConfig.playerMobileGestureBar ? null : <MobileTabBar />}
       <CloudExtrasSync />
       <Suspense fallback={null}>

@@ -89,14 +89,14 @@ export function MobileHome({
   const wallItems = activeFeedItems.slice(3, 11);
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-background pb-24 pt-16">
+    <div className="nx-aurora-transparent relative min-h-screen overflow-x-clip bg-background pb-20 pt-16">
       {/* Halo optique flouté dynamique calé sur l'affiche active */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[76svh] overflow-hidden">
+      <div className="nx-hero-backdrop pointer-events-none absolute inset-x-0 top-0 h-[72svh] overflow-hidden">
         <CinemaAmbientBlur src={activeCover} intensity="rich" />
         <div className="absolute inset-0 bg-gradient-to-b from-background/50 via-background/40 to-background" />
       </div>
 
-      <div className="relative z-10 space-y-9 px-4">
+      <div className="relative z-10 space-y-6 px-4">
         {/* 1. Deck Cinéma Vertical (exclusif Mobile) */}
         {showFeatured ? (
           <section aria-label="À la une sur mobile">
@@ -311,7 +311,7 @@ export function MobileHome({
           </div>
 
           {/* 4. Top 3 en liste tactile rapide */}
-          <div className="mt-6">
+          <div className="mt-5">
             <div className="mb-3 flex items-baseline justify-between">
               <h2 className="font-serif text-xl font-medium text-foreground">
                 Top 3 · {availableTabs.find((t) => t.key === effectiveFeed)?.label}
@@ -386,8 +386,8 @@ export function MobileHome({
           </div>
 
           {/* 5. Mur d'affiches 2 colonnes */}
-          <div className="mt-8">
-            <div className="mb-4 flex items-baseline justify-between">
+          <div className="mt-6">
+            <div className="mb-3 flex items-baseline justify-between">
               <h2 className="font-serif text-xl font-medium text-foreground">
                 À découvrir ensuite
               </h2>

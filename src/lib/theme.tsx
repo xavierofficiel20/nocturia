@@ -17,6 +17,8 @@ import {
   toggleNavbarItem,
   type NavbarItemId,
 } from "@/lib/navbar-preferences";
+import type { AuroraIntensity, AuroraSpeed } from "@/lib/aurora-theme";
+export type { AuroraIntensity, AuroraSpeed };
 
 export const THEMES = [
   { id: "violet", label: "Violet", hex: "#8b5cf6" },
@@ -119,6 +121,10 @@ export interface ThemePreferences {
   geminiGlow: boolean;
   customAccent: string;
   surfaceMood: SurfaceMood;
+  auroraBackground: boolean;
+  auroraIntensity: AuroraIntensity;
+  auroraSpeed: AuroraSpeed;
+  auroraInteractive: boolean;
   fontStyle: FontStyle;
   textScale: TextScale;
   glassBlur: GlassBlur;
@@ -191,6 +197,9 @@ export const STYLE_PRESETS: StylePreset[] = [
     patch: {
       theme: "violet",
       surfaceMood: "obsidienne",
+      auroraBackground: true,
+      auroraIntensity: "equilibre",
+      auroraSpeed: "normal",
       fontStyle: "editorial",
       glassBlur: "normal",
       cornerRadius: "rounded",
@@ -259,6 +268,7 @@ export const STYLE_PRESETS: StylePreset[] = [
     patch: {
       theme: "jade",
       surfaceMood: "oled",
+      auroraBackground: false,
       dataSaver: true,
       backgroundTrailers: false,
       winterSnow: false,
@@ -317,6 +327,10 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   geminiGlow: false,
   customAccent: "#8b5cf6",
   surfaceMood: "obsidienne",
+  auroraBackground: true,
+  auroraIntensity: "equilibre",
+  auroraSpeed: "normal",
+  auroraInteractive: true,
   fontStyle: "editorial",
   textScale: "normal",
   glassBlur: "normal",
@@ -441,6 +455,14 @@ export function normalizePreferences(value: unknown): ThemePreferences {
     ] as const)
       ? candidate.surfaceMood
       : DEFAULT_PREFERENCES.surfaceMood,
+    auroraBackground: bool(candidate.auroraBackground, DEFAULT_PREFERENCES.auroraBackground),
+    auroraIntensity: isOneOf(candidate.auroraIntensity, ["subtil", "equilibre", "intense"] as const)
+      ? candidate.auroraIntensity
+      : DEFAULT_PREFERENCES.auroraIntensity,
+    auroraSpeed: isOneOf(candidate.auroraSpeed, ["lent", "normal", "rapide"] as const)
+      ? candidate.auroraSpeed
+      : DEFAULT_PREFERENCES.auroraSpeed,
+    auroraInteractive: bool(candidate.auroraInteractive, DEFAULT_PREFERENCES.auroraInteractive),
     fontStyle: isOneOf(candidate.fontStyle, ["editorial", "moderne", "douce"] as const)
       ? candidate.fontStyle
       : DEFAULT_PREFERENCES.fontStyle,
@@ -570,6 +592,7 @@ function applyPreferences(preferences: ThemePreferences) {
   root.setAttribute("data-theme", preferences.theme);
   root.setAttribute("data-gemini-glow", String(preferences.geminiGlow));
   root.setAttribute("data-surface", preferences.surfaceMood);
+  root.setAttribute("data-aurora", String(preferences.auroraBackground && !preferences.dataSaver));
   root.setAttribute("data-font", preferences.fontStyle);
   root.setAttribute("data-text-scale", preferences.textScale);
   root.setAttribute("data-glass-blur", preferences.dataSaver ? "light" : preferences.glassBlur);
@@ -616,6 +639,10 @@ interface ThemePreferencesContextValue {
   setGeminiGlow: (enabled: boolean) => void;
   setCustomAccent: (accent: string) => void;
   setSurfaceMood: (mood: SurfaceMood) => void;
+  setAuroraBackground: (enabled: boolean) => void;
+  setAuroraIntensity: (intensity: AuroraIntensity) => void;
+  setAuroraSpeed: (speed: AuroraSpeed) => void;
+  setAuroraInteractive: (enabled: boolean) => void;
   setFontStyle: (style: FontStyle) => void;
   setTextScale: (scale: TextScale) => void;
   setGlassBlur: (blur: GlassBlur) => void;
@@ -681,6 +708,10 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   setGeminiGlow: () => {},
   setCustomAccent: () => {},
   setSurfaceMood: () => {},
+  setAuroraBackground: () => {},
+  setAuroraIntensity: () => {},
+  setAuroraSpeed: () => {},
+  setAuroraInteractive: () => {},
   setFontStyle: () => {},
   setTextScale: () => {},
   setGlassBlur: () => {},
@@ -857,6 +888,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setSurfaceMood = useCallback((surfaceMood: SurfaceMood) => {
     setPreferences((current) => ({ ...current, surfaceMood }));
+  }, []);
+
+  const setAuroraBackground = useCallback((auroraBackground: boolean) => {
+    setPreferences((current) => ({ ...current, auroraBackground }));
+  }, []);
+
+  const setAuroraIntensity = useCallback((auroraIntensity: AuroraIntensity) => {
+    setPreferences((current) => ({ ...current, auroraIntensity }));
+  }, []);
+
+  const setAuroraSpeed = useCallback((auroraSpeed: AuroraSpeed) => {
+    setPreferences((current) => ({ ...current, auroraSpeed }));
+  }, []);
+
+  const setAuroraInteractive = useCallback((auroraInteractive: boolean) => {
+    setPreferences((current) => ({ ...current, auroraInteractive }));
   }, []);
 
   const setFontStyle = useCallback((fontStyle: FontStyle) => {
@@ -1152,6 +1199,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setGeminiGlow,
       setCustomAccent,
       setSurfaceMood,
+      setAuroraBackground,
+      setAuroraIntensity,
+      setAuroraSpeed,
+      setAuroraInteractive,
       setFontStyle,
       setTextScale,
       setGlassBlur,
@@ -1216,6 +1267,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setGeminiGlow,
       setCustomAccent,
       setSurfaceMood,
+      setAuroraBackground,
+      setAuroraIntensity,
+      setAuroraSpeed,
+      setAuroraInteractive,
       setFontStyle,
       setTextScale,
       setGlassBlur,

@@ -1,8 +1,13 @@
+import { useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { homeQuery, type Media } from "@/lib/anilist";
+import { selectShowcaseSlices } from "@/lib/home-showcase";
 import { Hero } from "@/components/nocturia/Hero";
-import { DesktopEditorialSpotlight } from "@/components/nocturia/DesktopEditorialSpotlight";
+import { HomeFocusRow } from "@/components/nocturia/home/HomeFocusRow";
+import { HomeSeasonBento } from "@/components/nocturia/home/HomeSeasonBento";
+import { HomePopularGrid } from "@/components/nocturia/home/HomePopularGrid";
+import { HomeCoverflowStage } from "@/components/nocturia/home/HomeCoverflowStage";
 import { MobileHome } from "@/components/nocturia/MobileHome";
 import { Row } from "@/components/nocturia/Row";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
@@ -64,6 +69,11 @@ function Index() {
   const top = data?.top.media ?? [];
   const featured = trending[0];
 
+  const slices = useMemo(
+    () => selectShowcaseSlices({ trending, season, popular, top }),
+    [trending, season, popular, top],
+  );
+
   if (isTVMode) {
     return (
       <TVHomeView
@@ -94,7 +104,7 @@ function Index() {
   const renderDesktopBlock = (id: HomeBlockId) => {
     switch (id) {
       case "featured":
-        return <Hero media={featured} featuredList={trending.slice(0, 5)} />;
+        return <Hero media={featured} featuredList={slices.heroReel} />;
       case "resume":
         if (!hasResumeData) return null;
         return (
@@ -158,39 +168,34 @@ function Index() {
         return <ForYouRow />;
       case "trending":
         return (
-          <Row index="02" title="Tendances de la semaine" to="/catalogue" loading={isLoading}>
-            {trending.map((m) => (
-              <AnimeCard key={m.id} media={m} />
-            ))}
-          </Row>
+          <HomeFocusRow
+            title="Tendances de la semaine"
+            subtitle="Survole une affiche pour la mettre au point"
+            items={slices.trendingFocus}
+            loading={isLoading}
+            to="/catalogue"
+          />
         );
       case "season":
         return (
-          <div className="space-y-16">
-            {season.length >= 5 ? <DesktopEditorialSpotlight items={season} /> : null}
-            <Row index="03" title="Saison en cours" to="/saison" loading={isLoading}>
-              {season.map((m) => (
-                <AnimeCard key={m.id} media={m} />
-              ))}
-            </Row>
-          </div>
+          <HomeSeasonBento
+            deckItems={slices.deckItems}
+            holoFeature={slices.holoFeature}
+            trending={trending}
+            season={season}
+            top={top}
+          />
         );
       case "popular":
         return (
-          <Row index="04" title="Les plus suivis" to="/populaires" loading={isLoading}>
-            {popular.map((m) => (
-              <AnimeCard key={m.id} media={m} />
-            ))}
-          </Row>
+          <HomePopularGrid
+            title="Les plus suivis"
+            items={slices.popularShowcase}
+            loading={isLoading}
+          />
         );
       case "top":
-        return (
-          <Row index="05" title="Notes de référence" to="/catalogue" loading={isLoading}>
-            {top.map((m) => (
-              <AnimeCard key={m.id} media={m} />
-            ))}
-          </Row>
-        );
+        return <HomeCoverflowStage title="Notes de référence" items={slices.coverflowItems} />;
     }
   };
 
@@ -211,7 +216,7 @@ function Index() {
         />
       </div>
 
-      {/* Interface Desktop PC dédiée (salle de projection éditoriale widescreen) */}
+      {/* Interface Desktop PC dédiée (rythme compact et vitrines interactives) */}
       <div className="hidden lg:block">
         {visibleBlocks.map((block, index) => {
           const previousBlock = index > 0 ? visibleBlocks[index - 1] : undefined;
@@ -221,9 +226,9 @@ function Index() {
               key={block.id}
               className={cn(
                 "empty:hidden",
-                block.id !== "featured" && "mb-16",
-                overlapsHero && "relative z-20 -mt-12",
-                index === 0 && block.id !== "featured" && "pt-28",
+                block.id !== "featured" && "mb-9",
+                overlapsHero && "relative z-20 -mt-6",
+                index === 0 && block.id !== "featured" && "pt-24",
               )}
             >
               {renderDesktopBlock(block.id)}
@@ -233,7 +238,7 @@ function Index() {
       </div>
 
       {preferences.showRecentlyViewed && extras.recentlyViewed.length > 0 ? (
-        <section className="mx-auto mb-12 mt-4 max-w-[1440px] px-4 sm:px-8 lg:px-10">
+        <section className="mx-auto mb-8 mt-2 max-w-[1440px] px-4 sm:px-8 lg:px-10">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="flex items-center gap-2 font-serif text-xl font-medium text-foreground sm:text-2xl">
               <Clock className="h-4 w-4 text-primary" />

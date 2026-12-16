@@ -58,6 +58,8 @@ import {
   UNIVERSE_THEMES_META,
   useThemePreferences,
   type AmbientIntensity,
+  type AuroraIntensity,
+  type AuroraSpeed,
   type DefaultLanguage,
   type FontStyle,
   type GlassBlur,
@@ -95,7 +97,7 @@ const CATEGORIES: {
     desc: "Couleurs, fond, nuit chaude et thèmes",
     icon: Palette,
     keywords:
-      "couleur theme violet fond oled minuit ardoise cinema neige ambiance preset lumiere bleue nuit chaude filtre gemini glow aura secret",
+      "couleur theme violet fond aurora bulles anime degrade oled minuit ardoise cinema neige ambiance preset lumiere bleue nuit chaude filtre gemini glow aura secret",
   },
   {
     id: "affichage",
@@ -161,6 +163,10 @@ export function DesktopSettings() {
     setGeminiGlow,
     setCustomAccent,
     setSurfaceMood,
+    setAuroraBackground,
+    setAuroraIntensity,
+    setAuroraSpeed,
+    setAuroraInteractive,
     setFontStyle,
     setTextScale,
     setGlassBlur,
@@ -744,6 +750,43 @@ export function DesktopSettings() {
                   </div>
 
                   <div className="mt-5 divide-y divide-white/[0.06]">
+                    <SettingSwitchRow
+                      title="Fond animé Aurora (synchronisé au thème)"
+                      description="Diffuse des bulles d'aurore floutées en arrière-plan adaptées automatiquement à ta couleur active."
+                      checked={preferences.auroraBackground}
+                      onCheckedChange={setAuroraBackground}
+                    />
+                    {preferences.auroraBackground ? (
+                      <div className="space-y-4 py-4">
+                        <SegmentedChoice<AuroraIntensity>
+                          label="Intensité du fond Aurora"
+                          hint="Ajuste la présence lumineuse des bulles derrière le contenu."
+                          value={preferences.auroraIntensity}
+                          onChange={setAuroraIntensity}
+                          options={[
+                            { value: "subtil", label: "Subtil" },
+                            { value: "equilibre", label: "Équilibré" },
+                            { value: "intense", label: "Intense" },
+                          ]}
+                        />
+                        <SegmentedChoice<AuroraSpeed>
+                          label="Vitesse d'animation"
+                          value={preferences.auroraSpeed}
+                          onChange={setAuroraSpeed}
+                          options={[
+                            { value: "lent", label: "Lent" },
+                            { value: "normal", label: "Normal" },
+                            { value: "rapide", label: "Fluide +" },
+                          ]}
+                        />
+                        <SettingSwitchRow
+                          title="Halo interactif au curseur"
+                          description="Une bulle lumineuse supplémentaire suit doucement le mouvement de la souris."
+                          checked={preferences.auroraInteractive}
+                          onCheckedChange={setAuroraInteractive}
+                        />
+                      </div>
+                    ) : null}
                     <SettingSwitchRow
                       title="Mode Cinéma (soirée)"
                       description="Assombrit le site et coupe les animations pour reposer les yeux la nuit."

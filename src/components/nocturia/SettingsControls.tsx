@@ -17,6 +17,8 @@ import {
   useThemePreferences,
   type ThemePreferences,
 } from "@/lib/theme";
+import { AuroraBubbles } from "@/components/ui/aurora-bubbles";
+import { resolveSiteAuroraConfig } from "@/lib/aurora-theme";
 import { cn } from "@/lib/utils";
 
 const RECENT_SEARCHES_KEY = "nocturia.recent_searches";
@@ -161,6 +163,19 @@ export function LivePreviewCard({
     );
   }
 
+  const auroraPreview = resolveSiteAuroraConfig({
+    theme: preferences.theme,
+    customAccent: preferences.customAccent,
+    surfaceMood: preferences.surfaceMood,
+    auroraBackground: preferences.auroraBackground,
+    auroraIntensity: preferences.auroraIntensity,
+    auroraSpeed: preferences.auroraSpeed,
+    auroraInteractive: false,
+    cinemaMode: preferences.cinemaMode,
+    reducedMotion: preferences.reducedMotion,
+    dataSaver: preferences.dataSaver,
+  });
+
   return (
     <div className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-surface p-5">
       <div
@@ -184,6 +199,21 @@ export function LivePreviewCard({
               "border-sky-400/45 shadow-[inset_0_0_26px_rgba(66,133,244,0.28),inset_0_0_38px_rgba(155,114,203,0.24)]",
           )}
         >
+          {auroraPreview.enabled ? (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+              <AuroraBubbles
+                colors={auroraPreview.colors}
+                baseColor={auroraPreview.baseColor}
+                speed={auroraPreview.speed}
+                blur={32}
+                paused={auroraPreview.paused}
+                interactive={false}
+                layerOpacity={Math.min(0.85, auroraPreview.layerOpacity + 0.16)}
+                dotOpacity={0.08}
+                lightSurface={auroraPreview.isLightCanvas}
+              />
+            </div>
+          ) : null}
           {preferences.warmFilter ? (
             <div
               aria-hidden="true"
