@@ -110,6 +110,43 @@ export function computeTiltTransform(
   };
 }
 
+export interface AiringSlotItem {
+  id: number;
+  title: string;
+  episode: number;
+  timeUntilAiring: number;
+  airingAt: number;
+  score: number | null;
+  genre: string;
+  coverImage: string | null;
+}
+
+/**
+ * Picks upcoming simulcast airing slots sorted soonest-first.
+ */
+export function selectUpcomingAiringSlots(pools: Media[], max = 6): AiringSlotItem[] {
+  const seen = new Set<number>();
+  const raw: AiringSlotItem[] = [];
+  for (const media of pools) {
+    if (!media || seen.has(media.id)) continue;
+    const next = media.nextAiringEpisode;
+    if (!next || next.timeUntilAiring <= 0) continue;
+    seen.add(media.id);
+    raw.push({
+      id: media.id,
+      title: media.title.userPreferred || media.title.english || media.title.romaji || "Animé",
+      episode: next.episode,
+      timeUntilAiring: next.timeUntilAiring,
+      airingAt: next.airingAt ?? 0,
+      score: media.averageScore,
+      genre: media.genres[0] ?? "Anime",
+      coverImage: media.coverImage.large ?? media.coverImage.extraLarge ?? null,
+    });
+  }
+  raw.sort((a, b) => a.timeUntilAiring - b.timeUntilAiring);
+  return raw.slice(0, max);
+}
+
 /**
  * Picks balanced, non-overlapping showcase slices for the redesigned Home sections.
  */
@@ -133,12 +170,18 @@ export function selectShowcaseSlices(input: {
   const popularShowcase = input.popular.slice(0, 8);
   const coverflowItems = (input.top.length >= 5 ? input.top : input.popular).slice(0, 9);
 
+  // Additional Focus-Blur rows (Photo 2) for Season Simulcasts & Cult Classics
+  const seasonFocus = input.season.slice(0, 12);
+  const airingSlots = selectUpcomingAiringSlots([...input.season, ...input.trending], 6);
+
   return {
     heroReel,
     trendingFocus,
+    seasonFocus,
     holoFeature,
     deckItems,
     popularShowcase,
     coverflowItems,
+    airingSlots,
   };
 }

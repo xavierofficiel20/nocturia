@@ -19,6 +19,7 @@ import {
   UNIVERSE_THEMES_META,
   useThemePreferences,
   type DefaultLanguage,
+  type HardwareAccelerationMode,
   type TitleFormat,
 } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,7 @@ export function MobileSettings() {
     setTitleFormat,
     setWarmFilter,
     setDataSaver,
+    setHardwareAcceleration,
     applyPreset,
     resetAll,
   } = useThemePreferences();
@@ -272,6 +274,19 @@ export function MobileSettings() {
               description="Teinte légèrement ambrée pour le confort des yeux le soir."
               checked={preferences.warmFilter}
               onCheckedChange={setWarmFilter}
+            />
+          </div>
+
+          <div className="rounded-2xl border border-white/[0.08] bg-surface/75 p-4">
+            <SegmentedChoice<HardwareAccelerationMode>
+              label="Accélération matérielle"
+              value={preferences.hardwareAcceleration}
+              onChange={setHardwareAcceleration}
+              options={[
+                { value: "auto", label: "Auto" },
+                { value: "enabled", label: "GPU" },
+                { value: "disabled", label: "Éco CPU" },
+              ]}
             />
           </div>
         </section>

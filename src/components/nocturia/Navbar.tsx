@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Bookmark,
@@ -16,10 +16,13 @@ import {
 } from "lucide-react";
 import { DiscordIcon } from "./DiscordIcon";
 import { Logo } from "./Logo";
-import { NotificationCenter } from "./NotificationCenter";
 import { PWAInstallButton } from "./PWAControls";
-import { SearchModal } from "./SearchModal";
 import { useProfile } from "@/lib/profiles";
+
+const NotificationCenter = lazy(() =>
+  import("./NotificationCenter").then((m) => ({ default: m.NotificationCenter })),
+);
+const SearchModal = lazy(() => import("./SearchModal").then((m) => ({ default: m.SearchModal })));
 import { useAuth } from "@/lib/auth";
 import { useThemePreferences } from "@/lib/theme";
 import { resolveNavbarLinks } from "@/lib/navbar-preferences";
@@ -203,7 +206,19 @@ export function Navbar() {
               </kbd>
             </button>
 
-            <NotificationCenter floatingNav={floatingNav} />
+            <Suspense
+              fallback={
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-block h-10 w-10 shrink-0 rounded-full border border-white/[0.11] bg-white/[0.04]",
+                    floatingNav && "lg:h-9 lg:w-9",
+                  )}
+                />
+              }
+            >
+              <NotificationCenter floatingNav={floatingNav} />
+            </Suspense>
 
             <div ref={devRef} className="relative shrink-0">
               <button
@@ -379,7 +394,11 @@ export function Navbar() {
         </nav>
       </header>
 
-      <SearchModal open={searchOpen} onClose={closeSearch} />
+      {searchOpen ? (
+        <Suspense fallback={null}>
+          <SearchModal open={searchOpen} onClose={closeSearch} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

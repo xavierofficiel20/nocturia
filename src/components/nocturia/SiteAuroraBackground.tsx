@@ -4,7 +4,8 @@ import { resolveSiteAuroraConfig } from "@/lib/aurora-theme";
 import { useThemePreferences } from "@/lib/theme";
 
 export function SiteAuroraBackground() {
-  const { preferences } = useThemePreferences();
+  const { preferences, effectiveHardwareAcceleration } = useThemePreferences();
+  const hwOff = effectiveHardwareAcceleration === "off";
 
   const config = useMemo(
     () =>
@@ -15,9 +16,9 @@ export function SiteAuroraBackground() {
         auroraBackground: preferences.auroraBackground,
         auroraIntensity: preferences.auroraIntensity,
         auroraSpeed: preferences.auroraSpeed,
-        auroraInteractive: preferences.auroraInteractive,
+        auroraInteractive: preferences.auroraInteractive && !hwOff,
         cinemaMode: preferences.cinemaMode,
-        reducedMotion: preferences.reducedMotion,
+        reducedMotion: preferences.reducedMotion || hwOff,
         dataSaver: preferences.dataSaver,
       }),
     [
@@ -31,6 +32,7 @@ export function SiteAuroraBackground() {
       preferences.cinemaMode,
       preferences.reducedMotion,
       preferences.dataSaver,
+      hwOff,
     ],
   );
 
@@ -42,7 +44,7 @@ export function SiteAuroraBackground() {
       data-testid="site-aurora-background"
       data-aurora-theme={preferences.theme}
       data-aurora-intensity={preferences.auroraIntensity}
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden [contain:strict]"
     >
       <AuroraBubbles
         colors={config.colors}

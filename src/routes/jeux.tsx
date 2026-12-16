@@ -40,6 +40,7 @@ import {
   DailyChallengeGame,
 } from "@/components/nocturia/NewArcadeModes";
 import { PageHeader } from "@/components/nocturia/PageHeader";
+import arcadeBannerImg from "@/assets/images/nocturia_arcade_banner_1797425828041.jpg";
 import {
   browseQuery,
   cleanDescription,
@@ -426,9 +427,9 @@ function JeuxPage() {
     <div className="pb-16">
       {!activeGame ? (
         <>
-          <PageHeader eyebrow="Arcade Nocturia" title="Mini-Jeux">
+          <PageHeader eyebrow="Arcade Nocturia" title="Mini-Jeux" artwork={arcadeBannerImg}>
             Neuf jeux interactifs : quiz visuels, Blind Test musical, portraits AniList et défi du
-            jour. Gagne de l'XP, grimpe les rangs et débloque des trophées.
+            jour. Gagne de l&apos;XP, grimpe les rangs et débloque des trophées.
           </PageHeader>
           <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
             <div className="mb-6 flex flex-wrap items-center gap-2">
@@ -475,7 +476,7 @@ function JeuxPage() {
 
             {/* HUD Joueur : Rang 1..100, XP adaptative, Série, Parties */}
             <CinemaReveal immediate className="mb-8">
-              <div className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-surface p-5 sm:p-6">
+              <div className="nx-liquid-glass-subtle relative overflow-hidden rounded-3xl p-5 sm:p-6">
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full opacity-25 blur-3xl"
@@ -484,8 +485,8 @@ function JeuxPage() {
                 <div className="relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-primary">
-                        <Award className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <Award className="h-4 w-4 text-primary" />
                         Rang {rank.level} / {rank.maxLevel} ·{" "}
                         <span className={rank.tierColor}>{rank.label}</span>
                       </span>
@@ -603,13 +604,13 @@ function JeuxPage() {
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {GAMES.map((game, idx) => {
+                {GAMES.map((game) => {
                   const Icon = game.icon;
                   const best = extras.gameStats.bestScores[game.id] ?? 0;
                   const challengeCopied = copiedChallengeId === game.id;
                   return (
-                    <CinemaReveal key={game.id} delay={idx * 0.04}>
-                      <div className="group flex h-full flex-col justify-between rounded-3xl border border-white/[0.09] bg-surface p-6 transition-all duration-200 hover:border-primary/45 hover:bg-surface/95">
+                    <CinemaReveal key={game.id} immediate>
+                      <div className="nx-liquid-glass-subtle group flex h-full flex-col justify-between rounded-3xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45">
                         <div>
                           <div className="flex items-start justify-between gap-3">
                             <span className="grid h-12 w-12 place-items-center rounded-full bg-primary/16 text-primary transition-transform duration-200 group-hover:scale-105">

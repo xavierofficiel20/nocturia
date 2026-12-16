@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { motion } from "motion/react";
 import { Check, ChevronLeft, ChevronRight, Play, Plus, Star, Volume2, VolumeX } from "lucide-react";
 import {
   cleanDescription,
@@ -11,10 +10,10 @@ import {
   type Media,
 } from "@/lib/anilist";
 import { setTrailerMuted, trailerProvider } from "@/lib/trailers";
+import { shouldMountHeroTrailer } from "@/lib/performance";
 import { useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { buildAnimeSlugParam } from "@/lib/seo";
-import { CINEMA_EASE } from "./CinemaMotion";
 import { cn } from "@/lib/utils";
 
 const YOUTUBE_EMBED_PARAMS =
@@ -49,24 +48,69 @@ export function Hero({
   const [activeIndex, setActiveIndex] = useState(0);
   const current = reel[activeIndex] ?? media;
 
-  const { preferences } = useThemePreferences();
+  const { preferences, effectiveHardwareAcceleration } = useThemePreferences();
   const { activeProfileId, watchList, addToWatchList, removeFromWatchList } = useProfile();
   const [muted, setMuted] = useState(true);
   const [showVideo, setShowVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [hasInteracted, setHasInteracted] = useState(false);
+  const [isHeroVisible, setIsHeroVisible] = useState(true);
+  const [isDocumentVisible, setIsDocumentVisible] = useState(true);
+  const sectionRef = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
 
   const provider = trailerProvider(current?.trailer?.site);
   const trailerId = current?.trailer?.id ?? null;
   const trailerAvailable = Boolean(trailerId && provider);
-  const trailerEnabled =
-    trailerAvailable && preferences.backgroundTrailers && !preferences.dataSaver;
+  const trailerAllowed = shouldMountHeroTrailer({
+    trailerAvailable,
+    backgroundTrailers: preferences.backgroundTrailers,
+    dataSaver: preferences.dataSaver,
+    reducedMotion: preferences.reducedMotion,
+    hardwareAcceleration: effectiveHardwareAcceleration,
+    hasUserInteracted: hasInteracted,
+    isHeroVisible,
+    isDocumentVisible,
+  });
   const trailerUrl = heroTrailerUrl(current?.trailer ?? null, !muted);
-  const videoActive = showVideo && trailerEnabled;
+  const videoActive = showVideo && trailerAllowed;
   const inList = Boolean(
     current && watchList.some((entry) => Number(entry.animeId) === Number(current.id)),
   );
+
+  useEffect(() => {
+    if (hasInteracted) return;
+    const markInteracted = () => setHasInteracted(true);
+    window.addEventListener("pointermove", markInteracted, { passive: true, once: true });
+    window.addEventListener("pointerdown", markInteracted, { passive: true, once: true });
+    window.addEventListener("keydown", markInteracted, { passive: true, once: true });
+    return () => {
+      window.removeEventListener("pointermove", markInteracted);
+      window.removeEventListener("pointerdown", markInteracted);
+      window.removeEventListener("keydown", markInteracted);
+    };
+  }, [hasInteracted]);
+
+  useEffect(() => {
+    const onVis = () => setIsDocumentVisible(!document.hidden);
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setIsHeroVisible(entries.some((entry) => entry.isIntersecting));
+      },
+      { threshold: 0.08 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (activeIndex >= reel.length && reel.length > 0) {
@@ -75,25 +119,39 @@ export function Hero({
   }, [activeIndex, reel.length]);
 
   useEffect(() => {
-    if (!preferences.heroAutoRotate || reel.length <= 1 || hovered || preferences.reducedMotion) {
+    if (
+      !preferences.heroAutoRotate ||
+      reel.length <= 1 ||
+      hovered ||
+      preferences.reducedMotion ||
+      !isHeroVisible ||
+      !isDocumentVisible
+    ) {
       return undefined;
     }
     const timer = window.setInterval(() => {
       setActiveIndex((idx) => (idx + 1) % reel.length);
     }, 9000);
     return () => window.clearInterval(timer);
-  }, [hovered, preferences.heroAutoRotate, preferences.reducedMotion, reel.length]);
+  }, [
+    hovered,
+    preferences.heroAutoRotate,
+    preferences.reducedMotion,
+    reel.length,
+    isHeroVisible,
+    isDocumentVisible,
+  ]);
 
   useEffect(() => {
     setShowVideo(false);
     setVideoReady(false);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (trailerEnabled && !reduce) {
-      const timer = window.setTimeout(() => setShowVideo(true), 1600);
+    if (trailerAllowed && !reduce) {
+      const timer = window.setTimeout(() => setShowVideo(true), 1800);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [trailerEnabled, trailerId]);
+  }, [trailerAllowed, trailerId]);
 
   useEffect(() => {
     setVideoReady(false);
@@ -132,11 +190,11 @@ export function Hero({
 
   return (
     <section
+      ref={sectionRef}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className="nx-hero-stage relative isolate flex min-h-[560px] items-end overflow-hidden bg-background lg:h-[66vh] lg:min-h-[560px] lg:max-h-[660px]"
     >
-      {/* Toile de projection panoramique avec fondu cinéma */}
       <div className="nx-hero-backdrop pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
         {bg ? (
           <img
@@ -144,6 +202,7 @@ export function Hero({
             src={bg}
             alt=""
             referrerPolicy="no-referrer"
+            loading="eager"
             fetchPriority="high"
             decoding="async"
             className={cn(
@@ -161,6 +220,7 @@ export function Hero({
               ref={frame}
               title={`Bande-annonce ${title}`}
               src={trailerUrl}
+              loading="lazy"
               allow="autoplay; encrypted-media; picture-in-picture"
               onLoad={() => setVideoReady(true)}
               className={cn(
@@ -171,22 +231,17 @@ export function Hero({
           </div>
         ) : null}
 
-        {/* Scrims optiques de salle de cinéma + fondu fluide vers le fond du site */}
         <div className="cinema-vignette absolute inset-0 z-10" />
         <div className="nx-hero-scrim-t absolute inset-0 z-10" />
         <div className="nx-hero-scrim-r absolute inset-0 z-10" />
         <div className="nx-hero-scrim-bottom absolute inset-x-0 bottom-0 z-10 h-56" />
       </div>
 
-      {/* Scène principale Desktop : Éditorial gauche + sélecteur bobine verre compact à droite */}
       <div className="relative z-20 mx-auto flex w-full max-w-[1440px] items-end justify-between gap-8 px-10 pb-12 pt-24">
         {current ? (
-          <motion.div
+          <div
             key={current.id}
-            initial={preferences.reducedMotion ? false : { opacity: 0.72, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, ease: CINEMA_EASE }}
-            className="max-w-2xl"
+            className={cn("max-w-2xl", !preferences.reducedMotion && "nx-hero-enter")}
           >
             <div className="flex items-center gap-3 font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
               <span className="text-primary">
@@ -266,7 +321,7 @@ export function Hero({
                   Ma Liste
                 </Link>
               )}
-              {showVideo && trailerUrl ? (
+              {videoActive && trailerUrl ? (
                 <button
                   type="button"
                   onClick={toggleSound}
@@ -277,7 +332,7 @@ export function Hero({
                 </button>
               ) : null}
             </div>
-          </motion.div>
+          </div>
         ) : (
           <div className="max-w-2xl space-y-3.5">
             <div className="h-4 w-28 animate-pulse rounded bg-white/10" />
@@ -286,42 +341,34 @@ export function Hero({
           </div>
         )}
 
-        {/* Sélecteur bobine verre compact (5 titres cliquables) */}
         {reel.length > 1 ? (
           <div
             aria-label="Sélection à l'affiche"
-            className="w-72 shrink-0 rounded-2xl border border-white/[0.12] bg-surface/72 p-2.5 shadow-[0_20px_50px_-18px_rgba(0,0,0,0.85)] backdrop-blur-xl xl:w-[310px]"
+            className="flex shrink-0 flex-col items-end gap-3 pb-1"
           >
-            <div className="mb-2 flex items-center justify-between px-1.5">
-              <span className="font-mono text-[10px] tracking-[0.16em] text-muted-foreground uppercase">
-                Programme · {reel.length} titres
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveIndex((i) => (i - 1 + reel.length) % reel.length)}
-                  aria-label="Animé précédent"
-                  className="grid h-7 w-7 place-items-center rounded-full border border-white/[0.12] bg-white/[0.04] text-foreground transition-colors hover:border-white/30 hover:bg-white/[0.12] active:scale-95"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveIndex((i) => (i + 1) % reel.length)}
-                  aria-label="Animé suivant"
-                  className="grid h-7 w-7 place-items-center rounded-full border border-white/[0.12] bg-white/[0.04] text-foreground transition-colors hover:border-white/30 hover:bg-white/[0.12] active:scale-95"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveIndex((i) => (i - 1 + reel.length) % reel.length)}
+                aria-label="Animé précédent"
+                className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.16] bg-black/35 text-white/85 backdrop-blur-md transition-colors hover:border-white/35 hover:bg-white/[0.14] hover:text-white active:scale-95"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveIndex((i) => (i + 1) % reel.length)}
+                aria-label="Animé suivant"
+                className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.16] bg-black/35 text-white/85 backdrop-blur-md transition-colors hover:border-white/35 hover:bg-white/[0.14] hover:text-white active:scale-95"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
 
-            <div className="space-y-1">
+            <div className="flex items-center gap-2" role="group" aria-label="Barres de sélection">
               {reel.map((item, idx) => {
                 const isSelected = idx === activeIndex;
                 const itemTitle = titleOf(item, preferences.titleFormat);
-                const itemScore = scoreOf(item);
-                const thumb = item.coverImage.large ?? item.coverImage.extraLarge ?? null;
                 return (
                   <button
                     key={item.id}
@@ -329,50 +376,15 @@ export function Hero({
                     onClick={() => setActiveIndex(idx)}
                     aria-label={`Afficher ${itemTitle}`}
                     aria-pressed={isSelected}
-                    className={cn(
-                      "group flex w-full items-center gap-2.5 rounded-xl border px-2 py-1.5 text-left transition-colors duration-200 outline-hidden focus-visible:ring-2 focus-visible:ring-primary",
-                      isSelected
-                        ? "nx-shine-border border-white/20 bg-white/[0.09]"
-                        : "border-transparent bg-transparent hover:bg-white/[0.05]",
-                    )}
+                    title={itemTitle}
+                    className="group flex items-center rounded-full py-2 outline-hidden focus-visible:ring-2 focus-visible:ring-white/80"
                   >
-                    <div className="h-10 w-8 shrink-0 overflow-hidden rounded-lg bg-background ring-1 ring-white/10">
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : null}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={cn(
-                          "truncate text-xs font-medium leading-tight transition-colors",
-                          isSelected
-                            ? "text-foreground"
-                            : "text-foreground/75 group-hover:text-foreground",
-                        )}
-                      >
-                        {itemTitle}
-                      </p>
-                      <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground tabular-nums">
-                        {itemScore ? <span>★ {itemScore}</span> : null}
-                        {item.seasonYear ? (
-                          <>
-                            {itemScore ? <span aria-hidden="true">·</span> : null}
-                            <span>{item.seasonYear}</span>
-                          </>
-                        ) : null}
-                        <span aria-hidden="true">·</span>
-                        <span>{episodeCount(item)} ép.</span>
-                      </p>
-                    </div>
                     <span
                       className={cn(
-                        "h-1.5 w-1.5 shrink-0 rounded-full transition-colors",
-                        isSelected ? "bg-primary" : "bg-white/20 group-hover:bg-white/40",
+                        "block h-[3.5px] rounded-full transition-all duration-300",
+                        isSelected
+                          ? "w-12 bg-white shadow-[0_0_12px_rgba(255,255,255,0.65)]"
+                          : "w-6 bg-white/32 group-hover:bg-white/65",
                       )}
                     />
                   </button>

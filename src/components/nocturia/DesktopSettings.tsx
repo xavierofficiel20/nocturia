@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   Compass,
+  Cpu,
   Film,
   GripVertical,
   Home,
@@ -64,7 +65,9 @@ import {
   type FontStyle,
   type GlassBlur,
   type GridDensity,
+  type HardwareAccelerationMode,
   type HomeBlockId,
+  type HomeInterfaceMode,
   type NavbarStyle,
   type PlayerWidth,
   type SessionReminderMinutes,
@@ -102,10 +105,10 @@ const CATEGORIES: {
   {
     id: "affichage",
     label: "Affichage",
-    desc: "Titres, texte, contraste et cartes",
+    desc: "Interface, titres, texte et performances",
     icon: Sliders,
     keywords:
-      "police texte taille flou arrondi grille densite notes survol grain intro romaji japonais titre contraste animation reduire liste rapide carrousel",
+      "interface accueil classique ancienne nouvelle vitrine moderne police texte taille flou arrondi grille densite notes survol grain intro romaji japonais titre contraste animation reduire liste rapide carrousel acceleration materielle gpu cpu performance fluidite",
   },
   {
     id: "navigation",
@@ -126,9 +129,10 @@ const CATEGORIES: {
   {
     id: "accueil",
     label: "Page d'accueil",
-    desc: "Ordre et sections affichées",
+    desc: "Interface classique/vitrine et ordre des sections",
     icon: Home,
-    keywords: "accueil blocs sections ordre vedette reprendre tendances saison populaires",
+    keywords:
+      "accueil interface classique ancienne nouvelle vitrine moderne blocs sections ordre vedette reprendre tendances saison populaires",
   },
   {
     id: "lecture",
@@ -149,10 +153,10 @@ const CATEGORIES: {
   {
     id: "outils",
     label: "Outils & Données",
-    desc: "Discret, raccourcis, sauvegarde, ménage",
+    desc: "Performances, discret, raccourcis, sauvegarde",
     icon: Wrench,
     keywords:
-      "raccourcis clavier export import json sauvegarde reinitialiser reset discret confidentialite historique recherches notes avis nettoyer",
+      "raccourcis clavier export import json sauvegarde reinitialiser reset discret confidentialite historique recherches notes avis nettoyer acceleration materielle gpu cpu performance",
   },
 ];
 
@@ -215,6 +219,10 @@ export function DesktopSettings() {
     setShowInfoBanner,
     setEnableComparator,
     setEnableSessionGoal,
+    setHomeInterface,
+    setHardwareAcceleration,
+    effectiveHardwareAcceleration,
+    hardwareAccelerationReason,
     toggleHomeBlock,
     moveHomeBlock,
     reorderHomeBlock,
@@ -822,6 +830,17 @@ export function DesktopSettings() {
                     </p>
                   </div>
 
+                  <SegmentedChoice<HomeInterfaceMode>
+                    label="Interface de la page d'accueil"
+                    hint="L'interface classique reste active par défaut. Tu peux activer la nouvelle interface Vitrine à tout moment."
+                    value={preferences.homeInterface}
+                    onChange={setHomeInterface}
+                    options={[
+                      { value: "classique", label: "Classique (par défaut)" },
+                      { value: "vitrine", label: "Nouvelle interface" },
+                    ]}
+                  />
+
                   <SegmentedChoice<TitleFormat>
                     label="Langue des titres d'animés"
                     hint="Ex. Frieren / Sousou no Frieren / 葬送のフリーレン — appliqué partout instantanément."
@@ -986,6 +1005,51 @@ export function DesktopSettings() {
                     />
                   </div>
                 </section>
+
+                <section className="space-y-4 rounded-3xl border border-white/[0.09] bg-surface p-7">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/16 text-primary">
+                        <Cpu className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <h2 className="text-lg font-semibold text-foreground">
+                          Performances &amp; Accélération matérielle
+                        </h2>
+                        <p className="text-xs text-muted-foreground">
+                          Active le rendu GPU pour les effets fluides, ou passe en mode Éco CPU pour
+                          maximiser la réactivité sur PC ancien.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-full border border-white/[0.1] bg-background/60 px-3 py-1 font-mono text-[11px] text-foreground/85">
+                      {effectiveHardwareAcceleration === "gpu" ? "GPU actif" : "Mode Éco CPU"}
+                    </span>
+                  </div>
+                  <SegmentedChoice<HardwareAccelerationMode>
+                    label="Mode d'accélération matérielle"
+                    value={preferences.hardwareAcceleration}
+                    onChange={setHardwareAcceleration}
+                    options={[
+                      {
+                        value: "auto",
+                        label: "Automatique",
+                        hint: "Adapte au matériel détecté",
+                      },
+                      {
+                        value: "enabled",
+                        label: "Activée (GPU)",
+                        hint: "Effets de verre et animations GPU",
+                      },
+                      {
+                        value: "disabled",
+                        label: "Désactivée (Éco CPU)",
+                        hint: "Coupe flous lourds et effets continus",
+                      },
+                    ]}
+                  />
+                  <p className="text-xs text-muted-foreground">{hardwareAccelerationReason}</p>
+                </section>
               </>
             ) : null}
 
@@ -1103,83 +1167,151 @@ export function DesktopSettings() {
             ) : null}
 
             {activeCategory === "accueil" ? (
-              <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
-                <div className="flex items-start justify-between gap-4">
+              <div className="space-y-6">
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
                   <div>
                     <h2 className="text-lg font-semibold text-foreground">
-                      Organiser la page d'accueil
+                      Style de l&apos;interface d&apos;accueil
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Active, masque ou change l'ordre des sections. Tu peux aussi glisser-déposer
-                      les lignes.
+                      Choisis entre l&apos;interface classique d&apos;origine (active par défaut) et
+                      la nouvelle interface Vitrine.
                     </p>
                   </div>
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    {preferences.homeBlocks.filter((b) => b.visible).length} /{" "}
-                    {preferences.homeBlocks.length} actifs
-                  </span>
-                </div>
 
-                <div className="mt-6 space-y-2.5">
-                  {preferences.homeBlocks.map((block, index) => (
-                    <div
-                      key={block.id}
-                      draggable
-                      onDragStart={() => setDraggedBlock(block.id)}
-                      onDragEnd={() => setDraggedBlock(null)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (draggedBlock && draggedBlock !== block.id) {
-                          reorderHomeBlock(draggedBlock, block.id);
-                        }
-                        setDraggedBlock(null);
-                      }}
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setHomeInterface("classique")}
+                      aria-pressed={preferences.homeInterface === "classique"}
                       className={cn(
-                        "flex items-center justify-between gap-3 rounded-2xl border bg-background/55 px-4 py-3 transition-all",
-                        block.visible ? "border-white/[0.09]" : "border-white/[0.05] opacity-55",
-                        draggedBlock === block.id && "border-primary",
+                        "flex flex-col items-start rounded-2xl border p-4 text-left transition-colors",
+                        preferences.homeInterface === "classique"
+                          ? "border-primary/60 bg-primary/12 text-foreground"
+                          : "border-white/[0.09] bg-background/55 text-foreground/85 hover:border-white/20",
                       )}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" />
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/14 font-mono text-xs text-primary tabular-nums">
-                          {index + 1}
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          Interface Classique
                         </span>
-                        <span className="truncate text-sm font-semibold text-foreground">
-                          {HOME_BLOCK_LABELS[block.id]}
+                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+                          Par défaut
                         </span>
                       </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                        Rangées d&apos;affiches horizontales, Cahier de la semaine éditorial et
+                        navigation directe.
+                      </p>
+                    </button>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => moveHomeBlock(block.id, "up")}
-                          disabled={index === 0}
-                          aria-label={`Monter ${HOME_BLOCK_LABELS[block.id]}`}
-                          className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-foreground transition-colors hover:bg-white/[0.1] disabled:opacity-30"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveHomeBlock(block.id, "down")}
-                          disabled={index === preferences.homeBlocks.length - 1}
-                          aria-label={`Descendre ${HOME_BLOCK_LABELS[block.id]}`}
-                          className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-foreground transition-colors hover:bg-white/[0.1] disabled:opacity-30"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <Switch
-                          checked={block.visible}
-                          onCheckedChange={() => toggleHomeBlock(block.id)}
-                          aria-label={`${block.visible ? "Masquer" : "Afficher"} ${HOME_BLOCK_LABELS[block.id]}`}
-                          className="ml-2"
-                        />
+                    <button
+                      type="button"
+                      onClick={() => setHomeInterface("vitrine")}
+                      aria-pressed={preferences.homeInterface === "vitrine"}
+                      className={cn(
+                        "flex flex-col items-start rounded-2xl border p-4 text-left transition-colors",
+                        preferences.homeInterface === "vitrine"
+                          ? "border-primary/60 bg-primary/12 text-foreground"
+                          : "border-white/[0.09] bg-background/55 text-foreground/85 hover:border-white/20",
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          Nouvelle interface Vitrine
+                        </span>
+                        {preferences.homeInterface === "vitrine" ? (
+                          <Check className="h-4 w-4 text-primary" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
+                        )}
                       </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                        Rangées focus au survol, bento de saison, coverflow 3D, aperçu IA et radar
+                        en verre liquide.
+                      </p>
+                    </button>
+                  </div>
+                </section>
+
+                <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h2 className="text-lg font-semibold text-foreground">
+                        Organiser la page d'accueil
+                      </h2>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Active, masque ou change l'ordre des sections. Tu peux aussi glisser-déposer
+                        les lignes.
+                      </p>
                     </div>
-                  ))}
-                </div>
-              </section>
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                      {preferences.homeBlocks.filter((b) => b.visible).length} /{" "}
+                      {preferences.homeBlocks.length} actifs
+                    </span>
+                  </div>
+
+                  <div className="mt-6 space-y-2.5">
+                    {preferences.homeBlocks.map((block, index) => (
+                      <div
+                        key={block.id}
+                        draggable
+                        onDragStart={() => setDraggedBlock(block.id)}
+                        onDragEnd={() => setDraggedBlock(null)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (draggedBlock && draggedBlock !== block.id) {
+                            reorderHomeBlock(draggedBlock, block.id);
+                          }
+                          setDraggedBlock(null);
+                        }}
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-2xl border bg-background/55 px-4 py-3 transition-all",
+                          block.visible ? "border-white/[0.09]" : "border-white/[0.05] opacity-55",
+                          draggedBlock === block.id && "border-primary",
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" />
+                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/14 font-mono text-xs text-primary tabular-nums">
+                            {index + 1}
+                          </span>
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {HOME_BLOCK_LABELS[block.id]}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => moveHomeBlock(block.id, "up")}
+                            disabled={index === 0}
+                            aria-label={`Monter ${HOME_BLOCK_LABELS[block.id]}`}
+                            className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-foreground transition-colors hover:bg-white/[0.1] disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveHomeBlock(block.id, "down")}
+                            disabled={index === preferences.homeBlocks.length - 1}
+                            aria-label={`Descendre ${HOME_BLOCK_LABELS[block.id]}`}
+                            className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-foreground transition-colors hover:bg-white/[0.1] disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <Switch
+                            checked={block.visible}
+                            onCheckedChange={() => toggleHomeBlock(block.id)}
+                            aria-label={`${block.visible ? "Masquer" : "Afficher"} ${HOME_BLOCK_LABELS[block.id]}`}
+                            className="ml-2"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
             ) : null}
 
             {activeCategory === "lecture" ? (
@@ -1301,6 +1433,38 @@ export function DesktopSettings() {
 
             {activeCategory === "outils" ? (
               <>
+                <section className="space-y-4 rounded-3xl border border-white/[0.09] bg-surface p-7">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/16 text-primary">
+                        <Cpu className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <h2 className="text-lg font-semibold text-foreground">
+                          Accélération matérielle
+                        </h2>
+                        <p className="text-xs text-muted-foreground">
+                          Optimise l&apos;utilisation du processeur et de la carte graphique sur PC.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-full border border-white/[0.1] bg-background/60 px-3 py-1 font-mono text-[11px] text-foreground/85">
+                      {effectiveHardwareAcceleration === "gpu" ? "GPU actif" : "Mode Éco CPU"}
+                    </span>
+                  </div>
+                  <SegmentedChoice<HardwareAccelerationMode>
+                    label="Rendu graphique"
+                    value={preferences.hardwareAcceleration}
+                    onChange={setHardwareAcceleration}
+                    options={[
+                      { value: "auto", label: "Automatique", hint: "Recommandé" },
+                      { value: "enabled", label: "Activée (GPU)", hint: "Fluidité maximale" },
+                      { value: "disabled", label: "Désactivée", hint: "Économie CPU / batterie" },
+                    ]}
+                  />
+                  <p className="text-xs text-muted-foreground">{hardwareAccelerationReason}</p>
+                </section>
+
                 <section className="rounded-3xl border border-white/[0.09] bg-surface p-7">
                   <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/16 text-primary">

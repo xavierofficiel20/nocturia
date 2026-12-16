@@ -18,7 +18,19 @@ import {
   type NavbarItemId,
 } from "@/lib/navbar-preferences";
 import type { AuroraIntensity, AuroraSpeed } from "@/lib/aurora-theme";
-export type { AuroraIntensity, AuroraSpeed };
+import {
+  detectHardwareProfile,
+  normalizeHardwareAccelerationMode,
+  resolveHardwareAcceleration,
+  type EffectiveHardwareAcceleration,
+  type HardwareAccelerationMode,
+} from "@/lib/performance";
+export type {
+  AuroraIntensity,
+  AuroraSpeed,
+  EffectiveHardwareAcceleration,
+  HardwareAccelerationMode,
+};
 
 export const THEMES = [
   { id: "violet", label: "Violet", hex: "#8b5cf6" },
@@ -107,6 +119,7 @@ export type SessionReminderMinutes = 0 | 45 | 90 | 120;
 export type NavbarStyle = "pleine" | "flottante";
 export type PlayerWidth = "normal" | "cinema";
 export type AmbientIntensity = "doux" | "normal" | "intense";
+export type HomeInterfaceMode = "classique" | "vitrine";
 export type { TitleFormat };
 export type HomeBlockId =
   "featured" | "resume" | "forYou" | "trending" | "season" | "popular" | "top";
@@ -174,6 +187,8 @@ export interface ThemePreferences {
   showInfoBanner: boolean;
   enableComparator: boolean;
   enableSessionGoal: boolean;
+  homeInterface: HomeInterfaceMode;
+  hardwareAcceleration: HardwareAccelerationMode;
   navbarItems: NavbarItemId[];
   homeBlocks: HomeBlockPreference[];
 }
@@ -275,6 +290,7 @@ export const STYLE_PRESETS: StylePreset[] = [
       filmGrain: false,
       glassBlur: "light",
       reducedMotion: true,
+      hardwareAcceleration: "disabled",
     },
   },
   {
@@ -338,7 +354,7 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   gridDensity: "normal",
   cinemaMode: false,
   filmGrain: true,
-  introAnimation: true,
+  introAnimation: false,
   winterSnow: false,
   vhsMode: false,
   sakuraPetals: false,
@@ -379,6 +395,8 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   showInfoBanner: true,
   enableComparator: true,
   enableSessionGoal: true,
+  homeInterface: "classique",
+  hardwareAcceleration: "auto",
   navbarItems: [...DEFAULT_NAVBAR_ITEMS],
   homeBlocks: DEFAULT_HOME_BLOCKS.map((block) => ({ ...block })),
 };
@@ -542,6 +560,10 @@ export function normalizePreferences(value: unknown): ThemePreferences {
     showInfoBanner: bool(candidate.showInfoBanner, DEFAULT_PREFERENCES.showInfoBanner),
     enableComparator: bool(candidate.enableComparator, DEFAULT_PREFERENCES.enableComparator),
     enableSessionGoal: bool(candidate.enableSessionGoal, DEFAULT_PREFERENCES.enableSessionGoal),
+    homeInterface: isOneOf(candidate.homeInterface, ["classique", "vitrine"] as const)
+      ? candidate.homeInterface
+      : DEFAULT_PREFERENCES.homeInterface,
+    hardwareAcceleration: normalizeHardwareAccelerationMode(candidate.hardwareAcceleration),
     navbarItems: normalizeNavbarItems(candidate.navbarItems),
     homeBlocks: normalizeHomeBlocks(candidate.homeBlocks),
   };
@@ -589,27 +611,41 @@ const GRID_DENSITY_VALUES: Record<GridDensity, { columns: string; gap: string; r
 function applyPreferences(preferences: ThemePreferences) {
   setPreferredTitleFormat(preferences.titleFormat);
   const root = document.documentElement;
+  const hw = resolveHardwareAcceleration(
+    preferences.hardwareAcceleration,
+    detectHardwareProfile(),
+    { dataSaver: preferences.dataSaver, reducedMotion: preferences.reducedMotion },
+  );
+  const hwOff = hw.effectiveMode === "off";
   root.setAttribute("data-theme", preferences.theme);
   root.setAttribute("data-gemini-glow", String(preferences.geminiGlow));
   root.setAttribute("data-surface", preferences.surfaceMood);
   root.setAttribute("data-aurora", String(preferences.auroraBackground && !preferences.dataSaver));
   root.setAttribute("data-font", preferences.fontStyle);
   root.setAttribute("data-text-scale", preferences.textScale);
-  root.setAttribute("data-glass-blur", preferences.dataSaver ? "light" : preferences.glassBlur);
+  root.setAttribute(
+    "data-glass-blur",
+    preferences.dataSaver || hwOff ? "light" : preferences.glassBlur,
+  );
   root.setAttribute("data-radius", preferences.cornerRadius);
   root.setAttribute("data-density", preferences.gridDensity);
   root.setAttribute("data-language", preferences.defaultLanguage);
   root.setAttribute("data-cinema-mode", String(preferences.cinemaMode));
-  root.setAttribute("data-film-grain", String(preferences.filmGrain && !preferences.dataSaver));
+  root.setAttribute(
+    "data-film-grain",
+    String(preferences.filmGrain && !preferences.dataSaver && !hwOff),
+  );
   root.setAttribute("data-high-contrast", String(preferences.highContrast));
   root.setAttribute("data-reduced-motion", String(preferences.reducedMotion));
   root.setAttribute("data-privacy-mode", String(preferences.privacyMode));
   root.setAttribute("data-vhs-mode", String(preferences.vhsMode));
   root.setAttribute("data-manga-mode", String(preferences.mangaMode));
+  root.setAttribute("data-home-interface", preferences.homeInterface);
+  root.setAttribute("data-hw-accel", hw.effectiveMode);
   root.classList.toggle("cinema-mode", preferences.cinemaMode);
   root.style.setProperty(
     "--glass-blur",
-    preferences.dataSaver ? "8px" : GLASS_BLUR_VALUES[preferences.glassBlur],
+    hwOff ? "0px" : preferences.dataSaver ? "8px" : GLASS_BLUR_VALUES[preferences.glassBlur],
   );
   root.style.setProperty("--radius", RADIUS_VALUES[preferences.cornerRadius]);
   root.style.setProperty("--custom-accent", preferences.customAccent);
@@ -691,6 +727,10 @@ interface ThemePreferencesContextValue {
   setShowInfoBanner: (enabled: boolean) => void;
   setEnableComparator: (enabled: boolean) => void;
   setEnableSessionGoal: (enabled: boolean) => void;
+  setHomeInterface: (mode: HomeInterfaceMode) => void;
+  setHardwareAcceleration: (mode: HardwareAccelerationMode) => void;
+  effectiveHardwareAcceleration: EffectiveHardwareAcceleration;
+  hardwareAccelerationReason: string;
   toggleNavbarShortcut: (id: NavbarItemId) => void;
   moveNavbarShortcut: (id: NavbarItemId, direction: "left" | "right") => void;
   resetNavbarShortcuts: () => void;
@@ -760,6 +800,10 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   setShowInfoBanner: () => {},
   setEnableComparator: () => {},
   setEnableSessionGoal: () => {},
+  setHomeInterface: () => {},
+  setHardwareAcceleration: () => {},
+  effectiveHardwareAcceleration: "gpu",
+  hardwareAccelerationReason: "Activée automatiquement (GPU disponible)",
   toggleNavbarShortcut: () => {},
   moveNavbarShortcut: () => {},
   resetNavbarShortcuts: () => {},
@@ -1102,6 +1146,32 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferences((current) => ({ ...current, enableSessionGoal }));
   }, []);
 
+  const setHomeInterface = useCallback((homeInterface: HomeInterfaceMode) => {
+    setPreferences((current) => ({ ...current, homeInterface }));
+  }, []);
+
+  const setHardwareAcceleration = useCallback((hardwareAcceleration: HardwareAccelerationMode) => {
+    setPreferences((current) => ({ ...current, hardwareAcceleration }));
+  }, []);
+
+  const resolvedHardwareAcceleration = useMemo(
+    () =>
+      resolveHardwareAcceleration(
+        preferences.hardwareAcceleration,
+        ready
+          ? detectHardwareProfile()
+          : {
+              hardwareConcurrency: null,
+              deviceMemory: null,
+              saveData: false,
+              prefersReducedMotion: false,
+              softwareRenderer: false,
+            },
+        { dataSaver: preferences.dataSaver, reducedMotion: preferences.reducedMotion },
+      ),
+    [preferences.hardwareAcceleration, preferences.dataSaver, preferences.reducedMotion, ready],
+  );
+
   const toggleNavbarShortcut = useCallback((id: NavbarItemId) => {
     setPreferences((current) => ({
       ...current,
@@ -1251,6 +1321,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setShowInfoBanner,
       setEnableComparator,
       setEnableSessionGoal,
+      setHomeInterface,
+      setHardwareAcceleration,
+      effectiveHardwareAcceleration: resolvedHardwareAcceleration.effectiveMode,
+      hardwareAccelerationReason: resolvedHardwareAcceleration.reason,
       toggleNavbarShortcut,
       moveNavbarShortcut,
       resetNavbarShortcuts,
@@ -1319,6 +1393,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setShowInfoBanner,
       setEnableComparator,
       setEnableSessionGoal,
+      setHomeInterface,
+      setHardwareAcceleration,
+      resolvedHardwareAcceleration.effectiveMode,
+      resolvedHardwareAcceleration.reason,
       toggleNavbarShortcut,
       moveNavbarShortcut,
       resetNavbarShortcuts,

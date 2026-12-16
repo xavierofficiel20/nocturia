@@ -23,14 +23,14 @@ export const CONTENT_SUSPENSION_DELAY_MS = CONTENT_SUSPENSION_DELAY_SECONDS * 10
 export const CONTENT_SUSPENSION_DURATION_MS = 60 * 60 * 1000; // 1 heure
 
 export const BLOCKED_CONTENT_COPY = {
-  eyebrow: "Prévention · Contenu non autorisé",
-  title: "Contenu bloqué sur Nocturia",
+  eyebrow: "Catalogue grand public",
+  title: "Ce contenu n'est pas proposé sur Nocturia",
   message:
-    "Notre plateforme n'autorise pas les animés hentai ou à caractère sexuel explicite (+18), y compris les titres de ce genre comme Overflow.",
+    "Nocturia est dédié exclusivement à l'animation japonaise grand public. Les œuvres pornographiques ou explicites (+18) ne figurent pas dans notre répertoire.",
   submessage:
-    "Nocturia est un espace dédié à l'animation japonaise grand public. Ce contenu a été automatiquement bloqué par notre filtre de protection.",
-  suspensionWarningPrefix: "Suspension automatique du compte (1 heure) dans",
-  suspensionOfficialReason: "Non-respect de l'utilisation du site",
+    "Ta navigation reste totalement libre — aucune sanction ni restriction n'est appliquée à ton compte.",
+  suspensionWarningPrefix: "",
+  suspensionOfficialReason: "Non-respect des conditions d'utilisation",
   suspensionDurationLabel: "1 heure",
 } as const;
 

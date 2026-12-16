@@ -115,78 +115,98 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const fetchUser = useCallback(async () => {
-    try {
-      const [meRes, shieldBanned] = await Promise.all([
-        fetch("/api/auth/me", { credentials: "include", cache: "no-store" }),
-        checkShield(),
-      ]);
-      if (meRes.ok) {
-        const data = await meRes.json();
-        if (data.user) {
-          const raw = data.user as {
-            discordId?: string;
-            id?: string;
-            avatar?: string | null;
-            username?: string;
-            role?: "founder" | "staff" | "user";
-            canAccessAdmin?: boolean;
-            isBanned?: boolean;
-            banReason?: string | null;
-            bannedAt?: string | null;
-            permissions?: UserProfile["permissions"];
-          };
-          const userBanned = Boolean(raw.isBanned);
-          if (!userBanned && !shieldBanned) {
-            clearLocalContentSuspension();
+  const fetchUser = useCallback(
+    async (options?: { includeShield?: boolean }) => {
+      try {
+        const mePromise = fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
+        const shieldPromise = options?.includeShield ? checkShield() : Promise.resolve(false);
+        const [meRes, shieldBanned] = await Promise.all([mePromise, shieldPromise]);
+        if (meRes.ok) {
+          const data = await meRes.json();
+          if (data.user) {
+            const raw = data.user as {
+              discordId?: string;
+              id?: string;
+              avatar?: string | null;
+              username?: string;
+              role?: "founder" | "staff" | "user";
+              canAccessAdmin?: boolean;
+              isBanned?: boolean;
+              banReason?: string | null;
+              bannedAt?: string | null;
+              permissions?: UserProfile["permissions"];
+            };
+            const userBanned = Boolean(raw.isBanned);
+            if (!userBanned && !shieldBanned) {
+              clearLocalContentSuspension();
+            }
+            setUser({
+              id: String(raw.discordId ?? raw.id ?? ""),
+              discordAvatarUrl: buildDiscordAvatarUrl(
+                raw.discordId ?? raw.id,
+                typeof raw.avatar === "string" ? raw.avatar : null,
+                256,
+              ),
+              discordUsername: typeof raw.username === "string" ? raw.username : null,
+              discordId: raw.discordId ?? raw.id,
+              role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",
+              canAccessAdmin: Boolean(raw.canAccessAdmin),
+              isBanned: userBanned,
+              banReason: typeof raw.banReason === "string" ? raw.banReason : null,
+              bannedAt: typeof raw.bannedAt === "string" ? raw.bannedAt : null,
+              permissions: raw.permissions,
+            });
+          } else {
+            setUser(null);
           }
-          setUser({
-            id: String(raw.discordId ?? raw.id ?? ""),
-            discordAvatarUrl: buildDiscordAvatarUrl(
-              raw.discordId ?? raw.id,
-              typeof raw.avatar === "string" ? raw.avatar : null,
-              256,
-            ),
-            discordUsername: typeof raw.username === "string" ? raw.username : null,
-            discordId: raw.discordId ?? raw.id,
-            role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",
-            canAccessAdmin: Boolean(raw.canAccessAdmin),
-            isBanned: userBanned,
-            banReason: typeof raw.banReason === "string" ? raw.banReason : null,
-            bannedAt: typeof raw.bannedAt === "string" ? raw.bannedAt : null,
-            permissions: raw.permissions,
-          });
         } else {
           setUser(null);
         }
-      } else {
+      } catch (err) {
+        console.error("[Auth] Erreur fetch /api/auth/me:", err);
         setUser(null);
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.error("[Auth] Erreur fetch /api/auth/me:", err);
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [checkShield]);
+    },
+    [checkShield],
+  );
 
-  // Chargement initial + synchronisation lors d'une suspension automatique
+  // Chargement initial rapide (/api/auth/me immédiat, empreinte shield différée en idle)
   useEffect(() => {
-    void fetchUser();
+    void fetchUser({ includeShield: false });
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const runShield = () => {
+      void checkShield();
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      idleId = win.requestIdleCallback(runShield, { timeout: 1500 });
+    } else {
+      timerId = window.setTimeout(runShield, 450);
+    }
+
     const onSuspended = () => {
-      void fetchUser();
+      void fetchUser({ includeShield: true });
     };
     window.addEventListener("nocturia:content-suspension-applied", onSuspended);
     return () => {
+      if (idleId !== null) win.cancelIdleCallback?.(idleId);
+      if (timerId !== null) window.clearTimeout(timerId);
       window.removeEventListener("nocturia:content-suspension-applied", onSuspended);
     };
-  }, [fetchUser]);
+  }, [fetchUser, checkShield]);
 
   // Si l'écran de suspension est affiché, re-vérifier automatiquement au retour sur l'onglet ou périodiquement
   useEffect(() => {
     if (!shieldBan && !user?.isBanned) return;
     const recheck = () => {
-      void fetchUser();
+      void fetchUser({ includeShield: true });
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") recheck();
@@ -218,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [checkShield, navigate]);
 
   const refreshUser = useCallback(async () => {
-    await fetchUser();
+    await fetchUser({ includeShield: true });
     setTimeout(() => {
       window.dispatchEvent(
         new CustomEvent("nocturia:auth-changed", { detail: { authenticated: true } }),

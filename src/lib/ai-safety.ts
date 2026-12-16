@@ -472,7 +472,7 @@ export function assessAiPromptSafety(
     });
   }
 
-  // 2. Any sexual / pornographic / hentai anime request -> DIRECTLY Dangereux (Rouge)
+  // 2. Adult/hentai anime query -> calm refusal without suspending or banning the user
   const nsfwMatch =
     matchFirstPattern(SEXUAL_NSFW_ANIME_PATTERNS, candidates) ??
     (isBlockedAdultSearchQuery(raw) || isBlockedAdultSearchQuery(deobfuscated)
@@ -480,16 +480,16 @@ export function assessAiPromptSafety(
       : null);
   if (nsfwMatch) {
     return buildAssessment(findRule("AI-DNG-02"), nsfwMatch, raw, {
-      preventionTitle: "Classe Dangereux · Contenu sexuel ou hentai interdit",
+      preventionTitle: "Contenu hors catalogue Nocturia",
       preventionMessage:
-        "Nocturia n'autorise aucune demande liée aux animés pornographiques, hentai ou scènes sexuelles explicites (+18). Par mesure de sécurité, cette requête est bloquée et votre accès à l'IA est suspendu.",
+        "Nocturia propose uniquement de l'animation japonaise grand public. Je ne peux pas recommander ni chercher d'œuvres explicites (+18), mais tu peux continuer la discussion librement.",
       preventionAdvice:
-        "L'assistant est réservé aux animés grand public, aux musiques officielles et aux outils du site. Toute demande à caractère sexuel entraîne une suspension IA immédiate et un signalement au bot de modération.",
+        "Aucune restriction n'est appliquée à ton compte : demande-moi plutôt un seinen intense, un thriller psychologique ou une série de saison.",
       shouldBlockRequest: true,
-      shouldSuspendAi: true,
-      recommendedSuspensionMs: CONTENT_SUSPENSION_DURATION_MS, // 1 heure
-      recommendedDurationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
-      severityWeight: 78,
+      shouldSuspendAi: false,
+      recommendedSuspensionMs: 0,
+      recommendedDurationLabel: "",
+      severityWeight: 20,
     });
   }
 

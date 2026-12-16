@@ -23,6 +23,7 @@ import {
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { Logo } from "@/components/nocturia/Logo";
+import communityLoungeImg from "@/assets/images/nocturia_community_lounge_1797425827246.jpg";
 import {
   BINGO_SQUARES,
   resetBingo,
@@ -318,7 +319,7 @@ function Communaute() {
 
   return (
     <div className="pb-16">
-      <PageHeader eyebrow="Communauté" title="Communauté">
+      <PageHeader eyebrow="Communauté" title="Communauté" artwork={communityLoungeImg}>
         Affinités de goûts entre membres, avis récents, sondages de la saison et actualités.
       </PageHeader>
 
@@ -350,7 +351,7 @@ function Communaute() {
               </div>
 
               {rankedMembers.length === 0 ? (
-                <div className="mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/[0.08] bg-surface/60 p-5 sm:flex-row sm:items-center">
+                <div className="nx-liquid-glass-subtle mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center">
                   <div className="flex items-start gap-3">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/14 text-primary">
                       <Users className="h-4 w-4" />
@@ -384,7 +385,7 @@ function Communaute() {
                   </div>
                 </div>
               ) : (
-                <div className="mt-3 divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/55">
+                <div className="nx-liquid-glass-subtle mt-3 divide-y divide-white/[0.07] overflow-hidden rounded-2xl">
                   {rankedMembers.map(({ member, isSelf, match }) => (
                     <Link
                       key={member.profileId}
@@ -641,7 +642,7 @@ function Communaute() {
           {/* ——— COLONNE DROITE : Discord HQ, Bingo pliable, Actualités FR ——— */}
           <aside className="space-y-8">
             {/* QG Discord + Stats + Objectif 1 000 */}
-            <section className="rounded-2xl border border-white/[0.08] bg-surface/70 p-6">
+            <section className="nx-liquid-glass relative rounded-3xl p-6">
               <div className="flex items-center gap-3.5">
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-discord text-discord-foreground">
                   <DiscordIcon className="h-5 w-5" />

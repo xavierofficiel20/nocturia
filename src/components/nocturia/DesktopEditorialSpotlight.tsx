@@ -17,7 +17,7 @@ export function DesktopEditorialSpotlight({ items }: { items: Media[] }) {
   const leadScore = scoreOf(lead);
 
   return (
-    <CinemaReveal className="mx-auto max-w-[1440px] px-10">
+    <CinemaReveal className="nx-cv-section mx-auto max-w-[1440px] px-10">
       <div className="mb-6 flex items-end justify-between border-t border-white/[0.08] pt-7">
         <div>
           <p className="nx-eyebrow text-primary">Cahier de la semaine</p>
@@ -51,6 +51,8 @@ export function DesktopEditorialSpotlight({ items }: { items: Media[] }) {
             src={leadBg}
             alt={titleOf(lead)}
             referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.035]"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08080a] via-[#08080a]/55 to-transparent" />
@@ -96,6 +98,8 @@ export function DesktopEditorialSpotlight({ items }: { items: Media[] }) {
                   src={item.coverImage.large ?? ""}
                   alt=""
                   referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
                   className="h-[74px] w-[52px] shrink-0 rounded-md object-cover ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-[1.04]"
                 />
                 <div className="min-w-0 flex-1">

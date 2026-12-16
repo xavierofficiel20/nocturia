@@ -619,16 +619,16 @@ function Catalogue() {
     <div className="pb-16">
       <PageHeader eyebrow="Archives" title="Catalogue">
         {isBlockedSearch
-          ? "Ce type de contenu n'est pas autorisé sur Nocturia."
+          ? "Ce type de contenu n'est pas proposé sur Nocturia."
           : data
             ? `${data.pageInfo.total.toLocaleString("fr-FR")} animés disponibles — cherche directement ou affine en un clic.`
             : "Explore l'ensemble du répertoire d'animation."}
       </PageHeader>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* ——— BARRE DE DÉCOUVERTE UNIFIÉE (simple, intuitive, sans surcharge) ——— */}
+        {/* ——— BARRE DE DÉCOUVERTE UNIFIÉE ——— */}
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center">
-          <label className="flex h-11 flex-1 items-center gap-2.5 rounded-full border border-white/[0.11] bg-surface/90 px-4 transition-colors focus-within:border-primary">
+          <label className="nx-liquid-glass-subtle flex h-11 flex-1 items-center gap-2.5 rounded-full px-4 transition-colors focus-within:border-primary">
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
             <input
               value={text}

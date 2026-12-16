@@ -2,11 +2,11 @@
 
 /**
  * PrequelUI Animate — MIT — https://prequeluianimate.terravidhal.me
- * Adapted for Nocturia theme synchronization and window-level ambient tracking.
+ * Version GPU-optimisée en CSS pur (zéro Framer Motion, zéro filtre blur plein écran par frame)
+ * avec suivi pointeur rAF auto-stoppant et pause automatique hors onglet.
  */
 
 import * as React from "react";
-import { motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 
 type ClassValue = string | number | null | false | undefined;
 
@@ -14,16 +14,19 @@ function cn(...inputs: ClassValue[]): string {
   return inputs.filter(Boolean).join(" ");
 }
 
-const subscribe = () => () => {};
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = React.useState(false);
 
-function useHydratedReducedMotion() {
-  const reduce = useReducedMotion() ?? false;
-  const mounted = React.useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
-  return mounted ? reduce : false;
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
+
+  return reduced;
 }
 
 const DEFAULT_COLORS = ["#6366f1", "#a855f7", "#22d3ee", "#f472b6", "#f59e0b", "#34d399"];
@@ -32,101 +35,73 @@ type Blob = {
   left: string;
   top: string;
   size: string;
-  color: string;
-  x: number[];
-  y: number[];
-  scale: number[];
   duration: number;
   opacity: number;
+  animName: string;
 };
 
-const BLOBS: Omit<Blob, "color">[] = [
+const BLOBS: Blob[] = [
   {
     left: "18%",
     top: "22%",
     size: "78%",
-    x: [-26, 26, -26],
-    y: [-38, 32, -38],
-    scale: [1, 1.12, 1],
     duration: 26,
-    opacity: 0.9,
+    opacity: 0.72,
+    animName: "nx-aurora-drift-0",
   },
   {
     left: "72%",
     top: "30%",
     size: "70%",
-    x: [30, -30, 30],
-    y: [24, -30, 24],
-    scale: [1.05, 0.9, 1.05],
     duration: 32,
-    opacity: 0.82,
+    opacity: 0.66,
+    animName: "nx-aurora-drift-1",
   },
   {
     left: "34%",
     top: "76%",
     size: "82%",
-    x: [-34, 38, -34],
-    y: [20, -24, 20],
-    scale: [0.92, 1.14, 0.92],
     duration: 36,
-    opacity: 0.78,
+    opacity: 0.62,
+    animName: "nx-aurora-drift-2",
   },
   {
     left: "82%",
     top: "82%",
     size: "62%",
-    x: [24, -24, 24],
-    y: [-20, 26, -20],
-    scale: [1.08, 0.94, 1.08],
     duration: 29,
-    opacity: 0.86,
+    opacity: 0.68,
+    animName: "nx-aurora-drift-3",
   },
   {
     left: "10%",
     top: "86%",
     size: "58%",
-    x: [-20, 28, -20],
-    y: [-24, 18, -24],
-    scale: [1, 1.2, 1],
     duration: 40,
-    opacity: 0.72,
+    opacity: 0.56,
+    animName: "nx-aurora-drift-4",
   },
 ];
 
 export type AuroraBubblesProps = React.ComponentProps<"div"> & {
-  /** Ordered colours used by the ambient blobs. @default indigo, violet, cyan, pink, amber, emerald */
   colors?: string[];
-  /** Multiplier applied to every motion duration. @default 1 */
   speed?: number;
-  /** Freeze the blobs in place while keeping the gradient visible. @default false */
   paused?: boolean;
-  /** Let one extra blob follow the pointer. @default true */
   interactive?: boolean;
-  /** Blur radius in pixels applied to the blob layer. @default 60 */
   blur?: number;
-  /** Overall opacity of the blurred aurora layer (0..1). @default 1 */
   layerOpacity?: number;
-  /** Optional base canvas color behind the blobs. @default "#07070d" */
   baseColor?: string;
-  /** Opacity of the subtle dot grid overlay (0..1). @default 0.16 */
   dotOpacity?: number;
-  /** Light surface mode switches blend mode so colors stay soft on cream paper themes. @default false */
   lightSurface?: boolean;
-  /** Track pointer passively on window (useful when AuroraBubbles is fixed behind content with pointer-events-none). @default false */
   trackWindowPointer?: boolean;
 };
 
-/**
- * A full-bleed ambient background made of slowly drifting, heavily blurred
- * colour fields. The result reads as an aurora or a soft mesh gradient while
- * remaining a lightweight DOM composition.
- */
 export function AuroraBubbles({
   colors = DEFAULT_COLORS,
   speed = 1,
   paused = false,
   interactive = true,
-  blur = 60,
+  blur: _blur = 60,
   layerOpacity = 1,
   baseColor,
   dotOpacity = 0.16,
@@ -139,15 +114,21 @@ export function AuroraBubbles({
   onPointerLeave,
   ...props
 }: AuroraBubblesProps) {
-  const reduce = useHydratedReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const ref = React.useRef<HTMLDivElement>(null);
-  const rate = Math.max(0.1, speed);
-  const playing = !reduce && !paused;
+  const followerRef = React.useRef<HTMLDivElement>(null);
+  const [tabHidden, setTabHidden] = React.useState(false);
 
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-  const followX = useSpring(mouseX, { stiffness: 70, damping: 20, mass: 0.6 });
-  const followY = useSpring(mouseY, { stiffness: 70, damping: 20, mass: 0.6 });
+  const rate = Math.max(0.1, speed);
+  const playing = !reduce && !paused && !tabHidden;
+
+  React.useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => setTabHidden(document.hidden);
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   const palette = React.useMemo(
     () =>
@@ -163,18 +144,55 @@ export function AuroraBubbles({
     [colors],
   );
 
+  const targetRef = React.useRef({ x: 0, y: 0 });
+  const currentRef = React.useRef({ x: 0, y: 0 });
+  const rafRef = React.useRef<number | null>(null);
+
+  const scheduleFollow = React.useCallback(() => {
+    if (rafRef.current !== null) return;
+    const tick = () => {
+      const cur = currentRef.current;
+      const tgt = targetRef.current;
+      cur.x += (tgt.x - cur.x) * 0.1;
+      cur.y += (tgt.y - cur.y) * 0.1;
+
+      const node = followerRef.current;
+      if (node) {
+        node.style.transform = `translate3d(calc(-50% + ${cur.x.toFixed(1)}px), calc(-50% + ${cur.y.toFixed(1)}px), 0)`;
+      }
+
+      if (Math.abs(tgt.x - cur.x) > 0.35 || Math.abs(tgt.y - cur.y) > 0.35) {
+        rafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        rafRef.current = null;
+      }
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, []);
+
   React.useEffect(() => {
-    if (!trackWindowPointer || !interactive || reduce || paused) return;
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!trackWindowPointer || !interactive || !playing) return;
     const onWinPointerMove = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
       const w = window.innerWidth || 1;
       const h = window.innerHeight || 1;
-      mouseX.set((event.clientX / w - 0.5) * 90);
-      mouseY.set((event.clientY / h - 0.5) * 90);
+      targetRef.current.x = (event.clientX / w - 0.5) * 90;
+      targetRef.current.y = (event.clientY / h - 0.5) * 90;
+      scheduleFollow();
     };
     const onWinPointerLeave = () => {
-      mouseX.set(0);
-      mouseY.set(0);
+      targetRef.current.x = 0;
+      targetRef.current.y = 0;
+      scheduleFollow();
     };
     window.addEventListener("pointermove", onWinPointerMove, { passive: true });
     window.addEventListener("pointerleave", onWinPointerLeave, { passive: true });
@@ -182,26 +200,28 @@ export function AuroraBubbles({
       window.removeEventListener("pointermove", onWinPointerMove);
       window.removeEventListener("pointerleave", onWinPointerLeave);
     };
-  }, [trackWindowPointer, interactive, reduce, paused, mouseX, mouseY]);
+  }, [trackWindowPointer, interactive, playing, scheduleFollow]);
 
   const handleMove = (event: React.PointerEvent<HTMLDivElement>) => {
     onPointerMove?.(event);
-    if (trackWindowPointer || !interactive || reduce || paused || event.pointerType === "touch") {
+    if (trackWindowPointer || !interactive || !playing || event.pointerType === "touch") {
       return;
     }
     const node = ref.current;
     if (!node) return;
     const rect = node.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    mouseX.set(((event.clientX - rect.left) / rect.width - 0.5) * 90);
-    mouseY.set(((event.clientY - rect.top) / rect.height - 0.5) * 90);
+    targetRef.current.x = ((event.clientX - rect.left) / rect.width - 0.5) * 90;
+    targetRef.current.y = ((event.clientY - rect.top) / rect.height - 0.5) * 90;
+    scheduleFollow();
   };
 
   const handleLeave = (event: React.PointerEvent<HTMLDivElement>) => {
     onPointerLeave?.(event);
     if (trackWindowPointer) return;
-    mouseX.set(0);
-    mouseY.set(0);
+    targetRef.current.x = 0;
+    targetRef.current.y = 0;
+    scheduleFollow();
   };
 
   const blendClass = lightSurface ? "mix-blend-multiply" : "mix-blend-screen";
@@ -210,7 +230,10 @@ export function AuroraBubbles({
     <div
       ref={ref}
       data-slot="aurora-bubbles"
-      className={cn("relative isolate size-full overflow-hidden bg-[#07070d]", className)}
+      className={cn(
+        "relative isolate size-full overflow-hidden bg-[#07070d] [contain:strict]",
+        className,
+      )}
       style={{
         ...(baseColor ? { backgroundColor: baseColor } : {}),
         ...style,
@@ -224,14 +247,14 @@ export function AuroraBubbles({
         className="pointer-events-none absolute -inset-[12%] transition-opacity duration-500"
         style={{
           opacity: layerOpacity,
-          filter: `blur(${Math.max(0, blur)}px) saturate(145%)`,
         }}
       >
         {palette.map((blob, index) => (
-          <motion.div
+          <div
             key={index}
             className={cn(
-              "absolute -translate-x-1/2 -translate-y-1/2 rounded-full will-change-transform",
+              "nx-aurora-blob absolute rounded-full",
+              playing && "will-change-transform",
               blendClass,
             )}
             style={{
@@ -240,41 +263,31 @@ export function AuroraBubbles({
               width: blob.size,
               aspectRatio: "1 / 1",
               opacity: blob.opacity,
-              background: `radial-gradient(circle at 50% 50%, ${blob.color} 0%, transparent 66%)`,
+              background: `radial-gradient(circle at 50% 50%, ${blob.color} 0%, color-mix(in srgb, ${blob.color} 46%, transparent) 30%, color-mix(in srgb, ${blob.color} 12%, transparent) 54%, transparent 72%)`,
+              transform: "translate3d(-50%, -50%, 0)",
+              animationName: playing ? blob.animName : "none",
+              animationDuration: `${(blob.duration / rate).toFixed(2)}s`,
+              animationTimingFunction: "ease-in-out",
+              animationIterationCount: "infinite",
+              animationDirection: "alternate",
+              animationPlayState: playing ? "running" : "paused",
             }}
-            animate={
-              playing
-                ? {
-                    x: blob.x,
-                    y: blob.y,
-                    scale: blob.scale,
-                  }
-                : undefined
-            }
-            transition={
-              playing
-                ? {
-                    duration: blob.duration / rate,
-                    ease: "easeInOut",
-                    repeat: Infinity,
-                    repeatType: "mirror",
-                  }
-                : undefined
-            }
           />
         ))}
-        {interactive ? (
-          <motion.div
+        {interactive && playing ? (
+          <div
+            ref={followerRef}
             className={cn(
-              "absolute left-1/2 top-1/2 aspect-square w-[54%] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-60 will-change-transform",
+              "nx-aurora-blob absolute left-1/2 top-1/2 aspect-square w-[54%] rounded-full opacity-50 will-change-transform",
               blendClass,
             )}
             style={{
-              x: followX,
-              y: followY,
+              transform: "translate3d(-50%, -50%, 0)",
               background: `radial-gradient(circle at 50% 50%, ${
                 palette[palette.length - 1]?.color ?? DEFAULT_COLORS[5]
-              } 0%, transparent 64%)`,
+              } 0%, color-mix(in srgb, ${
+                palette[palette.length - 1]?.color ?? DEFAULT_COLORS[5]
+              } 35%, transparent) 34%, transparent 70%)`,
             }}
           />
         ) : null}

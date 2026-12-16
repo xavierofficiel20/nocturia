@@ -4,6 +4,7 @@
  * à la suppression complète des cookies, du localStorage, du sessionStorage et du cache.
  */
 
+const FP_SESSION_CACHE_KEY = "nocturia:fp_session_v1";
 let inMemoryFingerprint: string | null = null;
 let inFlightPromise: Promise<string | null> | null = null;
 
@@ -71,10 +72,11 @@ function getWebglSignal(): string {
       (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
     if (!gl) return "no-webgl";
     const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-    if (!dbg) return String(gl.getParameter(gl.RENDERER) ?? "webgl-basic");
-    const vendor = String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) ?? "");
-    const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "");
-    return `${vendor}|${renderer}`;
+    const result = dbg
+      ? `${String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) ?? "")}|${String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "")}`
+      : String(gl.getParameter(gl.RENDERER) ?? "webgl-basic");
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return result;
   } catch {
     return "webgl-err";
   }
@@ -85,6 +87,15 @@ export async function getDeviceFingerprint(): Promise<string | null> {
     return null;
   }
   if (inMemoryFingerprint) return inMemoryFingerprint;
+  try {
+    const cached = window.sessionStorage?.getItem(FP_SESSION_CACHE_KEY);
+    if (cached) {
+      inMemoryFingerprint = cached;
+      return cached;
+    }
+  } catch {
+    // Ignore storage failures
+  }
   if (inFlightPromise) return inFlightPromise;
 
   inFlightPromise = (async () => {
@@ -114,6 +125,11 @@ export async function getDeviceFingerprint(): Promise<string | null> {
 
       const hash = await sha256Hex(traits);
       inMemoryFingerprint = hash;
+      try {
+        window.sessionStorage?.setItem(FP_SESSION_CACHE_KEY, hash);
+      } catch {
+        // Ignore storage failures
+      }
       return hash;
     } catch {
       return null;

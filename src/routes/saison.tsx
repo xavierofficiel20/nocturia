@@ -320,7 +320,7 @@ function Saison() {
               type="button"
               onClick={() => goShift(-1)}
               aria-label="Saison précédente"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-surface/70 text-foreground transition-colors hover:border-white/25"
+              className="nx-liquid-glass-subtle grid h-9 w-9 shrink-0 place-items-center rounded-full text-foreground transition-colors hover:border-white/25"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -328,7 +328,7 @@ function Saison() {
             <div
               role="tablist"
               aria-label="Saison"
-              className="no-scrollbar flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full border border-white/[0.09] bg-surface/70 p-1 lg:flex-none"
+              className="nx-liquid-glass-subtle no-scrollbar flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full p-1 lg:flex-none"
             >
               {SEASONS.map((s) => (
                 <button

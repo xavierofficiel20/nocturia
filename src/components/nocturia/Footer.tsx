@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, Mail, RefreshCw } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { CINEMA_EASE } from "./CinemaMotion";
 import { GeminiLogoMark } from "./GeminiThemeVisuals";
 import { Logo } from "./Logo";
 import {
@@ -70,47 +68,28 @@ function FooterBrandGeminiLockup() {
     >
       <Logo />
 
-      <AnimatePresence initial={false}>
-        {revealed ? (
-          <motion.span
-            key="gemini-reveal"
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -8 }}
-            transition={{ duration: 0.34, ease: CINEMA_EASE }}
-            className="inline-flex items-center gap-2.5 pl-3.5 whitespace-nowrap"
-          >
-            <span
-              aria-hidden="true"
-              className="h-4 w-px bg-gradient-to-b from-transparent via-white/30 to-transparent"
-            />
-            <span className="inline-flex items-center gap-1.5">
-              <motion.span
-                initial={{ opacity: 0, scale: 0.45, rotate: -90 }}
-                animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                exit={{ opacity: 0, scale: 0.6, rotate: 45 }}
-                transition={{ duration: 0.42, ease: CINEMA_EASE }}
-                className="inline-flex items-center justify-center"
-              >
-                <GeminiLogoMark />
-              </motion.span>
-              <motion.span
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -4 }}
-                transition={{ duration: 0.32, delay: 0.05, ease: CINEMA_EASE }}
-                className="nx-gemini-text-shimmer bg-clip-text font-sans text-[16px] font-semibold tracking-[-0.02em] text-transparent"
-                style={{
-                  backgroundImage: "linear-gradient(90deg, #8AB4F8 0%, #C58AF9 50%, #F28B82 100%)",
-                  backgroundSize: "200% 100%",
-                }}
-              >
-                Gemini
-              </motion.span>
+      {revealed ? (
+        <span className="nx-gemini-reveal inline-flex items-center gap-2.5 pl-3.5 whitespace-nowrap">
+          <span
+            aria-hidden="true"
+            className="h-4 w-px bg-gradient-to-b from-transparent via-white/30 to-transparent"
+          />
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center justify-center">
+              <GeminiLogoMark />
             </span>
-          </motion.span>
-        ) : null}
-      </AnimatePresence>
+            <span
+              className="nx-gemini-text-shimmer bg-clip-text font-sans text-[16px] font-semibold tracking-[-0.02em] text-transparent"
+              style={{
+                backgroundImage: "linear-gradient(90deg, #8AB4F8 0%, #C58AF9 50%, #F28B82 100%)",
+                backgroundSize: "200% 100%",
+              }}
+            >
+              Gemini
+            </span>
+          </span>
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -166,11 +145,11 @@ export function Footer() {
   };
 
   return (
-    <footer className="relative z-20 mt-20 border-t border-white/[0.08] bg-[#070709] pb-28 pt-12 lg:mt-28 lg:pb-14 lg:pt-16">
+    <footer className="nx-cv-section relative z-20 mt-20 border-t border-white/[0.08] bg-[#070709] pb-28 pt-12 lg:mt-28 lg:pb-14 lg:pt-16">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
         {/* Bandeau Citation discrète (PC) */}
         {preferences.showFooterQuotes ? (
-          <div className="mb-10 hidden flex-col justify-between gap-3 rounded-3xl border border-white/[0.07] bg-white/[0.02] px-5 py-4 sm:flex-row sm:items-center lg:flex">
+          <div className="nx-liquid-glass-subtle mb-10 hidden flex-col justify-between gap-3 rounded-3xl px-5 py-4 sm:flex-row sm:items-center lg:flex">
             <button
               type="button"
               onClick={handleQuoteSecretClick}
@@ -285,7 +264,7 @@ export function Footer() {
               ))}
             </div>
             <p className="mt-6 font-mono text-xs text-muted-foreground/75 tabular-nums">
-              Données AniList · © {year} Nocturia · v{siteConfig.changelogVersion}
+              Données AniList · © {year} Nocturia
             </p>
             {siteConfig.footerStatusNote ? (
               <p className="mt-1.5 text-[11px] text-muted-foreground/70">

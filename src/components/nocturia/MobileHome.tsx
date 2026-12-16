@@ -126,13 +126,13 @@ export function MobileHome({
                   ))}
                 </div>
 
-                <AnimatePresence mode="wait">
+                <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={activeFeature.id}
-                    initial={{ opacity: 0.4, scale: 1.03, filter: "blur(6px)" }}
-                    animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                    exit={{ opacity: 0.4, filter: "blur(4px)" }}
-                    transition={{ duration: 0.45, ease: CINEMA_EASE }}
+                    initial={{ opacity: 0.7 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0.7 }}
+                    transition={{ duration: 0.35, ease: CINEMA_EASE }}
                     className="relative aspect-[4/5] max-h-[66svh] w-full"
                   >
                     {activeCover ? (

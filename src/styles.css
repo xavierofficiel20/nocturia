@@ -1285,3 +1285,336 @@ html[data-tv-mode="true"] .tv-subtitle-overlay[data-sub-size="xlarge"] {
   mask-composite: exclude;
   z-index: 2;
 }
+
+/* ==========================================================================
+   Photo 3 — Verre liquide givré (.nx-liquid-glass / .nx-liquid-glass-subtle)
+   IMPORTANT : ne pas définir position: relative ici afin de préserver les
+   classes Tailwind `absolute` sur les tuiles flottantes (HomeSiteSpaces).
+   ========================================================================== */
+.nx-liquid-glass {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.045) 54%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 54px -26px rgba(0, 0, 0, 0.72);
+  transform: translateZ(0);
+}
+
+.nx-liquid-glass-subtle {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(13, 15, 26, 0.56) 52%,
+    rgba(10, 12, 22, 0.68) 100%
+  );
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 18px 40px -24px rgba(0, 0, 0, 0.65);
+}
+
+html[data-theme="kaze"] .nx-liquid-glass {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: linear-gradient(145deg, rgba(255, 253, 248, 0.82) 0%, rgba(255, 253, 248, 0.62) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 20px 44px -24px rgba(15, 23, 42, 0.18);
+}
+
+html[data-theme="kaze"] .nx-liquid-glass-subtle {
+  border-color: rgba(15, 23, 42, 0.11);
+  background: linear-gradient(145deg, rgba(255, 253, 248, 0.76) 0%, rgba(255, 253, 248, 0.54) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 14px 30px -20px rgba(15, 23, 42, 0.14);
+}
+
+/* ==========================================================================
+   Photo 5 — Cadre à bordure lumineuse vivante (IA & Écrans de modération)
+   Utilise @property --nx-glow-angle à inset: 0 (aucun calque géant flouté)
+   ========================================================================== */
+@property --nx-glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes nx-living-angle {
+  0% {
+    --nx-glow-angle: 0deg;
+  }
+  100% {
+    --nx-glow-angle: 360deg;
+  }
+}
+
+.nx-ai-living-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  padding: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 32px 86px -34px rgba(0, 0, 0, 0.82),
+    0 0 46px -18px color-mix(in srgb, var(--primary) 45%, transparent),
+    0 0 24px -14px rgba(34, 211, 238, 0.35);
+}
+
+.nx-ai-living-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--nx-glow-angle, 0deg),
+    rgba(16, 185, 129, 0.96) 0deg,
+    rgba(34, 211, 238, 0.94) 72deg,
+    rgba(139, 92, 246, 0.94) 144deg,
+    rgba(244, 114, 182, 0.88) 216deg,
+    rgba(56, 189, 248, 0.94) 288deg,
+    rgba(16, 185, 129, 0.96) 360deg
+  );
+  opacity: 0.95;
+  animation: nx-living-angle 12s linear infinite;
+  pointer-events: none;
+}
+
+.nx-ban-living-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--nx-glow-angle, 0deg),
+    rgba(244, 63, 94, 0.96) 0deg,
+    rgba(251, 146, 60, 0.92) 90deg,
+    rgba(190, 24, 93, 0.9) 180deg,
+    rgba(245, 158, 11, 0.85) 270deg,
+    rgba(244, 63, 94, 0.96) 360deg
+  );
+  opacity: 0.95;
+  animation: nx-living-angle 16s linear infinite;
+  pointer-events: none;
+}
+
+.nx-ban-living-glow-amber {
+  background: conic-gradient(
+    from var(--nx-glow-angle, 0deg),
+    rgba(245, 158, 11, 0.96) 0deg,
+    rgba(251, 191, 36, 0.92) 90deg,
+    rgba(244, 63, 94, 0.86) 185deg,
+    rgba(251, 146, 60, 0.92) 275deg,
+    rgba(245, 158, 11, 0.96) 360deg
+  );
+}
+
+.nx-ai-living-inner {
+  position: relative;
+  z-index: 1;
+  border-radius: 26px;
+  background: linear-gradient(
+    145deg,
+    rgba(11, 13, 22, 0.97) 0%,
+    rgba(14, 17, 29, 0.95) 55%,
+    rgba(10, 12, 20, 0.98) 100%
+  );
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="kaze"] .nx-ai-living-inner {
+  background: linear-gradient(145deg, rgba(255, 253, 248, 0.97) 0%, rgba(248, 245, 238, 0.95) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-ai-living-glow,
+  .nx-ban-living-glow {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Performance PC & Accélération matérielle (CSS pur GPU + Mode Éco CPU)
+   ========================================================================== */
+@keyframes nx-aurora-drift-0 {
+  0% {
+    transform: translate3d(calc(-50% - 26px), calc(-50% - 34px), 0) scale(1);
+  }
+  100% {
+    transform: translate3d(calc(-50% + 26px), calc(-50% + 30px), 0) scale(1.1);
+  }
+}
+@keyframes nx-aurora-drift-1 {
+  0% {
+    transform: translate3d(calc(-50% + 28px), calc(-50% + 22px), 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(calc(-50% - 28px), calc(-50% - 28px), 0) scale(0.92);
+  }
+}
+@keyframes nx-aurora-drift-2 {
+  0% {
+    transform: translate3d(calc(-50% - 30px), calc(-50% + 18px), 0) scale(0.94);
+  }
+  100% {
+    transform: translate3d(calc(-50% + 34px), calc(-50% - 22px), 0) scale(1.12);
+  }
+}
+@keyframes nx-aurora-drift-3 {
+  0% {
+    transform: translate3d(calc(-50% + 22px), calc(-50% - 18px), 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(calc(-50% - 22px), calc(-50% + 24px), 0) scale(0.95);
+  }
+}
+@keyframes nx-aurora-drift-4 {
+  0% {
+    transform: translate3d(calc(-50% - 18px), calc(-50% - 22px), 0) scale(1);
+  }
+  100% {
+    transform: translate3d(calc(-50% + 26px), calc(-50% + 16px), 0) scale(1.15);
+  }
+}
+
+@keyframes nx-hero-enter-kf {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nx-hero-enter {
+  animation: nx-hero-enter-kf 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes nx-gemini-reveal-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nx-gemini-reveal {
+  animation: nx-gemini-reveal-kf 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes nx-intro-shutter-top-kf {
+  0%,
+  22% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, -100%, 0);
+  }
+}
+@keyframes nx-intro-shutter-bottom-kf {
+  0%,
+  22% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+@keyframes nx-intro-title-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  66% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+@keyframes nx-intro-overlay-kf {
+  0%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.nx-intro-overlay {
+  animation: nx-intro-overlay-kf 1120ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.nx-intro-shutter-top {
+  animation: nx-intro-shutter-top-kf 980ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.nx-intro-shutter-bottom {
+  animation: nx-intro-shutter-bottom-kf 980ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.nx-intro-title {
+  animation: nx-intro-title-kf 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.nx-cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+
+html[data-hw-accel="off"] .cinema-grain {
+  display: none !important;
+}
+
+html[data-hw-accel="off"] .nx-aurora-blob,
+html[data-hw-accel="off"] .nx-ai-living-glow,
+html[data-hw-accel="off"] .nx-ban-living-glow,
+html[data-hw-accel="off"] .nx-gemini-site-glow,
+html[data-hw-accel="off"] .nx-gemini-text-shimmer,
+html[data-hw-accel="off"] .nx-ultra-mythic-card,
+html[data-hw-accel="off"] .nx-ultra-mythic-icon,
+html[data-hw-accel="off"] .nx-send-breathe {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+html[data-hw-accel="off"] .nx-liquid-glass,
+html[data-hw-accel="off"] .nx-liquid-glass-subtle,
+html[data-hw-accel="off"] .nx-ai-living-inner,
+html[data-hw-accel="off"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-hw-accel="off"] .nx-liquid-glass {
+  background: rgba(14, 15, 24, 0.92);
+}
+
+html[data-hw-accel="off"] .nx-liquid-glass-subtle {
+  background: rgba(12, 13, 22, 0.9);
+}
+
+html[data-theme="kaze"][data-hw-accel="off"] .nx-liquid-glass,
+html[data-theme="kaze"][data-hw-accel="off"] .nx-liquid-glass-subtle {
+  background: rgba(255, 253, 248, 0.95);
+}
+

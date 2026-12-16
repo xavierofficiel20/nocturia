@@ -39,6 +39,7 @@ import { useProfile } from "@/lib/profiles";
 import { useSiteConfig } from "@/lib/site-config";
 import { useThemePreferences } from "@/lib/theme";
 import { AI_STARTER_PROMPT_KEY, buildClientUserContext } from "@/lib/ai-user-context";
+import aiObservatoryImg from "@/assets/images/nocturia_ai_observatory_1797425825910.jpg";
 import {
   AI_TOOL_COOLDOWN_MS,
   SITE_TOOL_CATALOG,
@@ -551,22 +552,22 @@ const SAFETY_CARD_STYLE: Record<
   }
 > = {
   danger: {
-    container: "border border-red-500/40 bg-red-500/[0.08] text-red-100",
-    label: "text-red-400",
+    container: "border border-rose-500/35 bg-rose-500/[0.08] text-rose-100",
+    label: "text-rose-300",
     icon: ShieldAlert,
-    badgeText: "Classe Rouge · Dangereux",
+    badgeText: "Demande bloquée",
   },
   warning: {
-    container: "border border-orange-500/40 bg-orange-500/[0.08] text-orange-100",
-    label: "text-orange-400",
+    container: "border border-amber-500/35 bg-amber-500/[0.08] text-amber-100",
+    label: "text-amber-300",
     icon: AlertTriangle,
-    badgeText: "Classe Orange · Avertissement",
+    badgeText: "Rappel de modération",
   },
   attention: {
-    container: "border border-yellow-500/40 bg-yellow-500/[0.08] text-yellow-100",
-    label: "text-yellow-300",
+    container: "border border-sky-400/30 bg-sky-400/[0.08] text-sky-100",
+    label: "text-sky-300",
     icon: Info,
-    badgeText: "Classe Jaune · Attention",
+    badgeText: "Information utile",
   },
 };
 
@@ -1307,342 +1308,347 @@ function AssistantIa() {
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-8 pt-20 sm:px-6 lg:px-10 lg:pb-16 lg:pt-28">
-      <CinemaReveal
-        immediate
-        className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e0e13] lg:grid lg:min-h-[76vh] lg:grid-cols-[310px_minmax(0,1fr)]"
-      >
-        {/* ——— RAIL ÉDITORIAL GAUCHE (Desktop uniquement) ——— */}
-        <aside className="hidden flex-col justify-between border-r border-white/[0.08] bg-[#0b0b0f] p-7 lg:flex">
-          <div>
-            <p className="nx-eyebrow text-primary">Assistant polyvalent</p>
-            <h1 className="mt-2.5 font-serif text-3xl font-medium leading-tight text-foreground">
-              Assistant
-            </h1>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Conseils animés, recherche web, lecture de liens, météo, devises, calculs, GitHub ou
-              Wikipédia — tout au même endroit.
-            </p>
-            {!status.configured ? (
-              <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs text-amber-200">
-                L&apos;assistant est momentanément indisponible.
-              </p>
-            ) : null}
-
-            <div className="mt-7 border-t border-white/[0.08] pt-5">
-              <p className="mb-2.5 text-xs font-medium text-muted-foreground">
-                Idées pour commencer
-              </p>
-              <div className="divide-y divide-white/[0.06]">
-                {CURATED_PROMPTS.map((item) => (
-                  <button
-                    key={item.index}
-                    type="button"
-                    disabled={busy || coolingDown || isAiSuspended}
-                    onClick={() => {
-                      setMode(item.mode);
-                      void send(item.prompt, { mode: item.mode });
-                    }}
-                    className="group flex w-full items-start gap-3 py-2.5 text-left transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <span className="mt-0.5 font-mono text-[11px] text-primary tabular-nums">
-                      {item.index}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-medium text-foreground/90 transition-colors group-hover:text-primary">
-                        {item.title}
-                      </span>
-                      <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
-                        {item.prompt}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-t border-white/[0.07] pt-4">
-            <button
-              type="button"
-              onClick={() => setShowSafetyRules(true)}
-              className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-left text-[11.5px] text-muted-foreground transition-colors hover:border-white/20 hover:text-foreground"
-            >
-              <span className="flex items-center gap-2 whitespace-nowrap font-medium text-foreground/85">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span>Sécurité IA · 3 classes</span>
-              </span>
-              <span className="flex items-center gap-1" aria-hidden="true">
-                <span className="h-2 w-2 rounded-full bg-red-500" />
-                <span className="h-2 w-2 rounded-full bg-orange-400" />
-                <span className="h-2 w-2 rounded-full bg-yellow-400" />
-              </span>
-            </button>
-
-            <p className="flex items-center gap-2 text-[11.5px] leading-snug text-muted-foreground/75">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-primary/80" />
-              <span>
-                {status.toolCooldownMs > 0
-                  ? `Pause de ${
-                      Number.isInteger(status.toolCooldownMs / 1000)
-                        ? String(status.toolCooldownMs / 1000)
-                        : (status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")
-                    } s entre deux recherches.`
-                  : `NVIDIA Build · ${status.toolsCount} outils connectés sans attente.`}
-              </span>
-            </p>
-            <AnimatePresence>
-              {!empty ? (
-                <motion.button
-                  type="button"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  onClick={reset}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.04] text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Nouvelle discussion
-                </motion.button>
-              ) : null}
-            </AnimatePresence>
-          </div>
-        </aside>
-
-        {/* ——— ESPACE DE CONVERSATION PRINCIPAL (Desktop & Mobile) ——— */}
-        <section className="flex h-[calc(100dvh-10rem)] flex-col lg:h-auto lg:min-h-0">
-          {/* En-tête compact Mobile uniquement */}
-          <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3 lg:hidden">
-            <div className="min-w-0">
-              <h1 className="font-serif text-lg font-medium text-foreground">Assistant</h1>
-              <p className="truncate text-xs text-muted-foreground">
-                {status.configured
-                  ? "Animés, web, météo, code & outils"
-                  : "Momentanément indisponible"}
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSafetyRules(true)}
-                aria-label="Règles de sécurité IA"
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                <span>Sécurité</span>
-              </button>
-              {!empty ? (
-                <button
-                  type="button"
-                  onClick={reset}
-                  aria-label="Nouvelle discussion"
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Recommencer</span>
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Fil de discussion */}
-          <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            className="flex-1 overflow-y-auto px-4 py-5 sm:px-7 lg:px-10 lg:py-9"
-          >
-            {empty ? (
-              <div className="mx-auto flex max-w-2xl flex-col py-1 lg:h-full lg:justify-center lg:py-4">
-                <h2 className="font-serif text-2xl font-medium leading-[1.16] tracking-tight text-balance text-foreground sm:text-4xl">
-                  Comment puis-je vous aider&nbsp;?
-                </h2>
-                <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                  Posez n&apos;importe quelle question — animés, génériques, météo, devises,
-                  calculs, GitHub, Wikipédia ou lecture d&apos;une page web.
+      <CinemaReveal immediate>
+        <div className="nx-ai-living-frame">
+          <div aria-hidden="true" className="nx-ai-living-glow" />
+          <div className="nx-ai-living-inner relative overflow-hidden lg:grid lg:min-h-[76vh] lg:grid-cols-[310px_minmax(0,1fr)]">
+            {/* ——— RAIL ÉDITORIAL GAUCHE (Desktop uniquement) ——— */}
+            <aside className="hidden flex-col justify-between border-r border-white/[0.08] bg-black/30 p-7 lg:flex">
+              <div>
+                <p className="nx-eyebrow text-emerald-400">Assistant · Nocturia</p>
+                <h1 className="mt-2.5 font-serif text-3xl font-medium leading-tight text-foreground">
+                  Assistant
+                </h1>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  Conseils animés, ordres de visionnage sans spoilers, recherche web, génériques et
+                  fiches détaillées au même endroit.
                 </p>
+                {!status.configured ? (
+                  <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs text-amber-200">
+                    L&apos;assistant est momentanément indisponible.
+                  </p>
+                ) : null}
 
-                {/* Raccourcis simples et humains */}
-                <div className="mt-6 lg:mt-8">
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Ce que vous pouvez demander
-                    </p>
-                    <Link
-                      to="/outils"
-                      className="hidden shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline lg:inline-flex"
-                    >
-                      <span>Ouvrir l&apos;Atelier</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
-                    {FEATURED_TOOL_SHORTCUTS.map(({ id, icon: Icon, mode: shortcutMode }) => {
-                      const tool = SITE_TOOL_CATALOG.find((item) => item.id === id);
-                      if (!tool) return null;
-                      return (
-                        <button
-                          key={tool.id}
-                          type="button"
-                          disabled={busy || coolingDown || isAiSuspended}
-                          onClick={() => {
-                            setMode(shortcutMode);
-                            setInput(tool.examplePrompt);
-                            inputRef.current?.focus();
-                          }}
-                          className="group flex flex-col items-start gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 text-left transition-colors hover:border-primary/40 hover:bg-white/[0.045] disabled:opacity-45 sm:gap-2 sm:p-3.5"
-                        >
-                          <Icon className="h-4 w-4 text-primary" />
-                          <span className="text-[12.5px] font-semibold leading-tight text-foreground group-hover:text-primary sm:text-[13px]">
-                            {tool.label}
+                <div className="mt-7 border-t border-white/[0.08] pt-5">
+                  <p className="mb-2.5 text-xs font-medium text-muted-foreground">
+                    Idées pour commencer
+                  </p>
+                  <div className="divide-y divide-white/[0.06]">
+                    {CURATED_PROMPTS.map((item) => (
+                      <button
+                        key={item.index}
+                        type="button"
+                        disabled={busy || coolingDown || isAiSuspended}
+                        onClick={() => {
+                          setMode(item.mode);
+                          void send(item.prompt, { mode: item.mode });
+                        }}
+                        className="group flex w-full items-start gap-3 py-2.5 text-left transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <span className="mt-0.5 font-mono text-[11px] text-primary tabular-nums">
+                          {item.index}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-medium text-foreground/90 transition-colors group-hover:text-primary">
+                            {item.title}
                           </span>
-                          <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground sm:text-[11.5px]">
-                            {tool.description}
+                          <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
+                            {item.prompt}
                           </span>
-                        </button>
-                      );
-                    })}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
-            ) : (
-              <div className="mx-auto max-w-3xl space-y-8">
-                {messages.map((message, index) => (
-                  <MessageRow
-                    key={message.id}
-                    message={message}
-                    isStreaming={busy && index === messages.length - 1}
-                    showReasoningAccordion={siteConfig.aiReasoningAccordion}
-                    onStop={stop}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
 
-          {/* Zone de saisie ancrée en bas */}
-          <div className="border-t border-white/[0.08] bg-[#0b0b0f] px-3 py-3.5 sm:px-6 lg:px-10 lg:py-5">
-            <div className="mx-auto max-w-3xl">
-              {isAiSuspended && aiAccessStatus?.suspension ? (
-                <div
-                  role="alert"
-                  className="rounded-2xl border border-red-500/40 bg-red-500/[0.08] p-5"
+              <div className="space-y-3 border-t border-white/[0.07] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowSafetyRules(true)}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-left text-[11.5px] text-muted-foreground transition-colors hover:border-white/20 hover:text-foreground"
                 >
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-red-500/40 bg-red-500/15 text-red-400">
-                        <ShieldAlert className="h-5 w-5" />
-                      </span>
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase">
-                          <span className="font-semibold text-red-400">
-                            {aiAccessStatus.suspension.level === "danger"
-                              ? "Classe Rouge · Dangereux"
-                              : "Classe Orange · Seuil dépassé"}
-                          </span>
-                          <span className="text-white/40">·</span>
-                          <span className="text-white/65">{aiAccessStatus.suspension.ruleId}</span>
-                        </div>
-                        <h3 className="text-base font-semibold text-white">
-                          Accès à l&apos;assistant IA temporairement suspendu
-                        </h3>
-                        <p className="text-xs leading-relaxed text-red-100/85">
-                          {aiAccessStatus.suspension.preventionMessage}
-                        </p>
-                        <p className="pt-0.5 text-[11.5px] text-white/65">
-                          Motif enregistré : {aiAccessStatus.suspension.reason} · Transmis au bot de
-                          modération Nocturia.
+                  <span className="flex items-center gap-2 whitespace-nowrap font-medium text-foreground/85">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <span>Charte d&apos;utilisation</span>
+                  </span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                </button>
+
+                <p className="flex items-center gap-2 text-[11.5px] leading-snug text-muted-foreground/80">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-400/80" />
+                  <span>
+                    {status.toolCooldownMs > 0
+                      ? `Pause de ${
+                          Number.isInteger(status.toolCooldownMs / 1000)
+                            ? String(status.toolCooldownMs / 1000)
+                            : (status.toolCooldownMs / 1000).toFixed(1).replace(".", ",")
+                        } s entre deux recherches.`
+                      : "Catalogue, génériques et recherche reliés en direct."}
+                  </span>
+                </p>
+                <AnimatePresence>
+                  {!empty ? (
+                    <motion.button
+                      type="button"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      onClick={reset}
+                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.04] text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Nouvelle discussion
+                    </motion.button>
+                  ) : null}
+                </AnimatePresence>
+              </div>
+            </aside>
+
+            {/* ——— ESPACE DE CONVERSATION PRINCIPAL (Desktop & Mobile) ——— */}
+            <section className="flex h-[calc(100dvh-10rem)] flex-col lg:h-auto lg:min-h-0">
+              {/* En-tête compact Mobile uniquement */}
+              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3 lg:hidden">
+                <div className="min-w-0">
+                  <h1 className="font-serif text-lg font-medium text-foreground">Assistant</h1>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {status.configured
+                      ? "Animés, web, météo, code & outils"
+                      : "Momentanément indisponible"}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSafetyRules(true)}
+                    aria-label="Règles de sécurité IA"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                    <span>Sécurité</span>
+                  </button>
+                  {!empty ? (
+                    <button
+                      type="button"
+                      onClick={reset}
+                      aria-label="Nouvelle discussion"
+                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Recommencer</span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Fil de discussion */}
+              <div
+                ref={scrollRef}
+                onScroll={onScroll}
+                className="flex-1 overflow-y-auto px-4 py-5 sm:px-7 lg:px-10 lg:py-9"
+              >
+                {empty ? (
+                  <div className="mx-auto flex max-w-2xl flex-col py-1 lg:h-full lg:justify-center lg:py-4">
+                    <div className="nx-liquid-glass relative overflow-hidden rounded-2xl p-6 sm:p-7">
+                      <img
+                        src={aiObservatoryImg}
+                        alt=""
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-28"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0a0c15]/92 via-[#0a0c15]/78 to-[#0a0c15]/48"
+                      />
+                      <div className="relative z-10">
+                        <h2 className="font-serif text-2xl font-medium leading-[1.14] tracking-tight text-balance text-white sm:text-4xl">
+                          Que veux-tu explorer ce soir&nbsp;?
+                        </h2>
+                        <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-white/80 sm:text-[15px]">
+                          Demande une recommandation sur mesure, un ordre de visionnage sans
+                          spoilers, un générique ou une recherche rapide sur le web.
                         </p>
                       </div>
                     </div>
 
-                    <div className="shrink-0 rounded-xl border border-red-500/35 bg-black/30 px-4 py-2.5 text-center sm:min-w-[136px]">
-                      <p className="font-mono text-[10px] tracking-wider text-red-300/80 uppercase">
-                        Reprise dans
-                      </p>
-                      <p className="mt-0.5 font-mono text-lg font-semibold text-white tabular-nums">
-                        {aiAccessStatus.suspension.expiresAt
-                          ? formatSuspensionCountdown(
-                              aiAccessStatus.suspension.expiresAt,
-                              suspensionNowMs,
-                            )
-                          : "Temporaire"}
-                      </p>
+                    {/* Raccourcis simples et humains */}
+                    <div className="mt-6 lg:mt-7">
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Exemples de demandes
+                        </p>
+                        <Link
+                          to="/outils"
+                          className="hidden shrink-0 items-center gap-1 text-xs font-medium text-emerald-400 hover:underline lg:inline-flex"
+                        >
+                          <span>Ouvrir l&apos;Atelier</span>
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+                        {FEATURED_TOOL_SHORTCUTS.map(({ id, icon: Icon, mode: shortcutMode }) => {
+                          const tool = SITE_TOOL_CATALOG.find((item) => item.id === id);
+                          if (!tool) return null;
+                          return (
+                            <button
+                              key={tool.id}
+                              type="button"
+                              disabled={busy || coolingDown || isAiSuspended}
+                              onClick={() => {
+                                setMode(shortcutMode);
+                                setInput(tool.examplePrompt);
+                                inputRef.current?.focus();
+                              }}
+                              className="nx-liquid-glass-subtle group flex flex-col items-start gap-1.5 rounded-xl p-3 text-left transition-colors hover:border-emerald-400/40 disabled:opacity-45 sm:gap-2 sm:p-3.5"
+                            >
+                              <Icon className="h-4 w-4 text-emerald-400" />
+                              <span className="text-[12.5px] font-semibold leading-tight text-foreground group-hover:text-emerald-300 sm:text-[13px]">
+                                {tool.label}
+                              </span>
+                              <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground sm:text-[11.5px]">
+                                {tool.description}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-red-500/20 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowSafetyRules(true)}
-                      className="text-xs font-medium text-red-200 underline decoration-red-400/40 underline-offset-4 hover:text-white"
-                    >
-                      Consulter les 3 classes de sécurité IA
-                    </button>
-                    <Link
-                      to="/catalogue"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.06] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/[0.12]"
-                    >
-                      <span>Retourner au catalogue</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Link>
+                ) : (
+                  <div className="mx-auto max-w-3xl space-y-8">
+                    {messages.map((message, index) => (
+                      <MessageRow
+                        key={message.id}
+                        message={message}
+                        isStreaming={busy && index === messages.length - 1}
+                        showReasoningAccordion={siteConfig.aiReasoningAccordion}
+                        onStop={stop}
+                      />
+                    ))}
                   </div>
+                )}
+              </div>
+
+              {/* Zone de saisie ancrée en bas */}
+              <div className="border-t border-white/[0.08] bg-[#0b0b0f] px-3 py-3.5 sm:px-6 lg:px-10 lg:py-5">
+                <div className="mx-auto max-w-3xl">
+                  {isAiSuspended && aiAccessStatus?.suspension ? (
+                    <div
+                      role="alert"
+                      className="nx-liquid-glass-subtle rounded-2xl border-rose-500/35 p-5"
+                    >
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-rose-400/35 bg-rose-500/15 text-rose-300">
+                            <ShieldAlert className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0 space-y-1">
+                            <p className="font-mono text-[11px] font-medium tracking-[0.14em] text-rose-300 uppercase">
+                              Accès assistant mis en pause
+                            </p>
+                            <h3 className="font-serif text-lg font-medium text-foreground">
+                              L&apos;assistant reprendra automatiquement après le décompte
+                            </h3>
+                            <p className="text-xs leading-relaxed text-muted-foreground">
+                              {aiAccessStatus.suspension.preventionMessage}
+                            </p>
+                            <p className="pt-0.5 text-[11.5px] text-foreground/75">
+                              Motif : {aiAccessStatus.suspension.reason}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 rounded-xl border border-rose-400/25 bg-black/30 px-4 py-2.5 text-center sm:min-w-[136px]">
+                          <p className="font-mono text-[10px] tracking-wider text-rose-300/85 uppercase">
+                            Reprise dans
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-semibold text-white tabular-nums">
+                            {aiAccessStatus.suspension.expiresAt
+                              ? formatSuspensionCountdown(
+                                  aiAccessStatus.suspension.expiresAt,
+                                  suspensionNowMs,
+                                )
+                              : "Temporaire"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => setShowSafetyRules(true)}
+                          className="text-xs font-medium text-muted-foreground underline decoration-white/25 underline-offset-4 hover:text-foreground"
+                        >
+                          Consulter la charte d&apos;utilisation
+                        </button>
+                        <Link
+                          to="/catalogue"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.06] px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-white/[0.12]"
+                        >
+                          <span>Retourner au catalogue</span>
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {authBlocked ? (
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+                          <span className="flex items-center gap-2">
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                            Connexion Discord requise par l&apos;administration pour discuter avec
+                            l&apos;assistant.
+                          </span>
+                          <a
+                            href="/api/auth/discord/login?next=%2Fia"
+                            className="inline-flex h-8 items-center rounded-full bg-amber-400/20 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/30"
+                          >
+                            Se connecter avec Discord
+                          </a>
+                        </div>
+                      ) : null}
+
+                      {error && !messages.some((message) => message.error) ? (
+                        <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">
+                          <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+                          <span>{error}</span>
+                        </p>
+                      ) : null}
+
+                      <PromptComposer
+                        value={input}
+                        onChange={setInput}
+                        mode={mode}
+                        onModeChange={setMode}
+                        presetId={presetId}
+                        onPresetChange={(nextId) => {
+                          setPresetCustomized(true);
+                          setPresetId(nextId);
+                        }}
+                        attachment={attachment}
+                        onAttachmentChange={setAttachment}
+                        onSubmit={() => {
+                          if (authBlocked || isAiSuspended) return;
+                          void send(input);
+                        }}
+                        onStop={stop}
+                        busy={busy || authBlocked || isAiSuspended}
+                        cooldownRemainingMs={cooldownRemainingMs}
+                        cooldownTotalMs={status.cooldownMs}
+                        inputRef={inputRef}
+                      />
+                    </>
+                  )}
                 </div>
-              ) : (
-                <>
-                  {authBlocked ? (
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
-                      <span className="flex items-center gap-2">
-                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                        Connexion Discord requise par l&apos;administration pour discuter avec
-                        l&apos;assistant.
-                      </span>
-                      <a
-                        href="/api/auth/discord/login?next=%2Fia"
-                        className="inline-flex h-8 items-center rounded-full bg-amber-400/20 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/30"
-                      >
-                        Se connecter avec Discord
-                      </a>
-                    </div>
-                  ) : null}
-
-                  {error && !messages.some((message) => message.error) ? (
-                    <p className="mb-2.5 flex items-center gap-1.5 px-1 text-xs text-red-300">
-                      <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-                      <span>{error}</span>
-                    </p>
-                  ) : null}
-
-                  <PromptComposer
-                    value={input}
-                    onChange={setInput}
-                    mode={mode}
-                    onModeChange={setMode}
-                    presetId={presetId}
-                    onPresetChange={(nextId) => {
-                      setPresetCustomized(true);
-                      setPresetId(nextId);
-                    }}
-                    attachment={attachment}
-                    onAttachmentChange={setAttachment}
-                    onSubmit={() => {
-                      if (authBlocked || isAiSuspended) return;
-                      void send(input);
-                    }}
-                    onStop={stop}
-                    busy={busy || authBlocked || isAiSuspended}
-                    cooldownRemainingMs={cooldownRemainingMs}
-                    cooldownTotalMs={status.cooldownMs}
-                    inputRef={inputRef}
-                  />
-                </>
-              )}
-            </div>
+              </div>
+            </section>
           </div>
-        </section>
+        </div>
       </CinemaReveal>
 
       {showSafetyRules ? (
         <div
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setShowSafetyRules(false);
           }}
@@ -1650,20 +1656,20 @@ function AssistantIa() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label="Règles de sécurité Nocturia IA"
-            className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#101016] p-6 shadow-2xl"
+            aria-label="Charte d'utilisation de l'assistant Nocturia"
+            className="nx-liquid-glass max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
               <div>
                 <p className="font-mono text-[11px] tracking-wider text-primary uppercase">
-                  Charte d&apos;utilisation · 3 classes
+                  Charte d&apos;utilisation · Nocturia
                 </p>
                 <h2 className="mt-1 font-serif text-xl font-medium text-white">
-                  Règles de sécurité Nocturia IA
+                  Règles de modération de l&apos;assistant
                 </h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Chaque alerte génère un message de prévention immédiat et est transmise au bot de
-                  modération.
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Ces repères protègent la communauté et rappellent simplement ce qui peut être
+                  traité dans le chat.
                 </p>
               </div>
               <button

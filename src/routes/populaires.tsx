@@ -125,7 +125,7 @@ function DesktopPodiumCard({
       search={{ season: undefined, episode: undefined }}
       className={cn(
         "group relative isolate flex flex-col justify-end overflow-hidden rounded-2xl border border-white/[0.1] bg-surface transition-colors hover:border-white/25",
-        rank === 1 ? "row-span-2 min-h-[34rem]" : "min-h-[16.25rem]",
+        rank === 1 ? "nx-shine-border row-span-2 min-h-[34rem]" : "min-h-[16.25rem]",
       )}
     >
       <img
@@ -136,9 +136,9 @@ function DesktopPodiumCard({
       />
       <div className="absolute inset-0 -z-10 bg-gradient-to-t from-background via-background/65 to-transparent" />
       {inWatchList ? (
-        <span className="absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-black/65 px-3 py-1 text-[11px] font-semibold text-foreground backdrop-blur-md">
-          <BookmarkCheck className="h-3.5 w-3.5 text-primary" />
-          Suivi
+        <span className="absolute right-4 top-4 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tracking-wide text-primary drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+          <BookmarkCheck className="h-3.5 w-3.5" />
+          Dans ta liste
         </span>
       ) : null}
       <div className="flex items-end gap-5 p-6 lg:p-7">

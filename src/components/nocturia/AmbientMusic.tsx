@@ -29,11 +29,22 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
   const [mixerOpen, setMixerOpen] = useState(false);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [awaitingGesture, setAwaitingGesture] = useState(false);
+  const [awaitingGesture, setAwaitingGesture] = useState(true);
 
   const onAnimeSheet = isAnimeDetailPath(pathname);
-  const disabledByPref = !preferences.showAmbientMusic;
+  const disabledByPref = !preferences.showAmbientMusic || preferences.dataSaver;
   const shouldPlay = prefsLoaded && !onAnimeSheet && !disabledByPref && !muted && !ducked;
+
+  const ensureAudio = useCallback(() => {
+    if (audioRef.current) return audioRef.current;
+    const audio = new Audio();
+    audio.preload = "none";
+    audio.loop = true;
+    audio.volume = 0;
+    audio.src = AMBIENT_TRACK_SRC;
+    audioRef.current = audio;
+    return audio;
+  }, []);
 
   useEffect(() => {
     const onDuck = (event: Event) => {
@@ -80,8 +91,7 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
   );
 
   const attemptPlay = useCallback(async () => {
-    const audio = audioRef.current;
-    if (!audio) return false;
+    const audio = ensureAudio();
     try {
       const wasPaused = audio.paused;
       if (wasPaused) {
@@ -99,7 +109,7 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
       setAwaitingGesture(true);
       return false;
     }
-  }, [fadeVolumeTo, volume]);
+  }, [ensureAudio, fadeVolumeTo, volume]);
 
   useEffect(() => {
     try {
@@ -115,31 +125,29 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
     }
     setPrefsLoaded(true);
 
-    const audio = new Audio(AMBIENT_TRACK_SRC);
-    audio.loop = true;
-    audio.preload = "auto";
-    audio.volume = 0;
-    audioRef.current = audio;
-
     return () => {
       stopFade();
-      audio.pause();
-      audio.src = "";
-      audioRef.current = null;
+      const audio = audioRef.current;
+      if (audio) {
+        audio.pause();
+        audio.src = "";
+        audioRef.current = null;
+      }
     };
   }, [stopFade]);
 
   useEffect(() => {
+    if (!prefsLoaded) return;
     const audio = audioRef.current;
-    if (!audio || !prefsLoaded) return;
 
     if (shouldPlay) {
-      void attemptPlay();
+      if (audio && !awaitingGesture) {
+        void attemptPlay();
+      }
       return;
     }
 
-    setAwaitingGesture(false);
-    if (!audio.paused) {
+    if (audio && !audio.paused) {
       fadeVolumeTo(audio, 0, () => {
         audio.pause();
         setIsPlaying(false);
@@ -147,7 +155,7 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
     } else {
       setIsPlaying(false);
     }
-  }, [attemptPlay, fadeVolumeTo, prefsLoaded, shouldPlay]);
+  }, [attemptPlay, awaitingGesture, fadeVolumeTo, prefsLoaded, shouldPlay]);
 
   useEffect(() => {
     if (!shouldPlay || !awaitingGesture) return;

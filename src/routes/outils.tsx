@@ -13,6 +13,7 @@ import {
 import { PageHeader } from "@/components/nocturia/PageHeader";
 import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
+import studioAtelierImg from "@/assets/images/nocturia_studio_atelier_1797425830122.jpg";
 
 const SceneFinderTool = lazy(() =>
   import("@/components/nocturia/tools/SceneFinderTool").then((m) => ({
@@ -167,19 +168,19 @@ function OutilsPage() {
         </div>
       </div>
 
-      {/* Version PC complète : Atelier & Outils inchangés */}
+      {/* Version PC complète : Atelier & Outils */}
       <div className="hidden pb-16 lg:block">
-        <PageHeader eyebrow="Atelier" title="Vos outils animé">
+        <PageHeader eyebrow="Atelier" title="Vos outils animé" artwork={studioAtelierImg}>
           Retrouvez un animé à partir d&apos;une image, écoutez des génériques, parcourez les
           actualités, classez vos coups de cœur ou organisez votre prochaine série.
         </PageHeader>
 
         <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-          {/* Barre de navigation segmentée sobre et lisible */}
+          {/* Barre de navigation segmentée en verre dépoli */}
           <div
             role="tablist"
             aria-label="Outils de l'Atelier"
-            className="mb-8 flex items-center gap-1 overflow-x-auto border-b border-white/[0.08] no-scrollbar"
+            className="nx-liquid-glass-subtle no-scrollbar mb-8 flex items-center gap-1 overflow-x-auto rounded-2xl p-1.5"
           >
             {STUDIO_TABS.map(({ id, label, short, icon: Icon }) => {
               const active = activeTab === id;

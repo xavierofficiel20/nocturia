@@ -21,14 +21,7 @@ import {
 } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { logSiteActivity } from "./site-logger.server";
-import {
-  BLOCKED_ADULT_ANIME_IDS,
-  BLOCKED_CONTENT_COPY,
-  CONTENT_SUSPENSION_DURATION_MS,
-  buildServerContentViolationReason,
-  isBlockedAdultSearchQuery,
-} from "./content-safety";
-import { formatTimedBanReason, parseTimedSuspension } from "./moderation-bot";
+import { parseTimedSuspension } from "./moderation-bot";
 import { OWNER_DISCORD_ID } from "./admin-features";
 import { inspectRequestBanShield, observeUserNetwork, registerBanShield } from "./ip-ban.server";
 
@@ -346,107 +339,17 @@ export async function handleContentViolation(request: Request): Promise<Response
     return jsonResponse({ ok: false, error: "Origine non autorisée" }, 403);
   }
 
-  let body: { query?: unknown; animeId?: unknown; fingerprint?: unknown } = {};
-  try {
-    body = (await request.json()) as { query?: unknown; animeId?: unknown; fingerprint?: unknown };
-  } catch {
-    return jsonResponse({ ok: false, error: "Corps JSON invalide" }, 400);
-  }
-
-  const query = typeof body.query === "string" ? body.query.trim().slice(0, 120) : "";
-  const animeId =
-    typeof body.animeId === "number" && Number.isSafeInteger(body.animeId) && body.animeId > 0
-      ? body.animeId
-      : null;
-
-  const isValidViolation =
-    (query.length > 0 && isBlockedAdultSearchQuery(query)) ||
-    (animeId !== null && BLOCKED_ADULT_ANIME_IDS.has(animeId));
-
-  if (!isValidViolation) {
-    return jsonResponse({ ok: false, error: "Aucune infraction de contenu détectée" }, 400);
-  }
-
-  const nowMs = Date.now();
-  const startedAt = new Date(nowMs).toISOString();
-  const expiresAt = new Date(nowMs + CONTENT_SUSPENSION_DURATION_MS).toISOString();
-  const banReason = formatTimedBanReason(
-    buildServerContentViolationReason(),
-    CONTENT_SUSPENSION_DURATION_MS,
-    expiresAt,
-  );
-
-  const session = getSessionFromRequest(request);
-  let accountSuspended = false;
-
-  if (session && session.discordId !== OWNER_DISCORD_ID) {
-    const supabase = getOptionalSupabaseServer();
-    if (supabase) {
-      const { error } = await supabase
-        .from("users")
-        .update({
-          is_banned: true,
-          ban_reason: banReason.slice(0, 300),
-          banned_at: startedAt,
-          banned_by: "content-safety-bot",
-          updated_at: startedAt,
-        })
-        .eq("discord_id", session.discordId)
-        .neq("role", "founder");
-      if (!error) {
-        accountSuspended = true;
-      } else {
-        console.error("[Auth Routes] Échec suspension contenu bloqué:", error.message);
-      }
-    }
-    logSiteActivity({
-      category: "security",
-      level: "warning",
-      eventType: "content:adult_suspension",
-      userId: session.discordId,
-      username: session.globalName ?? session.username,
-      path: "/api/auth/content-violation",
-      method: "POST",
-      statusCode: 200,
-      details: `Suspension automatique 1h (${BLOCKED_CONTENT_COPY.suspensionOfficialReason})`,
-    });
-  }
-
-  // Enregistre toujours le bannissement IP + empreinte matérielle (même sans compte connecté)
-  let shieldCookie: string | null = null;
-  if (session?.discordId !== OWNER_DISCORD_ID) {
-    const shieldReg = await registerBanShield({
-      discordId: session?.discordId ?? null,
-      username: session ? (session.globalName ?? session.username) : "Visiteur",
-      reason: BLOCKED_CONTENT_COPY.suspensionOfficialReason,
-      bannedBy: "content-safety-bot",
-      startedAt,
-      expiresAt,
-      durationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
-      request,
-      explicitFp: body.fingerprint,
-    });
-    shieldCookie = shieldReg.cookieHeader;
-  }
-
-  const responseHeaders: Record<string, string> = { "Cache-Control": "no-store" };
-  if (shieldCookie) {
-    responseHeaders["Set-Cookie"] = shieldCookie;
-  }
-
+  // La suspension automatique pour recherche de contenu adulte/hentai est désactivée :
+  // le catalogue masque simplement les titres concernés sans jamais bannir le compte ni l'IP.
   return jsonResponse(
     {
       ok: true,
-      suspended: true,
-      accountSuspended,
-      startedAt,
-      expiresAt,
-      durationMs: CONTENT_SUSPENSION_DURATION_MS,
-      durationLabel: BLOCKED_CONTENT_COPY.suspensionDurationLabel,
-      officialReason: BLOCKED_CONTENT_COPY.suspensionOfficialReason,
+      suspended: false,
+      disabled: true,
+      accountSuspended: false,
     },
     200,
-    responseHeaders,
+    { "Cache-Control": "no-store" },
   );
 }
 
