@@ -154,17 +154,20 @@ test("buildAnimeDetailHead generates canonical slug, OpenGraph, and TVSeries JSO
     studio: "Wit Studio",
     coverImage: "https://s4.anilist.co/cover.jpg",
     bannerImage: "https://s4.anilist.co/banner.jpg",
-  }) as unknown as {
-    meta: Array<Record<string, string>>;
-    links: Array<{ href: string }>;
-    scripts?: Array<{ children: string }>;
-  };
+  });
 
+  assert.ok("links" in head);
   assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/anime/16498-attack-on-titan`);
-  assert.ok(head.meta.some((m) => m.title === "Attack on Titan en VOSTFR & VF — Nocturia"));
   assert.ok(
     head.meta.some(
-      (m) => m.property === "og:image" && m.content === "https://s4.anilist.co/banner.jpg",
+      (m) => (m as Record<string, string>)["title"] === "Attack on Titan en VOSTFR & VF — Nocturia",
+    ),
+  );
+  assert.ok(
+    head.meta.some(
+      (m) =>
+        (m as Record<string, string>)["property"] === "og:image" &&
+        (m as Record<string, string>)["content"] === "https://s4.anilist.co/banner.jpg",
     ),
   );
   assert.ok(head.scripts && head.scripts.length === 2);
@@ -188,9 +191,9 @@ test("stripHtmlAndTruncate cleans HTML tags and buildPublicPageHead adds canonic
 test("buildHomeWebSiteJsonLd emits top-level WebSite schema with Nocturia site name and subdomain alternateName", () => {
   const schema = buildHomeWebSiteJsonLd("https://nocturia-ten.vercel.app");
   assert.equal(schema["@type"], "WebSite");
-  assert.equal(schema.name, "Nocturia");
-  assert.equal(schema.url, "https://nocturia-ten.vercel.app/");
-  assert.deepEqual(schema.alternateName, ["Nocturia Animés", "nocturia-ten.vercel.app"]);
+  assert.equal(schema["name"], "Nocturia");
+  assert.equal(schema["url"], "https://nocturia-ten.vercel.app/");
+  assert.deepEqual(schema["alternateName"], ["Nocturia Animés", "nocturia-ten.vercel.app"]);
 
   const orgScript = buildRootJsonLd("https://nocturia-ten.vercel.app");
   const org = JSON.parse(orgScript.children);

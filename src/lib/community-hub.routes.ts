@@ -651,7 +651,15 @@ export async function handleCommunityHubRoutes(request: Request): Promise<Respon
   }
 
   if (request.method === "GET" && url.pathname.startsWith("/api/hub/profile/")) {
-    const id = decodeURIComponent(url.pathname.slice("/api/hub/profile/".length)).trim();
+    let id: string;
+    try {
+      id = decodeURIComponent(url.pathname.slice("/api/hub/profile/".length)).trim();
+    } catch {
+      return new Response(JSON.stringify({ ok: false, error: "Identifiant invalide" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     return handleGetPublicProfile(id);
   }
 

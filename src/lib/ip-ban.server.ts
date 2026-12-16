@@ -49,7 +49,9 @@ async function ensureHydrated(options?: { force?: boolean }): Promise<void> {
   if (!options?.force && hydrated && nowMs - lastHydratedAtMs < SHIELD_REFRESH_TTL_MS) {
     return;
   }
-  const { blob, storage } = await loadPersistedBanShieldBlob({ force: options?.force });
+  const { blob, storage } = await loadPersistedBanShieldBlob(
+    options?.force !== undefined ? { force: options.force } : undefined,
+  );
   storageMode = storage;
   if (blob) {
     store = hydrateBanShieldState(blob);
@@ -207,14 +209,14 @@ export async function registerBanShield(params: {
     : normalizeFingerprintHash(params.explicitFp);
 
   const result = upsertBanShieldRecord(store, {
-    discordId: params.discordId,
-    username: params.username,
+    discordId: params.discordId ?? null,
+    username: params.username ?? null,
     ips: [...(params.ips ?? []), reqIp],
     fingerprints: [...(params.fingerprints ?? []), reqFp],
     reason: params.reason,
     bannedBy: params.bannedBy,
-    startedAt: params.startedAt,
-    expiresAt: params.expiresAt,
+    ...(params.startedAt !== undefined ? { startedAt: params.startedAt } : {}),
+    expiresAt: params.expiresAt ?? null,
     durationLabel: params.durationLabel ?? null,
   });
 
@@ -228,8 +230,8 @@ export async function registerBanShield(params: {
     category: "security",
     level: "warning",
     eventType: "security:ip_ban_created",
-    userId: result.record.discordId ?? undefined,
-    username: result.record.username ?? undefined,
+    userId: result.record.discordId ?? null,
+    username: result.record.username ?? null,
     details: `Bouclier IP/Empreinte activé (${result.record.ips.length} IP, ${result.record.fingerprints.length} empreinte(s)) — ${result.record.reason}`,
     metadata: {
       banId: result.record.id,
@@ -268,7 +270,7 @@ export async function liftBanShield(
       category: "security",
       level: "info",
       eventType: "security:ip_ban_lifted",
-      userId: criteria.discordId ?? undefined,
+      userId: criteria.discordId ?? null,
       details: `Bouclier IP/Empreinte levé (${res.removedCount} règle(s) supprimée(s)) par ${actorName}`,
       metadata: {
         recordId: criteria.recordId ?? null,
@@ -322,7 +324,7 @@ export async function inspectRequestBanShield(
     fingerprint: fp,
     discordId: options.discordId ?? null,
     banRecordId,
-    isOwnerOrFounder: options.isOwnerOrFounder,
+    isOwnerOrFounder: Boolean(options.isOwnerOrFounder),
   });
 
   // Vérification autoritaire en base Supabase : si le compte associé a été réactivé
@@ -367,7 +369,7 @@ export async function inspectRequestBanShield(
           fingerprint: fp,
           discordId: options.discordId ?? null,
           banRecordId: null,
-          isOwnerOrFounder: options.isOwnerOrFounder,
+          isOwnerOrFounder: Boolean(options.isOwnerOrFounder),
         });
       }
     }
@@ -393,8 +395,8 @@ export async function inspectRequestBanShield(
       category: "security",
       level: "error",
       eventType: "security:ban_evasion_blocked",
-      userId: options.discordId ?? evalRes.record.discordId ?? undefined,
-      username: evalRes.record.username ?? undefined,
+      userId: options.discordId ?? evalRes.record.discordId ?? null,
+      username: evalRes.record.username ?? null,
       path: new URL(request.url).pathname,
       method: request.method,
       statusCode: 403,
@@ -539,7 +541,7 @@ export async function handleSecurityRoutes(request: Request): Promise<Response |
       username: caller.username,
       reason: caller.dbBannedRecord.reason,
       bannedBy: "Modération Nocturia",
-      startedAt: caller.dbBannedRecord.bannedAt ?? undefined,
+      ...(caller.dbBannedRecord.bannedAt ? { startedAt: caller.dbBannedRecord.bannedAt } : {}),
       expiresAt: caller.dbBannedRecord.expiresAt,
       durationLabel: caller.dbBannedRecord.durationLabel,
       request,

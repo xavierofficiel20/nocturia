@@ -81,21 +81,17 @@ export function decodeTierListShare(token: string): SharedTierListPayload | null
       if (!row || typeof row !== "object") continue;
       if (!VALID_TIER_KEYS.includes(row.key as TierKey)) continue;
       const items = Array.isArray(row.items)
-        ? row.items
+        ? (row.items as unknown[])
             .slice(0, 16)
             .filter(
-              (it: {
-                id?: unknown;
-                title?: unknown;
-                coverImage?: unknown;
-              }): it is { id: number; title: string; coverImage?: string } =>
+              (it): it is { id: number; title: string; coverImage?: string } =>
                 Boolean(it) &&
                 typeof it === "object" &&
-                typeof it.id === "number" &&
-                Number.isSafeInteger(it.id) &&
-                it.id > 0 &&
-                typeof it.title === "string" &&
-                it.title.trim().length > 0,
+                typeof (it as { id?: unknown }).id === "number" &&
+                Number.isSafeInteger((it as { id: number }).id) &&
+                (it as { id: number }).id > 0 &&
+                typeof (it as { title?: unknown }).title === "string" &&
+                (it as { title: string }).title.trim().length > 0,
             )
             .map((it) => ({
               id: it.id,
@@ -167,20 +163,16 @@ export function decodeCollectionShare(token: string): SharedCollectionPayload | 
     ).slice(0, 40);
     if (animeIds.length === 0) return null;
     const items = Array.isArray(raw.items)
-      ? raw.items
+      ? (raw.items as unknown[])
           .slice(0, 20)
           .filter(
-            (it: {
-              id?: unknown;
-              title?: unknown;
-              coverImage?: unknown;
-            }): it is { id: number; title: string; coverImage?: string } =>
+            (it): it is { id: number; title: string; coverImage?: string } =>
               Boolean(it) &&
               typeof it === "object" &&
-              typeof it.id === "number" &&
-              Number.isSafeInteger(it.id) &&
-              it.id > 0 &&
-              typeof it.title === "string",
+              typeof (it as { id?: unknown }).id === "number" &&
+              Number.isSafeInteger((it as { id: number }).id) &&
+              (it as { id: number }).id > 0 &&
+              typeof (it as { title?: unknown }).title === "string",
           )
           .map((it) => ({
             id: it.id,

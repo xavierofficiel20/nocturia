@@ -1,4 +1,4 @@
-﻿/* ============================================================================
+/* ============================================================================
   Profils Nocturia — contexte centralisé, 100 % serveur via routes API
   Toutes les lectures/écritures Supabase passent par /api/profiles et /api/watch/*
   avec credentials: "include" (cookie Discord HMAC-SHA256).
@@ -205,24 +205,28 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const canCreate = profiles.length < MAX_PROFILES;
   const freeSlots = MAX_PROFILES - profiles.length;
 
-  useEffect(() => {
-    if (isAuthLoading) {
-      setIsWatchHistoryReady(false);
-      return;
+  const loadWatchDataForProfile = useCallback(async (profileId: string) => {
+    try {
+      const [listData, historyData] = await Promise.all([
+        fetchJson<{ ok: boolean; watchList: unknown[] }>(
+          `/api/watch/list?profileId=${encodeURIComponent(profileId)}`,
+        ),
+        fetchJson<{ ok: boolean; history: unknown[] }>(
+          `/api/watch/history?profileId=${encodeURIComponent(profileId)}`,
+        ),
+      ]);
+      if (listData.ok) {
+        const entries = (listData.watchList ?? []).map(normalizeWatchEntry);
+        setWatchList(entries);
+      }
+      if (historyData.ok) {
+        const items = (historyData.history ?? []).map(normalizeHistoryItem);
+        setWatchHistory(items);
+      }
+    } catch (err) {
+      console.error("[Profiles] Erreur chargement watch data:", err);
     }
-    if (!user) {
-      setProfiles([]);
-      setActiveProfileId(null);
-      setWatchList([]);
-      setWatchHistory([]);
-      setIsWatchHistoryReady(true);
-      setIsProfilesLoading(false);
-      setIsCloudReady(false);
-      return;
-    }
-    setIsWatchHistoryReady(false);
-    loadProfilesFromCloud();
-  }, [isAuthLoading, user]);
+  }, []);
 
   const loadProfilesFromCloud = useCallback(async () => {
     if (!user) return;
@@ -290,30 +294,26 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       setIsWatchHistoryReady(true);
       setIsCloudReady(false);
     }
-  }, [user]);
+  }, [user, loadWatchDataForProfile]);
 
-  const loadWatchDataForProfile = useCallback(async (profileId: string) => {
-    try {
-      const [listData, historyData] = await Promise.all([
-        fetchJson<{ ok: boolean; watchList: unknown[] }>(
-          `/api/watch/list?profileId=${encodeURIComponent(profileId)}`,
-        ),
-        fetchJson<{ ok: boolean; history: unknown[] }>(
-          `/api/watch/history?profileId=${encodeURIComponent(profileId)}`,
-        ),
-      ]);
-      if (listData.ok) {
-        const entries = (listData.watchList ?? []).map(normalizeWatchEntry);
-        setWatchList(entries);
-      }
-      if (historyData.ok) {
-        const items = (historyData.history ?? []).map(normalizeHistoryItem);
-        setWatchHistory(items);
-      }
-    } catch (err) {
-      console.error("[Profiles] Erreur chargement watch data:", err);
+  useEffect(() => {
+    if (isAuthLoading) {
+      setIsWatchHistoryReady(false);
+      return;
     }
-  }, []);
+    if (!user) {
+      setProfiles([]);
+      setActiveProfileId(null);
+      setWatchList([]);
+      setWatchHistory([]);
+      setIsWatchHistoryReady(true);
+      setIsProfilesLoading(false);
+      setIsCloudReady(false);
+      return;
+    }
+    setIsWatchHistoryReady(false);
+    void loadProfilesFromCloud();
+  }, [isAuthLoading, user, loadProfilesFromCloud]);
 
   // Synchroniser activeProfileId dans /api/settings quand l'utilisateur est connecté
   useEffect(() => {

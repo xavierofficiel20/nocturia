@@ -197,7 +197,7 @@ export async function handleSeoRoutes(request: Request): Promise<Response | null
   const url = new URL(request.url);
   const { pathname } = url;
   const isHead = request.method === "HEAD";
-  const origin = resolveCanonicalOrigin(request.url, process.env.SITE_URL || null);
+  const origin = resolveCanonicalOrigin(request.url, process.env["SITE_URL"] || null);
 
   if (pathname === "/robots.txt") {
     return new Response(isHead ? null : buildRobotsTxt(origin), {

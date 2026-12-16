@@ -33,7 +33,11 @@ export interface Media {
   popularity: number | null;
   trailer: { id: string; site: string } | null;
   studios: { nodes: { name: string }[] } | null;
-  nextAiringEpisode: { episode: number; timeUntilAiring?: number | null } | null;
+  nextAiringEpisode: {
+    episode: number;
+    timeUntilAiring?: number | null;
+    airingAt?: number | null;
+  } | null;
   isLicensed?: boolean | null;
   isAdult?: boolean | null;
   isBlocked?: boolean;
@@ -130,7 +134,7 @@ const MEDIA_FIELDS = `
   popularity
   trailer { id site }
   studios(isMain: true) { nodes { name } }
-  nextAiringEpisode { episode timeUntilAiring }
+  nextAiringEpisode { episode timeUntilAiring airingAt }
 `;
 
 const CATALOG_MEDIA_FIELDS = `
@@ -650,7 +654,7 @@ export const browseQuery = (p: BrowseParams) =>
       );
       const safeMedia = filterSafeAnimeList(data.Page.media);
       const dedupedMedia = deduplicateOfficialCatalog(safeMedia, {
-        explicitFormat: p.format,
+        explicitFormat: p.format ?? null,
         limit: requestedPerPage,
       });
       const adjustedPageInfo =

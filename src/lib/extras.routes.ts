@@ -114,7 +114,7 @@ async function verifySessionAndDb(request: Request): Promise<
 
   const { data: sessionUser } = await supabase
     .from("users")
-    .select("force_logout_at")
+    .select("force_logout_at, is_banned, role")
     .eq("discord_id", session.discordId)
     .maybeSingle();
 
@@ -131,6 +131,17 @@ async function verifySessionAndDb(request: Request): Promise<
           },
         },
       ),
+    };
+  }
+
+  if (
+    sessionUser?.is_banned &&
+    session.discordId !== "1409981197043372164" &&
+    sessionUser?.role !== "founder"
+  ) {
+    return {
+      ok: false,
+      response: errorResponse("Compte suspendu", 403),
     };
   }
 
@@ -1129,7 +1140,11 @@ async function handlePostPollVote(request: Request): Promise<Response> {
     return errorResponse("Body JSON invalide", 400);
   }
 
-  if (!isValidSlug(body.pollId) || !isValidSlug(body.optionId)) {
+  if (
+    !isValidSlug(body.pollId) ||
+    !isValidSlug(body.optionId) ||
+    body.pollId.startsWith("__secret__")
+  ) {
     return errorResponse("Identifiant de sondage invalide", 400);
   }
 

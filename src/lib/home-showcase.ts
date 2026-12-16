@@ -130,14 +130,14 @@ export function selectUpcomingAiringSlots(pools: Media[], max = 6): AiringSlotIt
   for (const media of pools) {
     if (!media || seen.has(media.id)) continue;
     const next = media.nextAiringEpisode;
-    if (!next || next.timeUntilAiring == null || next.timeUntilAiring <= 0) continue;
+    if (!next || typeof next.timeUntilAiring !== "number" || next.timeUntilAiring <= 0) continue;
     seen.add(media.id);
     raw.push({
       id: media.id,
       title: media.title.userPreferred || media.title.english || media.title.romaji || "Animé",
       episode: next.episode,
       timeUntilAiring: next.timeUntilAiring,
-      airingAt: (next as { airingAt?: number | null }).airingAt ?? 0,
+      airingAt: next.airingAt ?? 0,
       score: media.averageScore,
       genre: media.genres[0] ?? "Anime",
       coverImage: media.coverImage.large ?? media.coverImage.extraLarge ?? null,

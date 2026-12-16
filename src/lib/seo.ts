@@ -102,7 +102,7 @@ export function buildAnimeCanonicalPath(id: number, title?: string | null): stri
 
 export function getCanonicalSiteUrl(): string {
   if (typeof process !== "undefined" && process.env) {
-    const candidate = process.env.SITE_URL;
+    const candidate = process.env["SITE_URL"];
     if (candidate) {
       const normalized = normalizeOrigin(candidate);
       if (normalized && !isNonProductionOrigin(normalized)) return normalized;

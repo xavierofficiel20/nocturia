@@ -32,15 +32,9 @@ function env(): Record<string, string | undefined> {
 export function getProviderKey(provider: DirectProviderId): string | undefined {
   const e = env();
   if (provider === "groq") {
-    return e["GROQ_API_KEY"] || e["VITE_GROQ_API_KEY"] || e["GROQ_KEY"] || undefined;
+    return e["GROQ_API_KEY"] || e["GROQ_KEY"] || undefined;
   }
-  return (
-    e["NVIDIA_API_KEY"] ||
-    e["NVIDIA_NIM_API_KEY"] ||
-    e["VITE_NVIDIA_API_KEY"] ||
-    e["NVIDIA_BUILD_API_KEY"] ||
-    undefined
-  );
+  return e["NVIDIA_API_KEY"] || e["NVIDIA_NIM_API_KEY"] || e["NVIDIA_BUILD_API_KEY"] || undefined;
 }
 
 /** Fournisseurs IA actifs (NVIDIA Build en priorité, Groq en secours). */

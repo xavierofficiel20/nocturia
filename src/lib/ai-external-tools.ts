@@ -4,6 +4,8 @@
  * Toutes les requêtes réseau passent par des API publiques fiables sans clé secrète,
  * avec validation SSRF stricte sur toute URL dynamique et timeouts bornés.
  */
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { stripHtmlToPlainText, validatePublicImageUrl } from "./nocturia-tools";
 
 const EXTERNAL_TIMEOUT_MS = 8_500;
@@ -19,6 +21,57 @@ export interface ExternalSourceItem {
 /* ---------------------------------------------------------------- SSRF & Lecture Web */
 
 const MAX_WEB_BYTES = 260_000;
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const lower = ip.trim().toLowerCase();
+  const mappedV4 = lower.startsWith("::ffff:") ? lower.slice(7) : null;
+  const target = mappedV4 && isIP(mappedV4) === 4 ? mappedV4 : lower;
+
+  if (isIP(target) === 4) {
+    const parts = target.split(".").map(Number);
+    const a = parts[0] ?? 0;
+    const b = parts[1] ?? 0;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+
+  if (isIP(target) === 6) {
+    if (target === "::" || target === "::1") return true;
+    if (target.startsWith("fc") || target.startsWith("fd")) return true; // ULA
+    if (/^fe[89ab]/.test(target)) return true; // link-local
+    if (target.startsWith("ff")) return true; // multicast
+    return false;
+  }
+
+  return true;
+}
+
+async function assertPublicDnsTarget(urlString: string): Promise<void> {
+  const host = new URL(urlString).hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error("Adresse IP privée ou réservée bloquée (protection SSRF).");
+    }
+    return;
+  }
+  const records = await lookup(host, { all: true, verbatim: true }).catch(() => null);
+  if (!records || records.length === 0) {
+    throw new Error("Résolution DNS impossible pour cette adresse.");
+  }
+  for (const record of records) {
+    if (isPrivateOrReservedIp(record.address)) {
+      throw new Error(
+        "Cette adresse pointe vers un réseau interne non autorisé (protection SSRF).",
+      );
+    }
+  }
+}
 
 export function validatePublicHttpUrl(
   raw: string,
@@ -62,6 +115,7 @@ export async function fetchPublicWebpage(rawUrl: string): Promise<{
     const check = validatePublicHttpUrl(currentUrl);
     if (!check.ok) throw new Error(check.error);
     currentUrl = check.url;
+    await assertPublicDnsTarget(currentUrl);
 
     const response = await fetch(currentUrl, {
       method: "GET",

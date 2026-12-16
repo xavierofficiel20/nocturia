@@ -5,14 +5,14 @@ import { buildSuspensionPresentation } from "@/lib/suspension-copy";
 
 interface AccountSuspendedScreenProps {
   reason: string | null | undefined;
-  expiresAt?: string | null;
-  durationLabel?: string | null;
-  bannedAt?: string | null;
-  banKind?: "account" | "network";
-  contactDiscordUrl?: string;
-  isAuthenticated?: boolean;
-  onSignOut?: () => void;
-  onExpired?: () => void;
+  expiresAt?: string | null | undefined;
+  durationLabel?: string | null | undefined;
+  bannedAt?: string | null | undefined;
+  banKind?: "account" | "network" | undefined;
+  contactDiscordUrl?: string | undefined;
+  isAuthenticated?: boolean | undefined;
+  onSignOut?: (() => void) | undefined;
+  onExpired?: (() => void) | undefined;
 }
 
 function formatClockDisplay(
@@ -86,8 +86,8 @@ export function AccountSuspendedScreen({
     () =>
       buildSuspensionPresentation({
         reason,
-        expiresAt,
-        durationLabel,
+        expiresAt: expiresAt ?? null,
+        durationLabel: durationLabel ?? null,
         banKind,
       }),
     [reason, expiresAt, durationLabel, banKind],

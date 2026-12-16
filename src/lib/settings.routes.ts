@@ -105,6 +105,24 @@ async function handleUpsertSettings(request: Request): Promise<Response> {
 
   const supabase = getOptionalSupabaseServer();
   if (!supabase) return errorResponse("Base de données non configurée", 503);
+  const { data: sessionUser } = await supabase
+    .from("users")
+    .select("force_logout_at")
+    .eq("discord_id", session.discordId)
+    .maybeSingle();
+  if (isSessionKicked(session, sessionUser?.force_logout_at)) {
+    return new Response(
+      JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
+      {
+        status: 401,
+        headers: {
+          "Content-Type": "application/json",
+          "Set-Cookie": createClearSessionCookie(),
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
   try {
     await ensureUser(supabase, session);
     const { data: existing, error: readError } = await supabase
@@ -121,9 +139,21 @@ async function handleUpsertSettings(request: Request): Promise<Response> {
       body.default_language ??
       existing?.preferred_language ??
       "VOSTFR";
-    const activeProfileId = validateUuid(
-      body.activeProfileId ?? body.active_profile_id ?? existing?.active_profile_id,
-    );
+    const requestedProfileId = validateUuid(body.activeProfileId ?? body.active_profile_id);
+    let activeProfileId = validateUuid(existing?.active_profile_id);
+    if (requestedProfileId) {
+      const { data: ownedProfile } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", requestedProfileId)
+        .eq("user_id", session.discordId)
+        .maybeSingle();
+      if (ownedProfile?.id) {
+        activeProfileId = requestedProfileId;
+      }
+    } else if (body.activeProfileId === null || body.active_profile_id === null) {
+      activeProfileId = null;
+    }
     const preferences = {
       ...(existing?.preferences ?? {}),
       ...(body.preferences ?? {}),

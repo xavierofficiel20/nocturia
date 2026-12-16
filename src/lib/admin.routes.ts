@@ -1,4 +1,4 @@
-import { getSessionFromRequest } from "./auth.server";
+import { getSessionFromRequest, isSessionKicked } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
 import {
@@ -124,7 +124,7 @@ async function requireCaller(request: Request) {
   }
   const { data: dbUser, error } = await supabase
     .from("users")
-    .select("discord_id, username, avatar, role, is_banned")
+    .select("discord_id, username, avatar, role, is_banned, force_logout_at")
     .eq("discord_id", session.discordId)
     .maybeSingle();
   if (error) throw new Error(`RBAC lookup failed: ${error.message}`);
@@ -138,6 +138,13 @@ async function requireCaller(request: Request) {
 async function requireAdmin(request: Request) {
   const caller = await requireCaller(request);
   if (!caller.session) return { caller, response: forbidden("Authentification requise") };
+  if (
+    caller.dbUser &&
+    caller.session.discordId !== OWNER_DISCORD_ID &&
+    isSessionKicked(caller.session, caller.dbUser.force_logout_at)
+  ) {
+    return { caller, response: forbidden("Session révoquée — reconnectez-vous") };
+  }
   if (caller.dbUser?.is_banned && caller.session.discordId !== OWNER_DISCORD_ID) {
     return { caller, response: forbidden("Compte suspendu") };
   }
@@ -1891,7 +1898,7 @@ async function handleModerationScan(request: Request) {
   }
   const { summary, state } = await runModerationScan({
     trigger: singleId ? "single" : "manual",
-    discordId: singleId,
+    ...(singleId ? { discordId: singleId } : {}),
     actorName: callerActorName(caller),
   });
   pushAudit({
@@ -1971,8 +1978,8 @@ async function handleModerationAlertAction(request: Request) {
     action: body.action,
     actorName: callerActorName(caller),
     actorId: caller.session?.discordId ?? "unknown",
-    durationMs: body.durationMs,
-    note: body.note,
+    ...(body.durationMs !== undefined ? { durationMs: body.durationMs } : {}),
+    ...(body.note !== undefined ? { note: body.note } : {}),
     addToWhitelist: body.addToWhitelist === true && caller.role === "founder",
   });
   if (!result.ok) {
@@ -2005,7 +2012,7 @@ async function handleModerationTimedSuspend(request: Request) {
   const result = await manualTimedSuspendFromBot({
     discordId: String(body.discordId).trim(),
     durationMs: body.durationMs,
-    reason: body.reason,
+    ...(body.reason !== undefined ? { reason: body.reason } : {}),
     actorId: caller.session?.discordId ?? "unknown",
     actorName: callerActorName(caller),
     actorRole: caller.role,
@@ -2174,6 +2181,20 @@ async function handleBanIpPost(request: Request) {
   if (discordId === OWNER_DISCORD_ID) {
     return forbidden("Le compte Fondateur principal est protégé");
   }
+  if (discordId && caller.role !== "founder") {
+    const supabaseCheck = getOptionalSupabaseServer();
+    if (supabaseCheck) {
+      const { data: targetUser } = await supabaseCheck
+        .from("users")
+        .select("role")
+        .eq("discord_id", discordId)
+        .maybeSingle();
+      const targetRole = resolveEffectiveRole(discordId, targetUser?.role);
+      if (targetRole === "founder" || targetRole === "staff") {
+        return forbidden("Seul un Fondateur peut sanctionner un membre du Staff ou un Fondateur");
+      }
+    }
+  }
 
   const hours =
     typeof body.durationHours === "number" &&
@@ -2266,7 +2287,11 @@ async function handleBanLiftPost(request: Request) {
       : undefined;
 
   const { removedCount, removedRecords } = await liftBanShield(
-    { recordId: body.recordId, discordId: body.discordId, ip: body.ip },
+    {
+      ...(body.recordId !== undefined ? { recordId: body.recordId } : {}),
+      ...(body.discordId !== undefined ? { discordId: body.discordId } : {}),
+      ...(body.ip !== undefined ? { ip: body.ip } : {}),
+    },
     callerActorName(caller),
   );
 
@@ -2538,7 +2563,7 @@ async function handleMultiAgentNodePost(request: Request) {
     const res = await triggerAgentTask({
       agentId,
       actorName,
-      customTask: safeTask || undefined,
+      ...(safeTask ? { customTask: safeTask } : {}),
       priority: action === "debate" ? "critical" : "high",
       forceDebate: action === "debate",
       allowChainedHandoff: action === "trigger",

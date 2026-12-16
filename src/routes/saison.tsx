@@ -447,13 +447,19 @@ function Saison() {
                 const airingItems =
                   viewMode === "personal"
                     ? personalItems.flatMap((it) => {
-                        if (!it.nextAiring) return [];
+                        if (
+                          !it.nextAiring ||
+                          typeof it.nextAiring.timeUntilAiring !== "number" ||
+                          it.nextAiring.timeUntilAiring <= 0
+                        ) {
+                          return [];
+                        }
                         return [
                           {
                             id: it.entry.animeId,
                             title: it.title,
                             episode: it.nextAiring.episode,
-                            airingAtMs: baseNow + (it.nextAiring.timeUntilAiring ?? 0) * 1000,
+                            airingAtMs: baseNow + it.nextAiring.timeUntilAiring * 1000,
                             durationMinutes: 24,
                             url:
                               typeof window !== "undefined"

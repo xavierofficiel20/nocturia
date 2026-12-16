@@ -76,8 +76,8 @@ export function resetAdminBotsStateForTests(): void {
 function hydrateReportsFromBlob(raw: Record<string, unknown> | null): void {
   if (!raw || typeof raw !== "object") return;
   const rawReports =
-    raw.reports && typeof raw.reports === "object" && !Array.isArray(raw.reports)
-      ? (raw.reports as Record<string, unknown>)
+    raw["reports"] && typeof raw["reports"] === "object" && !Array.isArray(raw["reports"])
+      ? (raw["reports"] as Record<string, unknown>)
       : null;
 
   const merged = createInitialBotReports();
@@ -86,25 +86,27 @@ function hydrateReportsFromBlob(raw: Record<string, unknown> | null): void {
       const candidate = rawReports[id];
       if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
         const rec = candidate as Record<string, unknown>;
+        const recStatus = rec["status"];
         merged[id] = {
           botId: id,
           status:
-            rec.status === "ok" ||
-            rec.status === "warning" ||
-            rec.status === "critical" ||
-            rec.status === "error" ||
-            rec.status === "idle"
-              ? rec.status
+            recStatus === "ok" ||
+            recStatus === "warning" ||
+            recStatus === "critical" ||
+            recStatus === "error" ||
+            recStatus === "idle"
+              ? recStatus
               : "idle",
-          lastRunAt: typeof rec.lastRunAt === "string" ? rec.lastRunAt : null,
-          durationMs: typeof rec.durationMs === "number" ? rec.durationMs : 0,
-          summary: typeof rec.summary === "string" ? rec.summary : createIdleBotReport(id).summary,
+          lastRunAt: typeof rec["lastRunAt"] === "string" ? rec["lastRunAt"] : null,
+          durationMs: typeof rec["durationMs"] === "number" ? rec["durationMs"] : 0,
+          summary:
+            typeof rec["summary"] === "string" ? rec["summary"] : createIdleBotReport(id).summary,
           metrics:
-            rec.metrics && typeof rec.metrics === "object" && !Array.isArray(rec.metrics)
-              ? (rec.metrics as Record<string, string | number>)
+            rec["metrics"] && typeof rec["metrics"] === "object" && !Array.isArray(rec["metrics"])
+              ? (rec["metrics"] as Record<string, string | number>)
               : {},
-          findings: Array.isArray(rec.findings)
-            ? (rec.findings as AdminBotFinding[]).slice(0, 40)
+          findings: Array.isArray(rec["findings"])
+            ? (rec["findings"] as AdminBotFinding[]).slice(0, 40)
             : [],
         };
       }
@@ -112,7 +114,7 @@ function hydrateReportsFromBlob(raw: Record<string, unknown> | null): void {
   }
   BOTS_STATE = {
     reports: merged,
-    lastFullRunAt: typeof raw.lastFullRunAt === "string" ? raw.lastFullRunAt : null,
+    lastFullRunAt: typeof raw["lastFullRunAt"] === "string" ? raw["lastFullRunAt"] : null,
   };
 }
 
@@ -233,12 +235,14 @@ async function executeModerationBot(actorName: string): Promise<AdminBotReport> 
 async function executeSecurityAuditBot(): Promise<AdminBotReport> {
   const started = Date.now();
   const { logs } = await readSiteActivityLogs({ limit: 500 });
-  const sessionSecret = process.env.SESSION_SECRET ?? "";
+  const sessionSecret = process.env["SESSION_SECRET"] ?? "";
   const analysis = analyzeSecurityActivityLogs(logs, {
     hasSessionSecret: sessionSecret.trim().length > 0,
     sessionSecretStrong: sessionSecret.trim().length >= 32,
     hasSupabase: Boolean(getOptionalSupabaseServer()),
-    hasDiscordOAuth: Boolean(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET),
+    hasDiscordOAuth: Boolean(
+      process.env["DISCORD_CLIENT_ID"] && process.env["DISCORD_CLIENT_SECRET"],
+    ),
     siteLocked: Boolean(getAdminFeatureValue("site_maintenance_lock_default")),
     aiRequireAuth: Boolean(getAdminFeatureValue("ai_require_auth_for_chat")),
   });
@@ -358,7 +362,7 @@ async function executeUnavailableAnimeBot(): Promise<AdminBotReport> {
         title: `Source lecteur introuvable : ${item.displayTitle}`,
         detail: `Aucun identifiant TMDB/HeiwaStream trouvé pour l'ID AniList #${item.anime.id} (format ${item.anime.format ?? "?"}).`,
         target: `/anime/${item.anime.id}`,
-        meta: item.anime.status ?? undefined,
+        meta: item.anime.status ?? null,
       });
     }
   }
@@ -586,17 +590,20 @@ async function executeCatalogIntegrityBot(): Promise<AdminBotReport> {
   const status: AdminBotStatus =
     frierenAudit.items.length > 1 ? "warning" : missingSynopsis > 4 ? "warning" : "ok";
 
+  const totalDuplicatesCollapsed =
+    trendingAudit.stats.collapsedDuplicateCount + frierenAudit.stats.collapsedDuplicateCount;
+  const totalNonOfficialFiltered =
+    trendingAudit.stats.filteredNonOfficialCount + frierenAudit.stats.filteredNonOfficialCount;
+
   return {
     botId: "catalog_integrity",
     status,
     lastRunAt: new Date().toISOString(),
     durationMs: Date.now() - started,
-    summary: `Catalogue sain : ${trendingAudit.stats.collapsedDuplicateCount + frierenAudit.stats.collapsedDuplicateCount} doublon(s) et ${trendingAudit.stats.filteredNonOfficialCount + frierenAudit.stats.filteredNonOfficialCount} contenu(s) non-officiels neutralisés.`,
+    summary: `Catalogue sain : ${totalDuplicatesCollapsed} doublon(s) et ${totalNonOfficialFiltered} contenu(s) non-officiels neutralisés.`,
     metrics: {
-      "Doublons bloqués":
-        trendingAudit.stats.collapsedDuplicateCount + frierenAudit.stats.collapsedDuplicateCount,
-      "Non-officiels filtrés":
-        trendingAudit.stats.filteredNonOfficialCount + frierenAudit.stats.filteredNonOfficialCount,
+      "Doublons bloqués": totalDuplicatesCollapsed,
+      "Non-officiels filtrés": totalNonOfficialFiltered,
       "Test Frieren": `${frierenAudit.items.length} unique`,
       "Sans synopsis": missingSynopsis,
     },
@@ -673,7 +680,7 @@ async function executeApiWatchdogBot(): Promise<AdminBotReport> {
           status: error ? 500 : 200,
           latency: Date.now() - t0,
           configured: true,
-          error: error?.message,
+          ...(error?.message ? { error: error.message } : {}),
         };
       } catch (error) {
         return {
@@ -755,7 +762,7 @@ async function resolveSeoAsset(
   const fromDisk = await readPublicFileFromDisk(filename);
   if (fromDisk) return fromDisk;
 
-  const origin = requestOrigin || process.env.SITE_URL || DEFAULT_SITE_URL;
+  const origin = requestOrigin || process.env["SITE_URL"] || DEFAULT_SITE_URL;
   const fromHttp = await fetchSameOriginSeoAsset(origin, filename);
   if (fromHttp.content) return fromHttp.content;
   if (fromHttp.status === 404) return null;

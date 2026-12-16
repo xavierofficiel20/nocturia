@@ -41,21 +41,19 @@ describe("AmbientMusic", () => {
     vi.unstubAllGlobals();
   });
 
-  const unlock = async () => {
-    fireEvent.pointerDown(window);
-    await act(async () => {});
-  };
-
-  it("attend un geste utilisateur puis joue en boucle, et se coupe sur les fiches d'animé", async () => {
+  it("joue en boucle après la première interaction sur le site et se coupe sur les fiches d'animé", async () => {
     const { rerender } = render(<AmbientMusic pathname="/" />);
     await act(async () => {});
 
+    // Audio chargé paresseusement : aucune instance avant interaction utilisateur
     expect(instances).toHaveLength(0);
     expect(
       screen.getByRole("button", { name: /Lancer la musique d'ambiance/i }),
     ).toBeInTheDocument();
 
-    await unlock();
+    await act(async () => {
+      fireEvent.pointerDown(window);
+    });
 
     expect(instances).toHaveLength(1);
     const audio = instances[0]!;
@@ -75,34 +73,48 @@ describe("AmbientMusic", () => {
   it("ne lance pas la musique si la page initiale est une fiche d'animé", async () => {
     render(<AmbientMusic pathname="/anime/21" />);
     await act(async () => {});
-    await unlock();
+    await act(async () => {
+      fireEvent.pointerDown(window);
+    });
 
     expect(instances).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /musique d'ambiance/i })).toBeNull();
   });
 
-  it("permet de couper et réactiver la musique d'ambiance", async () => {
+  it("permet de lancer, couper et réactiver la musique d'ambiance via le bouton", async () => {
     render(<AmbientMusic pathname="/catalogue" />);
     await act(async () => {});
-    await unlock();
 
-    fireEvent.click(screen.getByRole("button", { name: /Couper la musique d'ambiance/i }));
+    // Premier clic sur « Lancer la musique d'ambiance » démarre la lecture sans couper le son
+    const launchButton = screen.getByRole("button", { name: /Lancer la musique d'ambiance/i });
+    await act(async () => {
+      fireEvent.click(launchButton);
+    });
+    expect(instances).toHaveLength(1);
+    expect(instances[0]!.play).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem("nocturia:ambient-music-muted")).toBeNull();
+
+    const muteButton = screen.getByRole("button", { name: /Couper la musique d'ambiance/i });
+    fireEvent.click(muteButton);
 
     expect(window.localStorage.getItem("nocturia:ambient-music-muted")).toBe("true");
     expect(screen.getByRole("button", { name: /Activer la musique d'ambiance/i })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: /Activer la musique d'ambiance/i }));
-    await act(async () => {});
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Activer la musique d'ambiance/i }));
+    });
     expect(window.localStorage.getItem("nocturia:ambient-music-muted")).toBe("false");
   });
 
-  it("respecte l'état muet enregistré sans lancer la lecture au chargement", async () => {
+  it("respecte l'état muet enregistré sans charger ni lancer la lecture au chargement", async () => {
     window.localStorage.setItem("nocturia:ambient-music-muted", "true");
     render(<AmbientMusic pathname="/" />);
     await act(async () => {});
-    await unlock();
+    await act(async () => {
+      fireEvent.pointerDown(window);
+    });
 
-    expect(instances.every((i) => i.play.mock.calls.length === 0)).toBe(true);
+    expect(instances).toHaveLength(0);
     expect(screen.getByRole("button", { name: /Activer la musique d'ambiance/i })).toBeTruthy();
   });
 });

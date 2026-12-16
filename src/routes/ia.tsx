@@ -291,18 +291,34 @@ const AnimeResultCard = memo(function AnimeResultCard({ anime }: { anime: AiAnim
   );
 });
 
+function toSafeHttpHref(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 const SourceList = memo(function SourceList({ sources }: { sources: WebResult[] }) {
-  if (sources.length === 0) return null;
+  const safeSources = sources
+    .slice(0, 5)
+    .map((source) => ({ ...source, safeHref: toSafeHttpHref(source.url) }))
+    .filter((source): source is WebResult & { safeHref: string } => Boolean(source.safeHref));
+  if (safeSources.length === 0) return null;
   return (
     <div className="mt-4 border-t border-white/[0.08] pt-3">
       <p className="mb-1.5 font-mono text-[10.5px] tracking-[0.14em] text-muted-foreground/80 uppercase">
         Sources consultées
       </p>
       <ul className="space-y-1">
-        {sources.slice(0, 5).map((source) => (
-          <li key={source.url}>
+        {safeSources.map((source) => (
+          <li key={source.safeHref}>
             <a
-              href={source.url}
+              href={source.safeHref}
               target="_blank"
               rel="noreferrer noopener"
               className="flex items-baseline gap-2.5 rounded-lg px-1.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground"
@@ -826,7 +842,7 @@ function AssistantIa() {
       const response = await fetch("/api/ai/status", {
         credentials: "same-origin",
         cache: "no-store",
-        signal,
+        ...(signal ? { signal } : {}),
       });
       if (!response.ok) return;
       const payload = (await response.json()) as {
@@ -1075,10 +1091,11 @@ function AssistantIa() {
             setAiAccessStatus(payload.aiAccessStatus);
             setSuspensionNowMs(Date.now());
           }
-          if (payload.safety) {
+          const responseSafety = payload.safety;
+          if (responseSafety) {
             patchLastAssistant((current) => ({
               ...current,
-              safety: payload.safety,
+              safety: responseSafety,
             }));
             return;
           }
@@ -1115,7 +1132,8 @@ function AssistantIa() {
               content: pendingText,
             };
             if (message.steps && message.steps.length > 0) next.steps = message.steps;
-            if (pendingSafety ?? message.safety) next.safety = pendingSafety ?? message.safety;
+            const resolvedSafety = pendingSafety ?? message.safety;
+            if (resolvedSafety) next.safety = resolvedSafety;
             if (pendingAnime.size > 0) next.anime = [...pendingAnime.values()];
             if (pendingSources.length > 0) next.sources = pendingSources;
             if (pendingThemes.size > 0) next.themes = [...pendingThemes.values()];

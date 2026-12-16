@@ -40,7 +40,7 @@ interface QueueItem<T = unknown> {
   agentId: string;
   priority: QueuePriority;
   enqueuedAt: number;
-  cacheKey?: string;
+  cacheKey?: string | undefined;
   cacheTtlMs: number;
   execute: () => Promise<T>;
   resolve: (result: QueuedExecutionResult<T>) => void;
@@ -52,7 +52,7 @@ export interface GlobalRpmQueueOptions {
   windowMs?: number;
   maxConcurrency?: number;
   now?: () => number;
-  onTelemetryChange?: (telemetry: RpmTelemetry) => void;
+  onTelemetryChange?: ((telemetry: RpmTelemetry) => void) | undefined;
 }
 
 export class GlobalRpmQueueManager {
@@ -60,7 +60,7 @@ export class GlobalRpmQueueManager {
   private readonly windowMs: number;
   private readonly maxConcurrency: number;
   private readonly nowFn: () => number;
-  private readonly onTelemetryChange?: (telemetry: RpmTelemetry) => void;
+  private readonly onTelemetryChange?: ((telemetry: RpmTelemetry) => void) | undefined;
 
   private requestTimestamps: number[] = [];
   private queue: QueueItem[] = [];

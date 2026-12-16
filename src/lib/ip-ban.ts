@@ -221,7 +221,8 @@ export function recordUserNetworkObservation(
   if (keys.length > MAX_USER_NETWORKS) {
     keys.sort(
       (a, b) =>
-        Date.parse(nextUserNetworks[b]!.lastSeenAt) - Date.parse(nextUserNetworks[a]!.lastSeenAt),
+        Date.parse(nextUserNetworks[b]?.lastSeenAt ?? "") -
+        Date.parse(nextUserNetworks[a]?.lastSeenAt ?? ""),
     );
     for (const staleKey of keys.slice(MAX_USER_NETWORKS)) {
       delete nextUserNetworks[staleKey];
@@ -276,8 +277,8 @@ export function upsertBanShieldRecord(
     return false;
   });
 
-  if (existingIndex !== -1) {
-    const prev = state.records[existingIndex]!;
+  const prev = existingIndex !== -1 ? state.records[existingIndex] : undefined;
+  if (prev) {
     let ips = [...prev.ips];
     for (const ip of mergedIpsRaw) ips = dedupePushCapped(ips, ip, MAX_IPS_PER_RECORD);
     let fingerprints = [...prev.fingerprints];
@@ -403,7 +404,16 @@ export function evaluateBanShieldMatch(
     };
   }
 
-  const matchedRecord = activeRecords[matchIdx]!;
+  const matchedRecord = activeRecords[matchIdx];
+  if (!matchedRecord) {
+    return {
+      matched: false,
+      record: null,
+      evasionDetected: false,
+      evasionReasons: [],
+      state,
+    };
+  }
   const evasionReasons: BanEvasionReason[] = [];
   let updatedIps = matchedRecord.ips;
   let updatedFps = matchedRecord.fingerprints;
@@ -540,42 +550,47 @@ export function hydrateBanShieldState(raw: unknown): BanShieldStoreState {
   }
   const obj = raw as Record<string, unknown>;
   const records: BanShieldRecord[] = [];
-  if (Array.isArray(obj.records)) {
-    for (const item of obj.records) {
+  if (Array.isArray(obj["records"])) {
+    for (const item of obj["records"]) {
       if (!item || typeof item !== "object") continue;
       const r = item as Record<string, unknown>;
-      const id = typeof r.id === "string" && r.id.trim() ? r.id.trim() : null;
+      const rawId = r["id"];
+      const id = typeof rawId === "string" && rawId.trim() ? rawId.trim() : null;
       if (!id) continue;
-      const ips = Array.isArray(r.ips)
-        ? r.ips
+      const ips = Array.isArray(r["ips"])
+        ? r["ips"]
             .map((v) => normalizeIpAddress(typeof v === "string" ? v : null))
             .filter((v): v is string => Boolean(v))
             .slice(0, MAX_IPS_PER_RECORD)
         : [];
-      const fingerprints = Array.isArray(r.fingerprints)
-        ? r.fingerprints
+      const fingerprints = Array.isArray(r["fingerprints"])
+        ? r["fingerprints"]
             .map((v) => normalizeFingerprintHash(v))
             .filter((v): v is string => Boolean(v))
             .slice(0, MAX_FPS_PER_RECORD)
         : [];
+      const rawDiscordId = r["discordId"];
+      const rawEvasionCount = r["evasionCount"];
       const record: BanShieldRecord = {
         id,
         discordId:
-          typeof r.discordId === "string" && r.discordId.trim() ? r.discordId.trim() : null,
-        username: typeof r.username === "string" ? r.username : null,
+          typeof rawDiscordId === "string" && rawDiscordId.trim() ? rawDiscordId.trim() : null,
+        username: typeof r["username"] === "string" ? r["username"] : null,
         ips,
         fingerprints,
-        reason: typeof r.reason === "string" ? r.reason : "Suspension active",
-        bannedBy: typeof r.bannedBy === "string" ? r.bannedBy : "Modération",
-        startedAt: typeof r.startedAt === "string" ? r.startedAt : new Date().toISOString(),
-        expiresAt: typeof r.expiresAt === "string" ? r.expiresAt : null,
-        durationLabel: typeof r.durationLabel === "string" ? r.durationLabel : null,
+        reason: typeof r["reason"] === "string" ? r["reason"] : "Suspension active",
+        bannedBy: typeof r["bannedBy"] === "string" ? r["bannedBy"] : "Modération",
+        startedAt: typeof r["startedAt"] === "string" ? r["startedAt"] : new Date().toISOString(),
+        expiresAt: typeof r["expiresAt"] === "string" ? r["expiresAt"] : null,
+        durationLabel: typeof r["durationLabel"] === "string" ? r["durationLabel"] : null,
         evasionCount:
-          typeof r.evasionCount === "number" && Number.isFinite(r.evasionCount)
-            ? Math.max(0, Math.round(r.evasionCount))
+          typeof rawEvasionCount === "number" && Number.isFinite(rawEvasionCount)
+            ? Math.max(0, Math.round(rawEvasionCount))
             : 0,
-        lastEvasionAt: typeof r.lastEvasionAt === "string" ? r.lastEvasionAt : null,
-        lastSeenIp: normalizeIpAddress(typeof r.lastSeenIp === "string" ? r.lastSeenIp : null),
+        lastEvasionAt: typeof r["lastEvasionAt"] === "string" ? r["lastEvasionAt"] : null,
+        lastSeenIp: normalizeIpAddress(
+          typeof r["lastSeenIp"] === "string" ? r["lastSeenIp"] : null,
+        ),
       };
       if (record.discordId !== OWNER_DISCORD_ID && isBanShieldRecordActive(record)) {
         records.push(record);
@@ -584,23 +599,20 @@ export function hydrateBanShieldState(raw: unknown): BanShieldStoreState {
   }
 
   const userNetworks: Record<string, UserNetworkHistory> = {};
-  if (
-    obj.userNetworks &&
-    typeof obj.userNetworks === "object" &&
-    !Array.isArray(obj.userNetworks)
-  ) {
-    for (const [uid, val] of Object.entries(obj.userNetworks as Record<string, unknown>)) {
+  const rawUserNetworks = obj["userNetworks"];
+  if (rawUserNetworks && typeof rawUserNetworks === "object" && !Array.isArray(rawUserNetworks)) {
+    for (const [uid, val] of Object.entries(rawUserNetworks as Record<string, unknown>)) {
       if (!/^\d{5,30}$/.test(uid) || uid === OWNER_DISCORD_ID) continue;
       if (!val || typeof val !== "object") continue;
       const entry = val as Record<string, unknown>;
-      const ips = Array.isArray(entry.ips)
-        ? entry.ips
+      const ips = Array.isArray(entry["ips"])
+        ? entry["ips"]
             .map((v) => normalizeIpAddress(typeof v === "string" ? v : null))
             .filter((v): v is string => Boolean(v))
             .slice(0, MAX_IPS_PER_USER)
         : [];
-      const fingerprints = Array.isArray(entry.fingerprints)
-        ? entry.fingerprints
+      const fingerprints = Array.isArray(entry["fingerprints"])
+        ? entry["fingerprints"]
             .map((v) => normalizeFingerprintHash(v))
             .filter((v): v is string => Boolean(v))
             .slice(0, MAX_FPS_PER_USER)
@@ -610,7 +622,9 @@ export function hydrateBanShieldState(raw: unknown): BanShieldStoreState {
           ips,
           fingerprints,
           lastSeenAt:
-            typeof entry.lastSeenAt === "string" ? entry.lastSeenAt : new Date().toISOString(),
+            typeof entry["lastSeenAt"] === "string"
+              ? entry["lastSeenAt"]
+              : new Date().toISOString(),
         };
       }
     }

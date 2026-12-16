@@ -19,6 +19,9 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
     client: { entry: "client" },
+    router: {
+      routeFileIgnorePattern: "\\.(test|spec)\\.tsx?$",
+    },
   },
   vite: {
     optimizeDeps: {

@@ -51,7 +51,7 @@ interface MultiAgentGraphCanvasProps {
   selectedAgentId: string;
   clusterFilter: "all" | AgentClusterId;
   activeFlows: ActiveFlowParticle[];
-  crisisAgentIds?: ReadonlySet<string>;
+  crisisAgentIds?: ReadonlySet<string> | undefined;
   zoom: number;
   onSelectAgent: (agentId: string) => void;
 }

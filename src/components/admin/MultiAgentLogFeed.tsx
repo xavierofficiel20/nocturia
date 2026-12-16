@@ -53,8 +53,8 @@ function formatBytes(bytes?: number): string {
 
 interface LogCardProps {
   log: InterAgentMessage;
-  fromDef?: MultiAgentDefinition;
-  toDef?: MultiAgentDefinition;
+  fromDef?: MultiAgentDefinition | undefined;
+  toDef?: MultiAgentDefinition | undefined;
   detailedMode: boolean;
   onSelectAgent: (agentId: string) => void;
 }

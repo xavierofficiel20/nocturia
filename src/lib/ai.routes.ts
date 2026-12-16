@@ -596,7 +596,10 @@ interface InsightBody {
 
 async function ensureAiAccessNotSuspended(request: Request): Promise<Response | null> {
   const session = getSessionFromRequest(request);
-  const { role } = await resolveCallerRoleAndBan(session?.discordId);
+  const { role, isBanned } = await resolveCallerRoleAndBan(session?.discordId);
+  if (isBanned && role !== "founder") {
+    return json({ ok: false, code: "ACCOUNT_BANNED", error: "Votre compte est suspendu." }, 403);
+  }
   const access = await checkAiAccessStatus({
     userId: session?.discordId ?? null,
     clientKey: clientKey(request),

@@ -29,9 +29,9 @@ export type SiteLogCategory =
   | "settings"
   | "extras"
   | "admin"
+  | "security"
   | "system"
-  | "error"
-  | "security";
+  | "error";
 
 export type SiteLogLevel = "info" | "success" | "warning" | "error";
 
@@ -58,6 +58,7 @@ export const SITE_LOG_CATEGORIES: ReadonlyArray<{ id: SiteLogCategory; label: st
   { id: "settings", label: "Réglages" },
   { id: "extras", label: "Extras" },
   { id: "admin", label: "Admin" },
+  { id: "security", label: "Sécurité" },
   { id: "system", label: "Système" },
   { id: "error", label: "Erreurs" },
 ];

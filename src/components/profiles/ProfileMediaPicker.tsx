@@ -93,6 +93,12 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
     }
   }, [open, current]);
 
+  useEffect(() => {
+    return () => {
+      if (searchRef.current) clearTimeout(searchRef.current);
+    };
+  }, []);
+
   const runSearch = useCallback(
     (value: string) => {
       if (searchRef.current) clearTimeout(searchRef.current);

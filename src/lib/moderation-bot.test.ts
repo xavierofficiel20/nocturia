@@ -405,8 +405,9 @@ test("manual admin suspensions parse timed prefixes and unsuspendUserFromModerat
   resetAdminRuntimeStateForTests();
 
   const targetId = "444444444444444449";
-  const startedAt = new Date().toISOString();
-  const expiresAt = new Date(Date.now() + 24 * HOUR_MS).toISOString();
+  const nowMs = Date.now();
+  const startedAt = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + 24 * HOUR_MS).toISOString();
   const adminFormatted = formatTimedBanReason(
     "Non-respect du règlement",
     24 * HOUR_MS,

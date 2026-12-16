@@ -133,7 +133,9 @@ export function AdminDashboardShell() {
   const [bulkBanIds, setBulkBanIds] = useState<string[]>([]);
   const [modalRole, setModalRole] = useState<AdminRole>("user");
   const [modalReason, setModalReason] = useState("");
-  const [modalDurationMs, setModalDurationMs] = useState<number>(DURATION_PRESETS[2]!.ms);
+  const [modalDurationMs, setModalDurationMs] = useState<number>(
+    DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000,
+  );
   const [modalBusy, setModalBusy] = useState(false);
 
   const [toast, setToast] = useState<null | { type: "success" | "error"; message: string }>(null);
@@ -1761,7 +1763,7 @@ export function AdminDashboardShell() {
                 setModalTarget(target);
                 setBulkBanIds([]);
                 setModalReason("");
-                setModalDurationMs(DURATION_PRESETS[2]!.ms);
+                setModalDurationMs(DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000);
                 setModal(action);
               }}
               onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
@@ -1772,7 +1774,7 @@ export function AdminDashboardShell() {
                 setModalTarget(null);
                 setBulkBanIds(discordIds);
                 setModalReason("");
-                setModalDurationMs(DURATION_PRESETS[2]!.ms);
+                setModalDurationMs(DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000);
                 setModal("bulk_ban");
               }}
               onExportCsv={exportUsersCsv}

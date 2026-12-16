@@ -1,5 +1,37 @@
-import { getSessionFromRequest } from "./auth.server";
+import { generateState, getSessionFromRequest, parseCookies } from "./auth.server";
+import { buildDiscordAvatarUrl } from "./discord-avatar";
 import { getOptionalSupabaseServer } from "./supabase.server";
+
+const ANILIST_STATE_COOKIE = "nocturia_anilist_oauth_state";
+const IS_PROD = process.env["NODE_ENV"] === "production";
+
+function safeDecodeParam(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+function buildAniListStateCookie(state: string, maxAge: number): string {
+  const parts = [
+    `${ANILIST_STATE_COOKIE}=${state}`,
+    `Max-Age=${maxAge}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+  ];
+  if (IS_PROD) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function redirectWithCookies(location: string, cookies: string[] = []): Response {
+  const headers = new Headers({ Location: location });
+  for (const cookie of cookies) {
+    if (cookie) headers.append("Set-Cookie", cookie);
+  }
+  return new Response(null, { status: 302, headers });
+}
 
 const NO_STORE_HEADERS = {
   "Content-Type": "application/json",
@@ -274,9 +306,7 @@ async function handleReviewsRoutes(request: Request, url: URL): Promise<Response
           anime_cover: animeCover,
           user_id: session.discordId,
           author_name: authorName,
-          author_avatar: session.avatar
-            ? `https://cdn.discordapp.com/avatars/${session.discordId}/${session.avatar}.png?size=128`
-            : null,
+          author_avatar: buildDiscordAvatarUrl(session.discordId, session.avatar, 128),
           rating,
           title,
           body,
@@ -313,7 +343,7 @@ async function handleReviewsRoutes(request: Request, url: URL): Promise<Response
       animeCover,
       userId,
       authorName,
-      authorAvatar: null,
+      authorAvatar: session ? buildDiscordAvatarUrl(session.discordId, session.avatar, 128) : null,
       rating,
       title,
       body,
@@ -335,6 +365,9 @@ async function handleReviewsRoutes(request: Request, url: URL): Promise<Response
       return jsonResponse({ ok: true, review: memoryReviews[existingIdx] });
     }
     memoryReviews.unshift(review);
+    if (memoryReviews.length > 300) {
+      memoryReviews.length = 300;
+    }
     return jsonResponse({ ok: true, review }, 201);
   }
 
@@ -342,7 +375,8 @@ async function handleReviewsRoutes(request: Request, url: URL): Promise<Response
   const helpfulMatch = path.match(/^\/api\/reviews\/([^/]+)\/helpful$/);
   if (request.method === "POST" && helpfulMatch) {
     if (!isSameOriginMutation(request)) return errorResponse("Requête refusée", 403);
-    const reviewId = decodeURIComponent(helpfulMatch[1]!);
+    const reviewId = safeDecodeParam(helpfulMatch[1]!);
+    if (!reviewId) return errorResponse("Identifiant d'avis invalide", 400);
     const voterKey = session?.discordId ?? "guest";
 
     if (supabase && session) {
@@ -401,9 +435,11 @@ async function handleReviewsRoutes(request: Request, url: URL): Promise<Response
   const deleteMatch = path.match(/^\/api\/reviews\/([^/]+)$/);
   if (request.method === "DELETE" && deleteMatch) {
     if (!isSameOriginMutation(request)) return errorResponse("Requête refusée", 403);
-    const reviewId = decodeURIComponent(deleteMatch[1]!);
+    if (!session) return errorResponse("Connexion requise pour supprimer un avis.", 401);
+    const reviewId = safeDecodeParam(deleteMatch[1]!);
+    if (!reviewId) return errorResponse("Identifiant d'avis invalide", 400);
 
-    if (supabase && session) {
+    if (supabase) {
       try {
         const { error } = await supabase
           .from("anime_reviews")
@@ -418,6 +454,9 @@ async function handleReviewsRoutes(request: Request, url: URL): Promise<Response
 
     const idx = memoryReviews.findIndex((r) => r.id === reviewId);
     if (idx < 0) return errorResponse("Avis introuvable", 404);
+    if (memoryReviews[idx]!.userId !== session.discordId) {
+      return errorResponse("Vous ne pouvez supprimer que vos propres avis.", 403);
+    }
     memoryReviews.splice(idx, 1);
     return jsonResponse({ ok: true });
   }
@@ -604,6 +643,9 @@ async function handleAniListSyncRoutes(request: Request, url: URL): Promise<Resp
 
   // GET /api/anilist-sync/oauth/start
   if (request.method === "GET" && path === "/api/anilist-sync/oauth/start") {
+    if (!session) {
+      return redirectWithCookies(`${url.origin}/connexion`);
+    }
     const clientId = process.env["ANILIST_CLIENT_ID"]?.trim();
     if (!clientId) {
       return errorResponse(
@@ -614,24 +656,36 @@ async function handleAniListSyncRoutes(request: Request, url: URL): Promise<Resp
     const redirectUri =
       process.env["ANILIST_REDIRECT_URI"]?.trim() ||
       `${url.origin}/api/anilist-sync/oauth/callback`;
+    const state = generateState();
     const authUrl = new URL("https://anilist.co/api/v2/oauth/authorize");
     authUrl.searchParams.set("client_id", clientId);
     authUrl.searchParams.set("redirect_uri", redirectUri);
     authUrl.searchParams.set("response_type", "code");
-    return Response.redirect(authUrl.toString(), 302);
+    authUrl.searchParams.set("state", state);
+    return redirectWithCookies(authUrl.toString(), [buildAniListStateCookie(state, 600)]);
   }
 
   // GET /api/anilist-sync/oauth/callback
   if (request.method === "GET" && path === "/api/anilist-sync/oauth/callback") {
     const code = url.searchParams.get("code");
+    const state = url.searchParams.get("state");
+    const cookies = parseCookies(request.headers.get("cookie"));
+    const storedState = cookies[ANILIST_STATE_COOKIE];
+    const clearStateCookie = buildAniListStateCookie("", 0);
     const clientId = process.env["ANILIST_CLIENT_ID"]?.trim();
     const clientSecret = process.env["ANILIST_CLIENT_SECRET"]?.trim();
     const redirectUri =
       process.env["ANILIST_REDIRECT_URI"]?.trim() ||
       `${url.origin}/api/anilist-sync/oauth/callback`;
 
+    if (!session) {
+      return redirectWithCookies(`${url.origin}/connexion`, [clearStateCookie]);
+    }
+    if (!state || !storedState || state !== storedState) {
+      return redirectWithCookies(`${url.origin}/ma-liste?anilistError=csrf`, [clearStateCookie]);
+    }
     if (!code || !clientId || !clientSecret) {
-      return Response.redirect(`${url.origin}/ma-liste?anilistError=config`, 302);
+      return redirectWithCookies(`${url.origin}/ma-liste?anilistError=config`, [clearStateCookie]);
     }
     try {
       const tokenRes = await fetch("https://anilist.co/api/v2/oauth/token", {
@@ -647,7 +701,7 @@ async function handleAniListSyncRoutes(request: Request, url: URL): Promise<Resp
       });
       const tokenJson = (await tokenRes.json()) as { access_token?: string };
       if (!tokenJson.access_token) {
-        return Response.redirect(`${url.origin}/ma-liste?anilistError=token`, 302);
+        return redirectWithCookies(`${url.origin}/ma-liste?anilistError=token`, [clearStateCookie]);
       }
       const synced = await fetchAniListMediaList({ accessToken: tokenJson.access_token });
       if (supabase && session) {
@@ -664,12 +718,12 @@ async function handleAniListSyncRoutes(request: Request, url: URL): Promise<Resp
           { onConflict: "user_id" },
         );
       }
-      return Response.redirect(
+      return redirectWithCookies(
         `${url.origin}/ma-liste?anilistSynced=${encodeURIComponent(synced.username)}`,
-        302,
+        [clearStateCookie],
       );
     } catch {
-      return Response.redirect(`${url.origin}/ma-liste?anilistError=sync`, 302);
+      return redirectWithCookies(`${url.origin}/ma-liste?anilistError=sync`, [clearStateCookie]);
     }
   }
 
@@ -767,6 +821,8 @@ async function handleProfileShowcaseRoutes(request: Request, url: URL): Promise<
 
     if (request.method === "PUT") {
       if (!isSameOriginMutation(request)) return errorResponse("Requête refusée", 403);
+      if (!session)
+        return errorResponse("Connexion requise pour modifier les favoris épinglés.", 401);
       let payload: Record<string, unknown>;
       try {
         payload = (await request.json()) as Record<string, unknown>;
@@ -774,17 +830,23 @@ async function handleProfileShowcaseRoutes(request: Request, url: URL): Promise<
         return errorResponse("Corps JSON invalide", 400);
       }
       const targetProfileId = String(payload["profileId"] ?? profileId).trim();
+      if (!targetProfileId) return errorResponse("Identifiant de profil requis.", 400);
       const rawIds = Array.isArray(payload["pinnedAnimeIds"]) ? payload["pinnedAnimeIds"] : [];
       const cleanIds = [
         ...new Set(rawIds.map(positiveInt).filter((n): n is number => n !== null)),
       ].slice(0, 5);
 
-      if (targetProfileId) {
-        memoryPinnedByProfile.set(targetProfileId, cleanIds);
-      }
-
-      if (supabase && session && targetProfileId) {
+      if (supabase) {
         try {
+          const { data: ownedProfile } = await supabase
+            .from("profiles")
+            .select("id")
+            .eq("id", targetProfileId)
+            .eq("user_id", session.discordId)
+            .maybeSingle();
+          if (!ownedProfile?.id) {
+            return errorResponse("Profil introuvable ou non autorisé.", 403);
+          }
           await supabase
             .from("profiles")
             .update({ pinned_anime_ids: cleanIds, updated_at: new Date().toISOString() })
@@ -794,6 +856,8 @@ async function handleProfileShowcaseRoutes(request: Request, url: URL): Promise<
           // Ignore si colonne pas encore migrée
         }
       }
+
+      memoryPinnedByProfile.set(targetProfileId, cleanIds);
       return jsonResponse({ ok: true, pinnedAnimeIds: cleanIds });
     }
   }

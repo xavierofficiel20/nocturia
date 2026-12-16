@@ -103,21 +103,21 @@ export function SiteConfigProvider({
       if (!data || !mountedRef.current || seq !== requestSeqRef.current) return;
 
       setSiteStatus({
-        isLocked: Boolean(data.isLocked),
-        reasonType: typeof data.reasonType === "string" ? data.reasonType : "maintenance",
+        isLocked: Boolean(data["isLocked"]),
+        reasonType: typeof data["reasonType"] === "string" ? data["reasonType"] : "maintenance",
         reasonTitle:
-          typeof data.reasonTitle === "string" ? data.reasonTitle : "Site en maintenance",
+          typeof data["reasonTitle"] === "string" ? data["reasonTitle"] : "Site en maintenance",
         reasonMessage:
-          typeof data.reasonMessage === "string"
-            ? data.reasonMessage
+          typeof data["reasonMessage"] === "string"
+            ? data["reasonMessage"]
             : "Nocturia est temporairement indisponible.",
-        updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : null,
+        updatedAt: typeof data["updatedAt"] === "string" ? data["updatedAt"] : null,
       });
 
-      if (data.siteConfig && typeof data.siteConfig === "object") {
+      if (data["siteConfig"] && typeof data["siteConfig"] === "object") {
         setSiteConfig({
           ...DEFAULT_PUBLIC_SITE_CONFIG,
-          ...(data.siteConfig as Partial<PublicSiteConfig>),
+          ...(data["siteConfig"] as Partial<PublicSiteConfig>),
         });
       }
       setLoaded(true);

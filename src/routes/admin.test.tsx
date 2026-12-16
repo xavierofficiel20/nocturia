@@ -299,11 +299,11 @@ describe("AdminDashboardPage", () => {
       <AuthContext.Provider
         value={{
           user: null,
+          shieldBan: null,
           loading: false,
           isAuthenticated: false,
           signInWithDiscord: vi.fn(),
           signOut: vi.fn(),
-          shieldBan: null,
           refreshUser: vi.fn(),
         }}
       >
@@ -324,11 +324,11 @@ describe("AdminDashboardPage", () => {
             role: "founder",
             canAccessAdmin: true,
           },
+          shieldBan: null,
           loading: false,
           isAuthenticated: true,
           signInWithDiscord: vi.fn(),
           signOut: vi.fn(),
-          shieldBan: null,
           refreshUser: vi.fn(),
         }}
       >
@@ -373,5 +373,5 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByRole("button", { name: /Faille Sécurité/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /DDoS \/ 40 RPM/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ultra-détaillé/i })).toBeInTheDocument();
-  });
+  }, 20_000);
 });

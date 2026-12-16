@@ -234,9 +234,10 @@ export function AdminUsersSection({
     setShieldBusy(true);
     try {
       const durationHours = manualHours === "permanent" ? null : Number(manualHours);
+      const trimmedReason = manualReason.trim();
       await onBanIp({
         ip: manualIp.trim(),
-        reason: manualReason.trim() || undefined,
+        ...(trimmedReason ? { reason: trimmedReason } : {}),
         durationHours: durationHours && Number.isFinite(durationHours) ? durationHours : null,
       });
       setManualIp("");

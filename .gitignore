@@ -21,6 +21,14 @@ dist-ssr
 .wrangler/
 .dev.vars
 
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Playwright MCP debug dumps
+.playwright-mcp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

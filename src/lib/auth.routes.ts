@@ -36,6 +36,15 @@ function jsonResponse(data: unknown, status = 200, headers: Record<string, strin
   });
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function htmlResponse(html: string, status = 200): Response {
   return new Response(html, {
     status,
@@ -91,7 +100,7 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
       details: `Autorisation Discord refusée : ${errorDescription || error}`,
     });
     return htmlResponse(
-      `<h1>Erreur d'authentification Discord</h1><p>${errorDescription || error}</p><a href="/connexion">Réessayer</a>`,
+      `<h1>Erreur d'authentification Discord</h1><p>${escapeHtml(errorDescription || error)}</p><a href="/connexion">Réessayer</a>`,
       400,
     );
   }
@@ -227,7 +236,7 @@ export async function handleAuthMe(request: Request): Promise<Response> {
           username: session.globalName ?? session.username,
           reason: parsed.cleanReason || "Votre compte a été suspendu.",
           bannedBy: "Modération Nocturia",
-          startedAt: bannedAt ?? undefined,
+          ...(bannedAt ? { startedAt: bannedAt } : {}),
           expiresAt: parsed.expiresAt,
           durationLabel: parsed.durationLabel,
           request,

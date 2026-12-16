@@ -50,11 +50,11 @@ export function AdminCommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActiveIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
-    }
+    if (!open) return undefined;
+    setQuery("");
+    setActiveIndex(0);
+    const timer = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {

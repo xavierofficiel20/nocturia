@@ -59,7 +59,7 @@ export function HomeSiteSpaces() {
           <Link
             key={to}
             to={to}
-            search={to === "/outils" ? { tab: undefined } : undefined}
+            {...(to === "/outils" ? { search: { tab: undefined } } : {})}
             className="group relative flex min-h-[220px] flex-col justify-end overflow-hidden rounded-2xl border border-white/[0.1] bg-surface p-5 transition-colors hover:border-primary/45"
           >
             <img

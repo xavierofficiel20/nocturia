@@ -567,11 +567,24 @@ export async function handleWatchRoutes(request: Request): Promise<Response | nu
     if (!supabase) return errorResponse("Base de données non configurée", 503);
     const { data: dbUser, error } = await supabase
       .from("users")
-      .select("is_banned")
+      .select("is_banned, force_logout_at")
       .eq("discord_id", session.discordId)
       .maybeSingle();
     if (error)
       return errorResponse("Erreur vérification suspension", 500, { error: error.message });
+    if (isSessionKicked(session, dbUser?.force_logout_at)) {
+      return new Response(
+        JSON.stringify({ ok: false, authenticated: false, kicked: true, error: "SESSION_KICKED" }),
+        {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "Set-Cookie": createClearSessionCookie(),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
     if (dbUser?.is_banned) return errorResponse("ACCOUNT_BANNED", 403);
   }
   const subPath = path.slice("/api/watch".length);

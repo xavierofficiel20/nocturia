@@ -180,7 +180,9 @@ async function ensureHydrated(options?: { force?: boolean }): Promise<void> {
   if (!options?.force && hydrated && nowMs - lastHydratedAtMs < MODERATION_REFRESH_TTL_MS) {
     return;
   }
-  const { blob, storage } = await loadPersistedModerationBlob({ force: options?.force });
+  const { blob, storage } = await loadPersistedModerationBlob(
+    options?.force !== undefined ? { force: options.force } : undefined,
+  );
   storageMode = storage;
   if (blob) {
     hydrateFromBlob(blob);
@@ -1570,8 +1572,12 @@ export async function recordAiSafetyIncident(params: {
     aiSuspended: shouldSuspendNow,
     suspendedUntil,
     durationLabel,
-    warningCount: level === "warning" ? recentWarningsCount : undefined,
-    warningThreshold: level === "warning" ? AI_WARNING_SUSPENSION_THRESHOLD : undefined,
+    ...(level === "warning"
+      ? {
+          warningCount: recentWarningsCount,
+          warningThreshold: AI_WARNING_SUSPENSION_THRESHOLD,
+        }
+      : {}),
     founderBypass: isFounderProtected,
   })!;
 
@@ -1621,7 +1627,11 @@ export async function liftAiSuspension(params: {
       Boolean(params.discordId || params.clientKey || params.ip) &&
       matchesAiIdentity(
         { discordId: item.discordId, ip: item.ip, key: item.key },
-        { userId: params.discordId, clientKey: params.clientKey, ip: params.ip },
+        {
+          userId: params.discordId ?? null,
+          clientKey: params.clientKey ?? null,
+          ip: params.ip ?? null,
+        },
       );
     if (matchById || matchByIdentity) {
       matchedSuspensions.push(item);
@@ -1633,9 +1643,9 @@ export async function liftAiSuspension(params: {
 
   const keysToReset = new Set<string>(
     buildAiIdentityKeys({
-      userId: params.discordId,
-      clientKey: params.clientKey,
-      ip: params.ip,
+      userId: params.discordId ?? null,
+      clientKey: params.clientKey ?? null,
+      ip: params.ip ?? null,
     }),
   );
   if (params.discordId) keysToReset.add(params.discordId);

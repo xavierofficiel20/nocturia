@@ -202,7 +202,9 @@ export function AdminModerationSection({
   const [accountSearch, setAccountSearch] = useState("");
   const [extendChoiceByAlert, setExtendChoiceByAlert] = useState<Record<string, number>>({});
   const [suspendTarget, setSuspendTarget] = useState<ModerationEvaluation | null>(null);
-  const [suspendDurationMs, setSuspendDurationMs] = useState<number>(DURATION_PRESETS[2]!.ms);
+  const [suspendDurationMs, setSuspendDurationMs] = useState<number>(
+    DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000,
+  );
   const [suspendReason, setSuspendReason] = useState("");
   const [whitelistInput, setWhitelistInput] = useState("");
 
@@ -813,8 +815,8 @@ export function AdminModerationSection({
                       onClick={() =>
                         onLiftAiSuspension({
                           suspensionId: susp.id,
-                          discordId: susp.discordId ?? undefined,
-                          ip: susp.ip ?? undefined,
+                          ...(susp.discordId ? { discordId: susp.discordId } : {}),
+                          ...(susp.ip ? { ip: susp.ip } : {}),
                         })
                       }
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
@@ -1110,7 +1112,10 @@ export function AdminModerationSection({
                   alert.status !== "false_positive" &&
                   alert.status !== "expired";
                 const selectedExtendMs =
-                  extendChoiceByAlert[alert.id] ?? alert.durationMs ?? DURATION_PRESETS[2]!.ms;
+                  extendChoiceByAlert[alert.id] ??
+                  alert.durationMs ??
+                  DURATION_PRESETS[2]?.ms ??
+                  24 * 60 * 60 * 1000;
 
                 return (
                   <article
@@ -1475,7 +1480,9 @@ export function AdminModerationSection({
                                   onClick={() => {
                                     setSuspendTarget(item);
                                     setSuspendDurationMs(
-                                      item.recommendedDurationMs ?? DURATION_PRESETS[2]!.ms,
+                                      item.recommendedDurationMs ??
+                                        DURATION_PRESETS[2]?.ms ??
+                                        24 * 60 * 60 * 1000,
                                     );
                                     setSuspendReason(item.signals.length > 0 ? item.summary : "");
                                   }}

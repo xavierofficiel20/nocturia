@@ -121,7 +121,7 @@ export function TVHeroTrailer({
     return buildStableTrailerEmbedUrl(hero.trailer, {
       muted: true,
       controls: false,
-      origin,
+      ...(origin ? { origin } : {}),
     });
   }, [hero?.trailer, backgroundTrailerAllowed, origin]);
 
@@ -130,7 +130,7 @@ export function TVHeroTrailer({
     return buildStableTrailerEmbedUrl(hero.trailer, {
       muted: false,
       controls: true,
-      origin,
+      ...(origin ? { origin } : {}),
     });
   }, [hero?.trailer, theaterOpen, origin]);
 
@@ -282,6 +282,7 @@ export function TVHeroTrailer({
   // Focus trap & Escape handler for Fullscreen Theater Trailer Modal
   useEffect(() => {
     if (!theaterOpen) return;
+    const triggerEl = theaterTriggerRef.current;
     pushFocusTrap("tv-hero-theater");
     setContextHints([
       { key: "OK", label: "Action" },
@@ -303,7 +304,7 @@ export function TVHeroTrailer({
       popFocusTrap("tv-hero-theater");
       setContextHints(DEFAULT_TV_HINTS);
       window.requestAnimationFrame(() => {
-        theaterTriggerRef.current?.focus({ preventScroll: true });
+        triggerEl?.focus({ preventScroll: true });
       });
     };
   }, [theaterOpen, pushFocusTrap, popFocusTrap, playSound, setContextHints]);
@@ -541,7 +542,7 @@ export function TVHeroTrailer({
                 key={hero?.id ?? "hero-copy"}
                 initial={settings.performanceMode ? false : { opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={settings.performanceMode ? undefined : { opacity: 0, y: -10 }}
+                {...(settings.performanceMode ? {} : { exit: { opacity: 0, y: -10 } })}
                 transition={{ duration: 0.45, ease: CINEMA_EASE }}
                 className="max-w-3xl min-w-0 flex-1"
               >

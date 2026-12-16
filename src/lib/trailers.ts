@@ -153,15 +153,15 @@ export function parseTrailerMessage(raw: unknown): TrailerPlaybackState | null {
 
   // YouTube onStateChange or infoDelivery
   let ytState: number | null = null;
-  if (payload.event === "onStateChange" && typeof payload.info === "number") {
-    ytState = payload.info;
+  if (payload["event"] === "onStateChange" && typeof payload["info"] === "number") {
+    ytState = payload["info"];
   } else if (
-    payload.event === "infoDelivery" &&
-    payload.info &&
-    typeof payload.info === "object" &&
-    typeof (payload.info as Record<string, unknown>).playerState === "number"
+    payload["event"] === "infoDelivery" &&
+    payload["info"] &&
+    typeof payload["info"] === "object" &&
+    typeof (payload["info"] as Record<string, unknown>)["playerState"] === "number"
   ) {
-    ytState = (payload.info as Record<string, unknown>).playerState as number;
+    ytState = (payload["info"] as Record<string, unknown>)["playerState"] as number;
   }
 
   if (ytState !== null) {
@@ -173,7 +173,7 @@ export function parseTrailerMessage(raw: unknown): TrailerPlaybackState | null {
   }
 
   // Dailymotion events
-  const dmEvent = typeof payload.event === "string" ? payload.event : null;
+  const dmEvent = typeof payload["event"] === "string" ? payload["event"] : null;
   if (dmEvent === "playing" || dmEvent === "play") return "playing";
   if (dmEvent === "pause") return "paused";
   if (dmEvent === "waiting") return "buffering";

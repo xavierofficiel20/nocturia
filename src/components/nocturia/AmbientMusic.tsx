@@ -157,16 +157,22 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
     }
   }, [attemptPlay, awaitingGesture, fadeVolumeTo, prefsLoaded, shouldPlay]);
 
+  const toggleButtonRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!shouldPlay || !awaitingGesture) return;
 
-    const unlock = () => {
+    const unlock = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && toggleButtonRef.current?.contains(target)) {
+        return;
+      }
       void attemptPlay();
     };
 
-    window.addEventListener("pointerdown", unlock, { passive: true, once: true });
-    window.addEventListener("keydown", unlock, { passive: true, once: true });
-    window.addEventListener("touchstart", unlock, { passive: true, once: true });
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
 
     return () => {
       window.removeEventListener("pointerdown", unlock);
@@ -176,6 +182,13 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
   }, [attemptPlay, awaitingGesture, shouldPlay]);
 
   const toggleMute = () => {
+    if (!muted && awaitingGesture) {
+      if (!onAnimeSheet) {
+        void attemptPlay();
+      }
+      return;
+    }
+
     const nextMuted = !muted;
     setMuted(nextMuted);
     try {
@@ -245,6 +258,7 @@ export function AmbientMusic({ pathname }: { pathname: string }) {
       </button>
 
       <button
+        ref={toggleButtonRef}
         type="button"
         onClick={toggleMute}
         aria-label={label}
