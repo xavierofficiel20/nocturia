@@ -30,7 +30,10 @@ import type {
 
 import type { BanShieldRecord } from "@/lib/ip-ban";
 
+export type AdminUiMode = "simple" | "expert";
+
 export type AdminWorkspaceId =
+  | "command"
   | "overview"
   | "analytics"
   | "users"
@@ -273,6 +276,7 @@ export const REASON_LABELS: Record<ReasonType, string> = {
 };
 
 export const WORKSPACE_LABELS: Record<AdminWorkspaceId, string> = {
+  command: "Poste de Commandement NOC",
   overview: "Vue d'ensemble",
   analytics: "Analytique complète",
   users: "Utilisateurs & RBAC",

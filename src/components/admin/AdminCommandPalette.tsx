@@ -6,7 +6,12 @@ import {
   type AdminFeature,
   type AdminFeatureValue,
 } from "@/lib/admin-features";
-import { WORKSPACE_LABELS, type AdminUserRow, type AdminWorkspaceId } from "./admin-types";
+import {
+  WORKSPACE_LABELS,
+  type AdminUiMode,
+  type AdminUserRow,
+  type AdminWorkspaceId,
+} from "./admin-types";
 
 interface AdminCommandPaletteProps {
   open: boolean;
@@ -14,6 +19,8 @@ interface AdminCommandPaletteProps {
   users: AdminUserRow[];
   featureValues: Record<string, AdminFeatureValue>;
   isFounder: boolean;
+  uiMode?: AdminUiMode;
+  onToggleUiMode?: () => void;
   onSelectWorkspace: (workspace: AdminWorkspaceId) => void;
   onSelectUser: (discordId: string) => void;
   onToggleFeature: (feature: AdminFeature) => void;
@@ -38,6 +45,8 @@ export function AdminCommandPalette({
   users,
   featureValues,
   isFounder,
+  uiMode,
+  onToggleUiMode,
   onSelectWorkspace,
   onSelectUser,
   onToggleFeature,
@@ -60,6 +69,26 @@ export function AdminCommandPalette({
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
     const result: PaletteItem[] = [];
+
+    if (
+      onToggleUiMode &&
+      (!q || "mode interface simplifié simple complet expert noc basculer".includes(q))
+    ) {
+      result.push({
+        id: "action:toggle_ui_mode",
+        group: "Navigation",
+        title:
+          uiMode === "simple"
+            ? "Basculer vers l'interface Ultra-Complète (Poste NOC)"
+            : "Basculer vers l'interface Ultra-Simplifiée (Essentiel)",
+        subtitle: "Changer instantanément d'interface d'administration (Alt+M)",
+        badge: "Alt+M",
+        onSelect: () => {
+          onToggleUiMode();
+          onClose();
+        },
+      });
+    }
 
     (Object.keys(WORKSPACE_LABELS) as AdminWorkspaceId[]).forEach((ws) => {
       const label = WORKSPACE_LABELS[ws];
@@ -183,6 +212,8 @@ export function AdminCommandPalette({
     users,
     featureValues,
     isFounder,
+    uiMode,
+    onToggleUiMode,
     onSelectWorkspace,
     onSelectUser,
     onToggleFeature,

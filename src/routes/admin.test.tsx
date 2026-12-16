@@ -28,6 +28,7 @@ vi.mock("recharts", async () => {
 
 describe("AdminDashboardPage", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -313,7 +314,7 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByText("Accès réservé")).toBeInTheDocument();
   });
 
-  it("renders full founder dashboard, switches to the 300-feature center, and filters by ID", async () => {
+  it("renders Ultra-Simplified mode by default, switches to Ultra-Complete NOC mode via the toggle button, and switches back", async () => {
     render(
       <AuthContext.Provider
         value={{
@@ -336,11 +337,33 @@ describe("AdminDashboardPage", () => {
       </AuthContext.Provider>,
     );
 
+    // 1. Mode Ultra-Simplifié affiché par défaut
+    expect(screen.getByTestId("admin-simple-view")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getAllByText("420").length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByText("Solo Leveling")).toBeInTheDocument();
+    expect(screen.getByText("Tout fonctionne parfaitement")).toBeInTheDocument();
+    expect(screen.getByText("KiritoTest")).toBeInTheDocument();
+    expect(screen.getAllByText(/Solo Leveling/i).length).toBeGreaterThanOrEqual(1);
 
+    // 2. Bascule en un clic vers le Mode Ultra-Complet (Poste de Commandement NOC)
+    fireEvent.click(screen.getByTestId("admin-mode-toggle"));
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-expert-view")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("admin-mission-control")).toBeInTheDocument();
+    expect(screen.getByText("NOC FLIGHT DECK")).toBeInTheDocument();
+    expect(screen.getAllByText(/Solo Leveling/i).length).toBeGreaterThanOrEqual(1);
+    expect(window.localStorage.getItem("nocturia:admin-ui-mode")).toBe("expert");
+
+    // 3. Test du terminal CLI temps réel intégré au mode Ultra-Complet
+    fireEvent.click(screen.getByRole("button", { name: /TERMINAL CLI/i }));
+    const cliInput = screen.getByPlaceholderText(/Entrez une commande/i);
+    fireEvent.change(cliInput, { target: { value: "status" } });
+    fireEvent.submit(cliInput.closest("form")!);
+    expect(screen.getByText(/MEMBRES=420/i)).toBeInTheDocument();
+
+    // 4. Navigation dans les modules avancés : 300 Fonctions, Audit/Logs, Orchestrateur 22 Agents
     fireEvent.click(screen.getAllByRole("button", { name: /Centre 300 Fonctions/i })[0]!);
     await waitFor(() => {
       expect(screen.getByText(/Centre de contrôle — 300 fonctionnalités/i)).toBeInTheDocument();
@@ -356,7 +379,9 @@ describe("AdminDashboardPage", () => {
       expect(screen.getByRole("button", { name: /Logs du site/i })).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: /Logs du site/i }));
-    expect(screen.getByText("Connexion Discord réussie pour KiritoTest")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Connexion Discord réussie pour KiritoTest").length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Source : Supabase")).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: /Orchestrateur IA/i })[0]!);
@@ -373,5 +398,12 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByRole("button", { name: /Faille Sécurité/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /DDoS \/ 40 RPM/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ultra-détaillé/i })).toBeInTheDocument();
+
+    // 5. Retour en un clic vers l'interface Ultra-Simplifiée
+    fireEvent.click(screen.getByTestId("admin-mode-toggle"));
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-simple-view")).toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem("nocturia:admin-ui-mode")).toBe("simple");
   }, 20_000);
 });

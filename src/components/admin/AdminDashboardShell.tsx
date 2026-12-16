@@ -6,9 +6,11 @@ import {
   Loader2,
   Lock,
   Menu,
+  PanelRight,
   RefreshCw,
   Shield,
   ShieldAlert,
+  Terminal,
   Unlock,
   X,
 } from "lucide-react";
@@ -26,10 +28,12 @@ import { DURATION_PRESETS } from "@/lib/moderation-bot";
 import {
   WORKSPACE_LABELS,
   formatNum,
+  formatUptime,
   type AdminBotId,
   type AdminBotsStatePayload,
   type AdminConfigState,
   type AdminRole,
+  type AdminUiMode,
   type AdminUserDetails,
   type AdminUserRow,
   type AdminWorkspaceId,
@@ -44,7 +48,10 @@ import {
   type SiteStatusState,
   type StatsPayload,
 } from "./admin-types";
+import { AdminModeSwitchButton } from "./AdminModeSwitchButton";
+import { AdminSimpleInterface } from "./AdminSimpleInterface";
 import { AdminSidebar } from "./AdminSidebar";
+import { AdminMissionControlSection } from "./AdminMissionControlSection";
 import { AdminOverviewSection } from "./AdminOverviewSection";
 import { AdminAnalyticsSection } from "./AdminAnalyticsSection";
 import { AdminUsersSection, type UserQuickFilter } from "./AdminUsersSection";
@@ -55,6 +62,34 @@ import { AdminFeatureCenter } from "./AdminFeatureCenter";
 import { AdminAuditSection } from "./AdminAuditSection";
 import { AdminCommandPalette } from "./AdminCommandPalette";
 import { MultiAgentControlCenter } from "./MultiAgentControlCenter";
+import { AdminExpertInspector, type ExpertInspectorTab } from "./AdminExpertInspector";
+import { AdminLiveConsoleDrawer } from "./AdminLiveConsoleDrawer";
+
+const UI_MODE_STORAGE_KEY = "nocturia:admin-ui-mode";
+
+const ORDERED_EXPERT_WORKSPACES: AdminWorkspaceId[] = [
+  "command",
+  "overview",
+  "analytics",
+  "users",
+  "moderation",
+  "agents",
+  "health",
+  "site",
+  "features",
+  "audit",
+];
+
+function readInitialUiMode(fallback: AdminUiMode): AdminUiMode {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const stored = window.localStorage.getItem(UI_MODE_STORAGE_KEY);
+    if (stored === "simple" || stored === "expert") return stored;
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+}
 
 function downloadBlob(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -68,14 +103,24 @@ function downloadBlob(filename: string, content: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function AdminDashboardShell() {
+interface AdminDashboardShellProps {
+  defaultMode?: AdminUiMode;
+}
+
+export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardShellProps = {}) {
   const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
 
-  const [workspace, setWorkspace] = useState<AdminWorkspaceId>("overview");
+  const [uiMode, setUiMode] = useState<AdminUiMode>(() => readInitialUiMode(defaultMode));
+  const [workspace, setWorkspace] = useState<AdminWorkspaceId>("command");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<ExpertInspectorTab>("system");
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleExpanded, setConsoleExpanded] = useState(false);
+
   const [featureFocusQuery, setFeatureFocusQuery] = useState<string>("");
   const [auditSubTab, setAuditSubTab] = useState<"log" | "site_logs" | "diff" | "snowflake">("log");
 
@@ -146,6 +191,31 @@ export function AdminDashboardShell() {
 
   const notify = useCallback((message: string, type: "success" | "error" = "success") => {
     setToast({ message, type });
+  }, []);
+
+  const persistUiMode = useCallback((next: AdminUiMode) => {
+    setUiMode(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(UI_MODE_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  const toggleUiMode = useCallback(() => {
+    setUiMode((prev) => {
+      const next: AdminUiMode = prev === "simple" ? "expert" : "simple";
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(UI_MODE_STORAGE_KEY, next);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -739,15 +809,44 @@ export function AdminDashboardShell() {
   useEffect(() => {
     if (!canAccess) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (configState.values["audit_keyboard_cmdk_enabled"] === false) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        if (configState.values["audit_keyboard_cmdk_enabled"] === false) return;
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+        const key = event.key.toLowerCase();
+        if (key === "m") {
+          event.preventDefault();
+          toggleUiMode();
+          return;
+        }
+        if (key === "c") {
+          event.preventDefault();
+          setConsoleOpen((v) => !v);
+          return;
+        }
+        if (key === "i") {
+          event.preventDefault();
+          setInspectorOpen((v) => !v);
+          return;
+        }
+        if (/^[0-9]$/.test(key)) {
+          event.preventDefault();
+          const idx = key === "0" ? 9 : Number(key) - 1;
+          const targetWs = ORDERED_EXPERT_WORKSPACES[idx];
+          if (targetWs) {
+            persistUiMode("expert");
+            setWorkspace(targetWs);
+          }
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canAccess, configState.values]);
+  }, [canAccess, configState.values, persistUiMode, toggleUiMode]);
 
   useEffect(() => {
     if (!canAccess) return;
@@ -1228,6 +1327,40 @@ export function AdminDashboardShell() {
     notify("Logs du site exportés en CSV.");
   }, [siteLogs, configState.values, notify]);
 
+  const openBanModal = useCallback((target: AdminUserRow) => {
+    setModalTarget(target);
+    setBulkBanIds([]);
+    setModalReason("");
+    setModalDurationMs(DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000);
+    setModal("ban");
+  }, []);
+
+  const openKickModal = useCallback((target: AdminUserRow) => {
+    setModalTarget(target);
+    setBulkBanIds([]);
+    setModalReason("");
+    setModal("kick");
+  }, []);
+
+  const requestRoleChange = useCallback(
+    (target: AdminUserRow, role: AdminRole) => {
+      if (role === "founder" || configState.values["rbac_confirm_role_promotion"] !== false) {
+        setModalTarget(target);
+        setModalRole(role);
+        setModal("role");
+      } else {
+        void applyRole(target, role);
+      }
+    },
+    [applyRole, configState.values],
+  );
+
+  const inspectUserInExpert = useCallback((discordId: string) => {
+    setSelectedDetailsId(discordId);
+    setInspectorTab("member");
+    setInspectorOpen(true);
+  }, []);
+
   const handleRunAction = useCallback(
     (actionKind: string, label?: string) => {
       switch (actionKind) {
@@ -1248,27 +1381,33 @@ export function AdminDashboardShell() {
           void runModerationBotScan();
           break;
         case "run_all_bots":
+          persistUiMode("expert");
           setWorkspace("moderation");
           void runAdminBot("all");
           break;
         case "probe_anilist":
           void runHealth("anilist", true);
+          persistUiMode("expert");
           setWorkspace("health");
           break;
         case "probe_discord":
           void runHealth("discord", true);
+          persistUiMode("expert");
           setWorkspace("health");
           break;
         case "probe_heiwastream":
           void runHealth("heiwastream", true);
+          persistUiMode("expert");
           setWorkspace("health");
           break;
         case "probe_jikan":
           void runHealth("jikan", true);
+          persistUiMode("expert");
           setWorkspace("health");
           break;
         case "probe_db":
           void runHealth("database", true);
+          persistUiMode("expert");
           setWorkspace("health");
           break;
         case "reset_health_history":
@@ -1425,42 +1564,53 @@ export function AdminDashboardShell() {
           })();
           break;
         case "navigate_analytics":
+          persistUiMode("expert");
           setWorkspace("analytics");
           break;
         case "navigate_health":
+          persistUiMode("expert");
           setWorkspace("health");
           break;
         case "navigate_users":
+          persistUiMode("expert");
           setWorkspace("users");
           break;
         case "navigate_site":
+          persistUiMode("expert");
           setWorkspace("site");
           break;
         case "navigate_audit":
+          persistUiMode("expert");
           setAuditSubTab("log");
           setWorkspace("audit");
           break;
         case "open_diff_tool":
+          persistUiMode("expert");
           setAuditSubTab("diff");
           setWorkspace("audit");
           break;
         case "open_snowflake_tool":
+          persistUiMode("expert");
           setAuditSubTab("snowflake");
           setWorkspace("audit");
           break;
         case "filter_banned":
+          persistUiMode("expert");
           setUserQuickFilter("banned");
           setWorkspace("users");
           break;
         case "filter_active24h":
+          persistUiMode("expert");
           setUserQuickFilter("active24h");
           setWorkspace("users");
           break;
         case "filter_staff":
+          persistUiMode("expert");
           setUserQuickFilter("staff");
           setWorkspace("users");
           break;
         case "filter_inactive30d":
+          persistUiMode("expert");
           setUserQuickFilter("inactive30d");
           setWorkspace("users");
           break;
@@ -1496,6 +1646,7 @@ export function AdminDashboardShell() {
       saveSiteStatus,
       runModerationBotScan,
       runAdminBot,
+      persistUiMode,
       navigate,
       notify,
     ],
@@ -1506,6 +1657,9 @@ export function AdminDashboardShell() {
     const ok = health.services.filter((s) => s.ok).length;
     return `${ok}/${health.services.length}`;
   }, [health]);
+
+  const autoRefreshEnabled = configState.values["overview_auto_refresh"] !== false;
+  const autoRefreshSec = Number(configState.values["overview_refresh_interval_sec"] ?? 60);
 
   if (authLoading) {
     return (
@@ -1553,371 +1707,22 @@ export function AdminDashboardShell() {
     );
   }
 
-  return (
-    <div className="flex min-h-screen bg-[#09090d] text-zinc-100">
-      <AdminSidebar
-        workspace={workspace}
-        onSelectWorkspace={(next) => {
-          setWorkspace(next);
-          setFeatureFocusQuery("");
-        }}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-        mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
-        onOpenCommandPalette={() => setPaletteOpen(true)}
-        siteLocked={siteStatus.isLocked}
-        usersCount={stats?.counts.users ?? users.length}
-        moderationUnreadCount={moderation?.stats?.unreadAlerts ?? 0}
-        moderationEnabled={moderation?.config?.enabled ?? true}
-        botsAlertCount={
-          (botsState?.totals?.criticalCount ?? 0) + (botsState?.totals?.warningCount ?? 0)
-        }
-        modifiedFeaturesCount={configState.modifiedCount}
-        totalFeaturesCount={ADMIN_FEATURES.length}
-        auditCount={audit.length}
-        onlineServicesLabel={onlineServicesLabel}
-        currentUser={{
-          username: user.discordUsername || user.username || "Admin",
-          avatar: user.discordAvatarUrl,
-          role: user.role ?? "staff",
-        }}
-        onSignOut={() => void signOut()}
-      />
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#09090d]/95 px-4 backdrop-blur-md lg:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Ouvrir la navigation"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.09] text-zinc-300 lg:hidden"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <div className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="hidden text-zinc-500 sm:inline">Nocturia</span>
-              <span className="hidden text-zinc-700 sm:inline">/</span>
-              <span className="hidden text-zinc-500 md:inline">Administration</span>
-              <span className="hidden text-zinc-700 md:inline">/</span>
-              <h1 className="truncate font-sans text-sm font-semibold tracking-tight text-white">
-                {WORKSPACE_LABELS[workspace]}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="hidden h-8 items-center gap-2 rounded-lg border border-white/[0.09] bg-[#101016] px-2.5 text-xs text-zinc-400 transition-colors hover:border-white/20 hover:text-zinc-200 sm:inline-flex"
-            >
-              <Command className="h-3.5 w-3.5" />
-              <span className="whitespace-nowrap">300 fonctions</span>
-              <kbd className="font-mono text-[10px] text-zinc-500">⌘K</kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                void loadAll();
-                void runHealth(undefined, true);
-              }}
-              disabled={loadingCore || loadingHealth}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#101016] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loadingCore || loadingHealth ? "animate-spin" : ""}`}
-              />
-              <span className="hidden sm:inline">Actualiser</span>
-            </button>
-
-            {isFounder ? (
-              <button
-                type="button"
-                disabled={savingSite}
-                onClick={() => void saveSiteStatus({ isLocked: !siteStatus.isLocked })}
-                className={
-                  siteStatus.isLocked
-                    ? "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-400 px-3 text-xs font-semibold text-black hover:bg-amber-300 disabled:opacity-50"
-                    : "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                }
-              >
-                {siteStatus.isLocked ? (
-                  <Unlock className="h-3.5 w-3.5" />
-                ) : (
-                  <Lock className="h-3.5 w-3.5" />
-                )}
-                <span>{siteStatus.isLocked ? "Rouvrir le site" : "Verrouiller"}</span>
-              </button>
-            ) : null}
-          </div>
-        </header>
-
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 lg:px-6">
-          {(moderation?.stats.unreadAlerts ?? 0) > 0 && workspace !== "moderation" ? (
-            <div
-              role="alert"
-              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/[0.08] px-4 py-3 text-xs text-red-100"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Bot className="h-4 w-4 shrink-0 text-red-400" />
-                <span className="truncate">
-                  <strong className="font-semibold text-white">
-                    {moderation?.stats.unreadAlerts} nouvelle(s) alerte(s) du bot de modération
-                  </strong>
-                  {moderation?.alerts[0]
-                    ? ` — ${moderation.alerts[0].username} (${moderation.alerts[0].riskScore}/100) : ${moderation.alerts[0].summary}`
-                    : ""}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setWorkspace("moderation")}
-                  className="h-7 rounded-lg bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-400"
-                >
-                  Examiner les alertes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleMarkAllModerationRead()}
-                  className="h-7 rounded-lg border border-red-400/30 px-2.5 text-xs text-red-200 hover:bg-red-500/15"
-                >
-                  Marquer lu
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {workspace === "overview" ? (
-            <AdminOverviewSection
-              stats={stats}
-              analytics={analytics}
-              health={health}
-              users={users}
-              audit={audit}
-              moderation={moderation}
-              botsState={botsState}
-              loading={loadingCore}
-              featureValues={configState.values}
-              modifiedFeaturesCount={configState.modifiedCount}
-              totalFeaturesCount={ADMIN_FEATURES.length}
-              onNavigate={setWorkspace}
-              onSelectUser={(id) => {
-                setWorkspace("users");
-                setSelectedDetailsId(id);
-              }}
-              onRunAction={handleRunAction}
-            />
-          ) : null}
-
-          {workspace === "analytics" ? (
-            <AdminAnalyticsSection
-              analytics={analytics}
-              stats={stats}
-              days={analyticsDays}
-              loading={loadingCore}
-              featureValues={configState.values}
-              onChangeDays={(d) => {
-                setAnalyticsDays(d);
-                void fetchAnalytics(d);
-              }}
-              onRefresh={() => void fetchAnalytics(analyticsDays)}
-              onRunAction={handleRunAction}
-            />
-          ) : null}
-
-          {workspace === "users" ? (
-            <AdminUsersSection
-              users={users}
-              banShieldRecords={banShieldRecords}
-              loading={loadingCore}
-              isFounder={isFounder}
-              isOwner={isOwner}
-              currentUserId={user.id}
-              quickFilter={userQuickFilter}
-              onQuickFilterChange={setUserQuickFilter}
-              featureValues={configState.values}
-              selectedDetailsId={selectedDetailsId}
-              selectedDetails={selectedDetails}
-              onSelectUser={setSelectedDetailsId}
-              onRefresh={() => {
-                void fetchUsers();
-                void fetchBanShield();
-              }}
-              onRequestRoleChange={(target, role) => {
-                if (
-                  role === "founder" ||
-                  configState.values["rbac_confirm_role_promotion"] !== false
-                ) {
-                  setModalTarget(target);
-                  setModalRole(role);
-                  setModal("role");
-                } else {
-                  void applyRole(target, role);
-                }
-              }}
-              onRequestModeration={(target, action) => {
-                setModalTarget(target);
-                setBulkBanIds([]);
-                setModalReason("");
-                setModalDurationMs(DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000);
-                setModal(action);
-              }}
-              onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
-              onBanIp={handleBanIp}
-              onLiftBanShield={handleLiftBanShield}
-              onBulkAction={handleBulkAction}
-              onRequestBulkBan={(discordIds) => {
-                setModalTarget(null);
-                setBulkBanIds(discordIds);
-                setModalReason("");
-                setModalDurationMs(DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000);
-                setModal("bulk_ban");
-              }}
-              onExportCsv={exportUsersCsv}
-              onExportJson={(rows) => {
-                downloadBlob(
-                  `nocturia-users-${new Date().toISOString().slice(0, 10)}.json`,
-                  JSON.stringify(rows, null, 2),
-                  "application/json",
-                );
-                notify(`${rows.length} compte(s) exporté(s) en JSON.`);
-              }}
-            />
-          ) : null}
-
-          {workspace === "moderation" ? (
-            <AdminModerationSection
-              moderation={moderation}
-              botsState={botsState}
-              runningBotId={runningBotId}
-              users={users}
-              loading={loadingCore}
-              scanning={scanningModeration}
-              busyAlertId={busyAlertId}
-              savingConfig={savingModerationConfig}
-              isFounder={isFounder}
-              onRunBot={(botId) => void runAdminBot(botId)}
-              onRunScan={(discordId) => void runModerationBotScan(discordId)}
-              onMarkAllRead={() => void handleMarkAllModerationRead()}
-              onAlertAction={(params) => void handleModerationAlertAction(params)}
-              onTimedSuspend={(params) => void handleModerationTimedSuspend(params)}
-              onUnsuspendUser={(discordId) => void handleModerationUnsuspend(discordId)}
-              onLiftAiSuspension={(params) => void handleLiftAiSuspension(params)}
-              onUpdateConfig={(patch) => void handleUpdateModerationConfig(patch)}
-              onInspectUser={(discordId) => {
-                setWorkspace("users");
-                setSelectedDetailsId(discordId);
-              }}
-              onOpenAgents={() => setWorkspace("agents")}
-            />
-          ) : null}
-
-          {workspace === "agents" ? <MultiAgentControlCenter onNotify={notify} /> : null}
-
-          {workspace === "health" ? (
-            <AdminHealthSection
-              health={health}
-              loading={loadingHealth}
-              isFounder={isFounder}
-              featureValues={configState.values}
-              onRunAllProbes={() => void runHealth(undefined, true)}
-              onProbeSingle={(key) => void runHealth(key, true)}
-              onResetHistory={() => handleRunAction("reset_health_history")}
-            />
-          ) : null}
-
-          {workspace === "site" ? (
-            <AdminSiteControlSection
-              isFounder={isFounder}
-              siteStatus={siteStatus}
-              savingSite={savingSite}
-              saveStatus={configSaveStatus}
-              storage={configState.storage}
-              storageError={configState.storageError}
-              featureValues={configState.values}
-              onChangeSiteStatus={setSiteStatus}
-              onSaveSiteStatus={(override) => void saveSiteStatus(override)}
-              onUpdateConfigPatch={(patch) => void updateConfigPatch(patch)}
-            />
-          ) : null}
-
-          {workspace === "features" ? (
-            <AdminFeatureCenter
-              key={featureFocusQuery}
-              featureValues={configState.values}
-              modifiedCount={configState.modifiedCount}
-              activePreset={configState.preset}
-              saveStatus={configSaveStatus}
-              storage={configState.storage}
-              storageError={configState.storageError}
-              isFounder={isFounder}
-              focusedQuery={featureFocusQuery}
-              onUpdateFeature={(key, value) => void updateConfigPatch({ [key]: value })}
-              onApplyPreset={(presetId) => void applyPreset(presetId)}
-              onRunAction={handleRunAction}
-            />
-          ) : null}
-
-          {workspace === "audit" ? (
-            <AdminAuditSection
-              key={auditSubTab}
-              audit={audit}
-              siteLogs={siteLogs}
-              siteLogsSource={siteLogsSource}
-              featureValues={configState.values}
-              isFounder={isFounder}
-              initialSubTab={auditSubTab}
-              onClearAudit={() => handleRunAction("clear_audit")}
-              onExportAuditJson={() => handleRunAction("export_audit_json")}
-              onExportAuditCsv={exportAuditCsv}
-              onRefreshSiteLogs={() => void fetchSiteLogs()}
-              onClearSiteLogs={() => {
-                void (async () => {
-                  const res = await fetch("/api/admin/logs", {
-                    method: "DELETE",
-                    credentials: "include",
-                  });
-                  if (res.ok) {
-                    notify("Logs du site purgés.");
-                    void fetchSiteLogs();
-                    void fetchAudit();
-                  } else {
-                    notify("Action réservée au Fondateur.", "error");
-                  }
-                })();
-              }}
-              onExportSiteLogsJson={() => {
-                downloadBlob(
-                  `nocturia-site-logs-${new Date().toISOString().slice(0, 10)}.json`,
-                  JSON.stringify(siteLogs, null, 2),
-                  "application/json",
-                );
-                notify("Logs du site exportés en JSON.");
-              }}
-              onExportSiteLogsCsv={exportSiteLogsCsv}
-              onExportConfigJson={() => handleRunAction("export_config_json")}
-              onCopyConfigJson={() => handleRunAction("copy_config_json")}
-              onImportConfigPatch={updateConfigPatch}
-              onRevertFeature={(key, defaultValue) =>
-                void updateConfigPatch({ [key]: defaultValue })
-              }
-            />
-          ) : null}
-        </main>
-      </div>
-
+  const sharedOverlays = (
+    <>
       <AdminCommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         users={users}
         featureValues={configState.values}
         isFounder={isFounder}
-        onSelectWorkspace={setWorkspace}
+        uiMode={uiMode}
+        onToggleUiMode={toggleUiMode}
+        onSelectWorkspace={(ws) => {
+          persistUiMode("expert");
+          setWorkspace(ws);
+        }}
         onSelectUser={(discordId) => {
+          persistUiMode("expert");
           setWorkspace("users");
           setSelectedDetailsId(discordId);
         }}
@@ -1929,6 +1734,7 @@ export function AdminDashboardShell() {
         onRunAction={handleRunAction}
         onApplyPreset={(presetId) => void applyPreset(presetId)}
         onFocusFeature={(feature) => {
+          persistUiMode("expert");
           setFeatureFocusQuery(feature.id);
           setWorkspace("features");
         }}
@@ -2113,6 +1919,674 @@ export function AdminDashboardShell() {
           {toast.message}
         </div>
       ) : null}
+    </>
+  );
+
+  /* ==========================================================================
+     INTERFACE 1 : MODE ULTRA-ULTRA SIMPLIFIÉ (Essentiel & Zen)
+     ========================================================================== */
+  if (uiMode === "simple") {
+    return (
+      <>
+        <AdminSimpleInterface
+          mode={uiMode}
+          onToggleMode={toggleUiMode}
+          onOpenExpertWorkspace={(ws) => {
+            persistUiMode("expert");
+            setWorkspace(ws);
+          }}
+          currentUser={{
+            id: user.id,
+            username: user.discordUsername || user.username || "Admin",
+            avatar: user.discordAvatarUrl,
+            role: user.role ?? "staff",
+          }}
+          isFounder={isFounder}
+          stats={stats}
+          analytics={analytics}
+          health={health}
+          users={users}
+          moderation={moderation}
+          siteStatus={siteStatus}
+          featureValues={configState.values}
+          loading={loadingCore || loadingHealth}
+          savingSite={savingSite}
+          scanningModeration={scanningModeration}
+          busyAlertId={busyAlertId}
+          onRefreshAll={() => {
+            void loadAll();
+            void runHealth(undefined, true);
+          }}
+          onToggleSiteLock={(nextLocked) => void saveSiteStatus({ isLocked: nextLocked })}
+          onUpdateConfigPatch={(patch) => void updateConfigPatch(patch)}
+          onToggleModerationBot={(enabled) => void handleUpdateModerationConfig({ enabled })}
+          onResolveAlert={(alertId, action) =>
+            void handleModerationAlertAction({ alertId, action })
+          }
+          onRequestBanUser={openBanModal}
+          onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+          onSignOut={() => void signOut()}
+        />
+        {sharedOverlays}
+      </>
+    );
+  }
+
+  /* ==========================================================================
+     INTERFACE 2 : MODE ULTRA-ULTRA COMPLET & COMPLEXE (Poste de Commandement NOC)
+     ========================================================================== */
+  const workspaceCode = String(
+    Math.max(1, ORDERED_EXPERT_WORKSPACES.indexOf(workspace) + 1),
+  ).padStart(2, "0");
+
+  return (
+    <div
+      data-testid="admin-expert-view"
+      className="nx-admin-expert-canvas flex min-h-screen text-zinc-100"
+    >
+      <AdminSidebar
+        workspace={workspace}
+        onSelectWorkspace={(next) => {
+          setWorkspace(next);
+          setFeatureFocusQuery("");
+        }}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        onSwitchToSimpleMode={() => persistUiMode("simple")}
+        siteLocked={siteStatus.isLocked}
+        usersCount={stats?.counts.users ?? users.length}
+        moderationUnreadCount={moderation?.stats?.unreadAlerts ?? 0}
+        moderationEnabled={moderation?.config?.enabled ?? true}
+        botsAlertCount={
+          (botsState?.totals?.criticalCount ?? 0) + (botsState?.totals?.warningCount ?? 0)
+        }
+        modifiedFeaturesCount={configState.modifiedCount}
+        totalFeaturesCount={ADMIN_FEATURES.length}
+        auditCount={audit.length}
+        onlineServicesLabel={onlineServicesLabel}
+        currentUser={{
+          username: user.discordUsername || user.username || "Admin",
+          avatar: user.discordAvatarUrl,
+          role: user.role ?? "staff",
+        }}
+        onSignOut={() => void signOut()}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Double barre supérieure : Commandes + Ruban Télémétrique NOC */}
+        <header className="sticky top-0 z-30 shrink-0 border-b border-white/[0.08] bg-[#07070b]/95 backdrop-blur-md">
+          <div className="flex h-12 items-center justify-between gap-2 px-3 lg:px-5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Ouvrir la navigation"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-white/[0.1] text-zinc-300 lg:hidden"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="flex min-w-0 items-center gap-2 text-xs">
+                <span className="hidden font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase sm:inline">
+                  NOC // {workspaceCode}
+                </span>
+                <span className="hidden text-zinc-700 sm:inline">/</span>
+                <h1 className="truncate font-sans text-sm font-semibold tracking-tight text-white">
+                  {WORKSPACE_LABELS[workspace]}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Sélecteur d'auto-refresh temps réel */}
+              <div className="hidden items-center rounded-md border border-white/[0.09] bg-[#0c0c12] p-0.5 font-mono text-[10px] xl:inline-flex">
+                <span className="px-1.5 text-zinc-500">POLL</span>
+                {[15, 30, 60].map((sec) => {
+                  const active = autoRefreshEnabled && autoRefreshSec === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() =>
+                        void updateConfigPatch({
+                          overview_auto_refresh: true,
+                          overview_refresh_interval_sec: sec,
+                        })
+                      }
+                      className={`rounded-xs px-1.5 py-0.5 ${
+                        active
+                          ? "bg-primary/25 font-semibold text-primary"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateConfigPatch({ overview_auto_refresh: !autoRefreshEnabled })
+                  }
+                  className={`rounded-xs px-1.5 py-0.5 ${
+                    !autoRefreshEnabled
+                      ? "bg-amber-400/20 font-semibold text-amber-300"
+                      : "text-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  OFF
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="hidden h-8 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0c0c12] px-2.5 text-xs text-zinc-300 transition-colors hover:border-white/20 hover:text-white md:inline-flex"
+              >
+                <Command className="h-3.5 w-3.5 text-primary" />
+                <span className="font-mono text-[11px]">300 clés</span>
+                <kbd className="font-mono text-[10px] text-zinc-500">⌘K</kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConsoleOpen((v) => !v)}
+                aria-label="Basculer la console CLI"
+                title="Console & CLI Temps Réel (Alt+C)"
+                className={`hidden h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px] transition-colors sm:inline-flex ${
+                  consoleOpen
+                    ? "border-primary/45 bg-primary/15 text-primary"
+                    : "border-white/[0.1] bg-[#0c0c12] text-zinc-300 hover:border-white/20 hover:text-white"
+                }`}
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">CLI</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setInspectorOpen((v) => !v)}
+                aria-label="Basculer l'inspecteur latéral"
+                title="Inspecteur Forensique (Alt+I)"
+                className={`hidden h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px] transition-colors 2xl:inline-flex ${
+                  inspectorOpen
+                    ? "border-white/25 bg-white/[0.08] text-white"
+                    : "border-white/[0.1] bg-[#0c0c12] text-zinc-400 hover:border-white/20 hover:text-white"
+                }`}
+              >
+                <PanelRight className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  void loadAll();
+                  void runHealth(undefined, true);
+                }}
+                disabled={loadingCore || loadingHealth}
+                aria-label="Actualiser toutes les sondes"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.1] bg-[#0c0c12] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingCore || loadingHealth ? "animate-spin" : ""}`}
+                />
+                <span className="hidden xl:inline">Actualiser</span>
+              </button>
+
+              {isFounder ? (
+                <button
+                  type="button"
+                  disabled={savingSite}
+                  onClick={() => void saveSiteStatus({ isLocked: !siteStatus.isLocked })}
+                  className={
+                    siteStatus.isLocked
+                      ? "hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-400 px-2.5 text-xs font-semibold text-black hover:bg-amber-300 disabled:opacity-50 sm:inline-flex"
+                      : "hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.12] bg-[#0c0c12] px-2.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50 sm:inline-flex"
+                  }
+                >
+                  {siteStatus.isLocked ? (
+                    <Unlock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5" />
+                  )}
+                  <span className="hidden lg:inline">
+                    {siteStatus.isLocked ? "Rouvrir le site" : "Verrouiller"}
+                  </span>
+                </button>
+              ) : null}
+
+              <AdminModeSwitchButton mode={uiMode} onToggle={toggleUiMode} size="compact" />
+            </div>
+          </div>
+
+          {/* Ruban Télémétrique Temps Réel NOC */}
+          <div className="no-scrollbar flex h-7 items-center gap-4 overflow-x-auto border-t border-white/[0.06] bg-[#050508] px-3 font-mono text-[10px] tabular-nums text-zinc-400 lg:px-5">
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="text-zinc-500">RUNTIME</span>
+              <span className="text-zinc-200">
+                {stats?.server.node ?? "node"} · {formatUptime(stats?.server.uptimeSeconds)}
+              </span>
+            </span>
+
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <span className="text-zinc-500">MEM</span>
+              <span className="text-zinc-200">
+                RSS {stats?.server.memoryMb ?? 0}Mo · Heap {stats?.server.heapUsedMb ?? 0}/
+                {stats?.server.heapTotalMb ?? 0}Mo
+              </span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setWorkspace("health")}
+              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  health?.database.ok ? "bg-emerald-400" : "bg-amber-400"
+                }`}
+              />
+              <span className="text-zinc-500">SUPABASE</span>
+              <span className={health?.database.ok ? "text-emerald-300" : "text-amber-300"}>
+                {health?.database.ok ? `${health.database.latency}ms` : "MEMORY"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorkspace("health")}
+              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
+            >
+              <span className="text-zinc-500">API</span>
+              <span className="text-zinc-200">{onlineServicesLabel} ONLINE</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorkspace("moderation")}
+              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
+            >
+              <span className="text-zinc-500">7-BOTS</span>
+              <span
+                className={
+                  (moderation?.stats.unreadAlerts ?? 0) > 0 ? "text-red-400" : "text-emerald-300"
+                }
+              >
+                {botsState ? `${botsState.totals.okCount} OK` : "READY"} ·{" "}
+                {moderation?.stats.unreadAlerts ?? 0} ALERTE
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorkspace("agents")}
+              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
+            >
+              <span className="text-zinc-500">IA</span>
+              <span className="text-primary">
+                {(analytics?.aiStatus.primaryProvider ?? "NVIDIA").toUpperCase()} ·{" "}
+                {analytics?.aiStatus.toolCount ?? 27}T · {analytics?.aiStatus.rateLimitPerMin ?? 40}
+                RPM
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorkspace("features")}
+              className="inline-flex shrink-0 items-center gap-1.5 hover:text-white"
+            >
+              <span className="text-zinc-500">CFG</span>
+              <span className="text-zinc-200">
+                {configState.modifiedCount}/{ADMIN_FEATURES.length} ·{" "}
+                {configState.preset.toUpperCase()}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        <div className="flex min-w-0 flex-1">
+          <main className="mx-auto w-full max-w-[1640px] min-w-0 flex-1 px-3 py-4 lg:px-5">
+            {(moderation?.stats.unreadAlerts ?? 0) > 0 &&
+            workspace !== "moderation" &&
+            workspace !== "command" ? (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/[0.08] px-4 py-2.5 text-xs text-red-100"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Bot className="h-4 w-4 shrink-0 text-red-400" />
+                  <span className="truncate">
+                    <strong className="font-semibold text-white">
+                      {moderation?.stats.unreadAlerts} nouvelle(s) alerte(s) du bot de modération
+                    </strong>
+                    {moderation?.alerts[0]
+                      ? ` — ${moderation.alerts[0].username} (${moderation.alerts[0].riskScore}/100) : ${moderation.alerts[0].summary}`
+                      : ""}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWorkspace("moderation")}
+                    className="h-7 rounded-md bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-400"
+                  >
+                    Examiner les alertes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleMarkAllModerationRead()}
+                    className="h-7 rounded-md border border-red-400/30 px-2.5 text-xs text-red-200 hover:bg-red-500/15"
+                  >
+                    Marquer lu
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {workspace === "command" ? (
+              <AdminMissionControlSection
+                stats={stats}
+                analytics={analytics}
+                analyticsDays={analyticsDays}
+                health={health}
+                users={users}
+                banShieldRecords={banShieldRecords}
+                moderation={moderation}
+                botsState={botsState}
+                runningBotId={runningBotId}
+                siteStatus={siteStatus}
+                featureValues={configState.values}
+                modifiedFeaturesCount={configState.modifiedCount}
+                activePreset={configState.preset}
+                isFounder={isFounder}
+                currentUserId={user.id}
+                loadingCore={loadingCore}
+                loadingHealth={loadingHealth}
+                onNavigate={setWorkspace}
+                onChangeDays={(d) => {
+                  setAnalyticsDays(d);
+                  void fetchAnalytics(d);
+                }}
+                onProbeService={(svc) => void runHealth(svc, true)}
+                onRunBot={(botId) => void runAdminBot(botId)}
+                onUpdateFeature={(key, value) => void updateConfigPatch({ [key]: value })}
+                onApplyPreset={(presetId) => void applyPreset(presetId)}
+                onRunAction={handleRunAction}
+                onUpdateModerationSensitivity={(sensitivity) =>
+                  void handleUpdateModerationConfig({ sensitivity })
+                }
+                onToggleSiteLock={(nextLocked) => void saveSiteStatus({ isLocked: nextLocked })}
+                onInspectUser={inspectUserInExpert}
+                onRequestBanUser={openBanModal}
+                onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+              />
+            ) : null}
+
+            {workspace === "overview" ? (
+              <AdminOverviewSection
+                stats={stats}
+                analytics={analytics}
+                health={health}
+                users={users}
+                audit={audit}
+                moderation={moderation}
+                botsState={botsState}
+                loading={loadingCore}
+                featureValues={configState.values}
+                modifiedFeaturesCount={configState.modifiedCount}
+                totalFeaturesCount={ADMIN_FEATURES.length}
+                onNavigate={setWorkspace}
+                onSelectUser={(id) => {
+                  setWorkspace("users");
+                  setSelectedDetailsId(id);
+                }}
+                onRunAction={handleRunAction}
+              />
+            ) : null}
+
+            {workspace === "analytics" ? (
+              <AdminAnalyticsSection
+                analytics={analytics}
+                stats={stats}
+                days={analyticsDays}
+                loading={loadingCore}
+                featureValues={configState.values}
+                onChangeDays={(d) => {
+                  setAnalyticsDays(d);
+                  void fetchAnalytics(d);
+                }}
+                onRefresh={() => void fetchAnalytics(analyticsDays)}
+                onRunAction={handleRunAction}
+              />
+            ) : null}
+
+            {workspace === "users" ? (
+              <AdminUsersSection
+                users={users}
+                banShieldRecords={banShieldRecords}
+                loading={loadingCore}
+                isFounder={isFounder}
+                isOwner={isOwner}
+                currentUserId={user.id}
+                quickFilter={userQuickFilter}
+                onQuickFilterChange={setUserQuickFilter}
+                featureValues={configState.values}
+                selectedDetailsId={selectedDetailsId}
+                selectedDetails={selectedDetails}
+                onSelectUser={(id) => {
+                  setSelectedDetailsId(id);
+                  if (id) setInspectorTab("member");
+                }}
+                onRefresh={() => {
+                  void fetchUsers();
+                  void fetchBanShield();
+                }}
+                onRequestRoleChange={requestRoleChange}
+                onRequestModeration={(target, action) => {
+                  if (action === "ban") openBanModal(target);
+                  else openKickModal(target);
+                }}
+                onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+                onBanIp={handleBanIp}
+                onLiftBanShield={handleLiftBanShield}
+                onBulkAction={handleBulkAction}
+                onRequestBulkBan={(discordIds) => {
+                  setModalTarget(null);
+                  setBulkBanIds(discordIds);
+                  setModalReason("");
+                  setModalDurationMs(DURATION_PRESETS[2]?.ms ?? 24 * 60 * 60 * 1000);
+                  setModal("bulk_ban");
+                }}
+                onExportCsv={exportUsersCsv}
+                onExportJson={(rows) => {
+                  downloadBlob(
+                    `nocturia-users-${new Date().toISOString().slice(0, 10)}.json`,
+                    JSON.stringify(rows, null, 2),
+                    "application/json",
+                  );
+                  notify(`${rows.length} compte(s) exporté(s) en JSON.`);
+                }}
+              />
+            ) : null}
+
+            {workspace === "moderation" ? (
+              <AdminModerationSection
+                moderation={moderation}
+                botsState={botsState}
+                runningBotId={runningBotId}
+                users={users}
+                loading={loadingCore}
+                scanning={scanningModeration}
+                busyAlertId={busyAlertId}
+                savingConfig={savingModerationConfig}
+                isFounder={isFounder}
+                onRunBot={(botId) => void runAdminBot(botId)}
+                onRunScan={(discordId) => void runModerationBotScan(discordId)}
+                onMarkAllRead={() => void handleMarkAllModerationRead()}
+                onAlertAction={(params) => void handleModerationAlertAction(params)}
+                onTimedSuspend={(params) => void handleModerationTimedSuspend(params)}
+                onUnsuspendUser={(discordId) => void handleModerationUnsuspend(discordId)}
+                onLiftAiSuspension={(params) => void handleLiftAiSuspension(params)}
+                onUpdateConfig={(patch) => void handleUpdateModerationConfig(patch)}
+                onInspectUser={(discordId) => {
+                  setWorkspace("users");
+                  setSelectedDetailsId(discordId);
+                }}
+                onOpenAgents={() => setWorkspace("agents")}
+              />
+            ) : null}
+
+            {workspace === "agents" ? <MultiAgentControlCenter onNotify={notify} /> : null}
+
+            {workspace === "health" ? (
+              <AdminHealthSection
+                health={health}
+                loading={loadingHealth}
+                isFounder={isFounder}
+                featureValues={configState.values}
+                onRunAllProbes={() => void runHealth(undefined, true)}
+                onProbeSingle={(key) => void runHealth(key, true)}
+                onResetHistory={() => handleRunAction("reset_health_history")}
+              />
+            ) : null}
+
+            {workspace === "site" ? (
+              <AdminSiteControlSection
+                isFounder={isFounder}
+                siteStatus={siteStatus}
+                savingSite={savingSite}
+                saveStatus={configSaveStatus}
+                storage={configState.storage}
+                storageError={configState.storageError}
+                featureValues={configState.values}
+                onChangeSiteStatus={setSiteStatus}
+                onSaveSiteStatus={(override) => void saveSiteStatus(override)}
+                onUpdateConfigPatch={(patch) => void updateConfigPatch(patch)}
+              />
+            ) : null}
+
+            {workspace === "features" ? (
+              <AdminFeatureCenter
+                key={featureFocusQuery}
+                featureValues={configState.values}
+                modifiedCount={configState.modifiedCount}
+                activePreset={configState.preset}
+                saveStatus={configSaveStatus}
+                storage={configState.storage}
+                storageError={configState.storageError}
+                isFounder={isFounder}
+                focusedQuery={featureFocusQuery}
+                onUpdateFeature={(key, value) => void updateConfigPatch({ [key]: value })}
+                onApplyPreset={(presetId) => void applyPreset(presetId)}
+                onRunAction={handleRunAction}
+              />
+            ) : null}
+
+            {workspace === "audit" ? (
+              <AdminAuditSection
+                key={auditSubTab}
+                audit={audit}
+                siteLogs={siteLogs}
+                siteLogsSource={siteLogsSource}
+                featureValues={configState.values}
+                isFounder={isFounder}
+                initialSubTab={auditSubTab}
+                onClearAudit={() => handleRunAction("clear_audit")}
+                onExportAuditJson={() => handleRunAction("export_audit_json")}
+                onExportAuditCsv={exportAuditCsv}
+                onRefreshSiteLogs={() => void fetchSiteLogs()}
+                onClearSiteLogs={() => {
+                  void (async () => {
+                    const res = await fetch("/api/admin/logs", {
+                      method: "DELETE",
+                      credentials: "include",
+                    });
+                    if (res.ok) {
+                      notify("Logs du site purgés.");
+                      void fetchSiteLogs();
+                      void fetchAudit();
+                    } else {
+                      notify("Action réservée au Fondateur.", "error");
+                    }
+                  })();
+                }}
+                onExportSiteLogsJson={() => {
+                  downloadBlob(
+                    `nocturia-site-logs-${new Date().toISOString().slice(0, 10)}.json`,
+                    JSON.stringify(siteLogs, null, 2),
+                    "application/json",
+                  );
+                  notify("Logs du site exportés en JSON.");
+                }}
+                onExportSiteLogsCsv={exportSiteLogsCsv}
+                onExportConfigJson={() => handleRunAction("export_config_json")}
+                onCopyConfigJson={() => handleRunAction("copy_config_json")}
+                onImportConfigPatch={updateConfigPatch}
+                onRevertFeature={(key, defaultValue) =>
+                  void updateConfigPatch({ [key]: defaultValue })
+                }
+              />
+            ) : null}
+          </main>
+
+          <AdminExpertInspector
+            open={inspectorOpen}
+            tab={inspectorTab}
+            onChangeTab={setInspectorTab}
+            onClose={() => setInspectorOpen(false)}
+            stats={stats}
+            analytics={analytics}
+            health={health}
+            configState={configState}
+            moderation={moderation}
+            banShieldRecords={banShieldRecords}
+            users={users}
+            selectedUserId={selectedDetailsId}
+            selectedDetails={selectedDetails}
+            isFounder={isFounder}
+            currentUserId={user.id}
+            onSelectUser={setSelectedDetailsId}
+            onRevertFeature={(key, defaultValue) => void updateConfigPatch({ [key]: defaultValue })}
+            onRunAction={handleRunAction}
+            onNavigate={setWorkspace}
+            onRequestBan={openBanModal}
+            onRequestKick={openKickModal}
+            onRequestRole={requestRoleChange}
+            onUnbanUser={(discordId) => void moderateUser(discordId, "unban")}
+          />
+        </div>
+
+        <AdminLiveConsoleDrawer
+          open={consoleOpen}
+          expanded={consoleExpanded}
+          onToggleOpen={() => setConsoleOpen((v) => !v)}
+          onToggleExpanded={() => setConsoleExpanded((v) => !v)}
+          audit={audit}
+          siteLogs={siteLogs}
+          siteLogsSource={siteLogsSource}
+          stats={stats}
+          health={health}
+          users={users}
+          siteStatus={siteStatus}
+          featureValues={configState.values}
+          isFounder={isFounder}
+          onRefreshLogs={() => {
+            void fetchAudit();
+            void fetchSiteLogs();
+          }}
+          onSelectWorkspace={setWorkspace}
+          onInspectUser={inspectUserInExpert}
+          onRunAction={handleRunAction}
+          onUpdateFeature={(key, value) => void updateConfigPatch({ [key]: value })}
+          onApplyPreset={(presetId) => void applyPreset(presetId)}
+          onSwitchToSimpleMode={() => persistUiMode("simple")}
+        />
+      </div>
+
+      {sharedOverlays}
     </div>
   );
 }
