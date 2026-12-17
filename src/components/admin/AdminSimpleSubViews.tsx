@@ -40,12 +40,33 @@ import {
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  Pie,
+  PieChart,
+  PolarAngleAxis,
+  PolarGrid,
+  Radar,
+  RadarChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  computeAccountFunnel,
+  computeApiLatencyBenchmark,
+  computeBreakdownDonut,
+  computePlatformRadarData,
+  computeTimelineInsights,
+  computeWeekdayActivity,
+  type BreakdownDimension,
+} from "@/lib/admin-analytics-charts";
 import { ADMIN_BOT_DEFINITIONS, type AdminBotId } from "@/lib/admin-bots";
 import {
   ADMIN_DOMAINS,
@@ -60,7 +81,6 @@ import {
 } from "@/lib/admin-features";
 import {
   computeBotFleetSummary,
-  computeLanguageDistribution,
   computeMemoryUsage,
   computeTopAnimeBars,
   type SimpleAdminSectionId,
@@ -977,109 +997,370 @@ function SimpleSecurityView({
 /* ============================================================================
    3. ANALYTIQUE & GRAPHIQUES VISUELS
    ============================================================================ */
+type SimpleChartMode = "area" | "composed" | "bar" | "cumulative";
+
+const SIMPLE_DONUT_COLORS = ["#818cf8", "#34d399", "#38bdf8", "#f59e0b", "#f472b6", "#a78bfa"];
+
+const SIMPLE_TOOLTIP_STYLE = {
+  backgroundColor: "#0e1017",
+  borderColor: "rgba(255,255,255,0.1)",
+  borderRadius: "12px",
+  fontSize: "12px",
+  color: "#f4f4f5",
+};
+
 function SimpleAnalyticsView({
+  stats,
   analytics,
   analyticsDays,
+  health,
   onChangeDays,
-}: Pick<AdminSimpleSubViewProps, "analytics" | "analyticsDays" | "onChangeDays">) {
+}: Pick<
+  AdminSimpleSubViewProps,
+  "stats" | "analytics" | "analyticsDays" | "health" | "onChangeDays"
+>) {
+  const [chartMode, setChartMode] = useState<SimpleChartMode>("composed");
+  const [showRadarTarget, setShowRadarTarget] = useState(true);
+  const [donutDim, setDonutDim] = useState<BreakdownDimension>("status");
+
+  const insights = useMemo(
+    () => computeTimelineInsights(analytics?.timeline),
+    [analytics?.timeline],
+  );
+  const radarData = useMemo(
+    () => computePlatformRadarData(analytics, stats, health),
+    [analytics, stats, health],
+  );
+  const funnelStages = useMemo(() => computeAccountFunnel(analytics, stats), [analytics, stats]);
+  const weekdayData = useMemo(
+    () => computeWeekdayActivity(analytics?.timeline),
+    [analytics?.timeline],
+  );
+  const donutData = useMemo(
+    () => computeBreakdownDonut(analytics, donutDim),
+    [analytics, donutDim],
+  );
+  const latencyData = useMemo(() => computeApiLatencyBenchmark(health), [health]);
   const topWatched = useMemo(
     () => computeTopAnimeBars(analytics?.topWatchedAnime, 6),
     [analytics?.topWatchedAnime],
   );
-  const languages = useMemo(
-    () => computeLanguageDistribution(analytics?.languageBreakdown),
-    [analytics?.languageBreakdown],
-  );
 
-  const timeline = analytics?.timeline ?? [];
   const eng = analytics?.engagement;
   const acc = analytics?.accountHealth;
+  const peakWeekday = useMemo(() => {
+    if (weekdayData.length === 0) return null;
+    return weekdayData.reduce((best, cur) => (cur.avgWatches > best.avgWatches ? cur : best));
+  }, [weekdayData]);
 
   return (
     <div className="space-y-6">
+      {/* Graphique principal multi-modes */}
       <section className="nx-admin-simple-card rounded-3xl p-6">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
-            <h2 className="text-lg font-semibold text-white">Activité & audience</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-lg font-semibold text-white">Activité & audience</h2>
+              {insights.points.length >= 2 ? (
+                <span
+                  className={`font-mono text-xs font-medium tabular-nums ${
+                    insights.trendPct >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {insights.trendPct >= 0 ? `+${insights.trendPct}%` : `${insights.trendPct}%`} sur
+                  la période
+                </span>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-sm text-zinc-400">
-              Évolution des épisodes visionnés et des membres actifs sur la période choisie.
+              Changez de mode graphique pour analyser tendance, moyenne mobile ou cumul.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#090a0f] p-1 text-xs">
-            {[7, 14, 30].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => onChangeDays(d)}
-                className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
-                  analyticsDays === d
-                    ? "bg-white text-zinc-950"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {d} jours
-              </button>
-            ))}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#090a0f] p-1 text-xs">
+              {(
+                [
+                  { id: "composed", label: "Combiné" },
+                  { id: "area", label: "Aires" },
+                  { id: "bar", label: "Barres" },
+                  { id: "cumulative", label: "Cumulatif" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-testid={`simple-chart-mode-${m.id}`}
+                  onClick={() => setChartMode(m.id)}
+                  className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                    chartMode === m.id
+                      ? "bg-white text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#090a0f] p-1 text-xs">
+              {[7, 14, 30].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => onChangeDays(d)}
+                  className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                    analyticsDays === d
+                      ? "bg-white/[0.12] text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {d} j
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         <div className="mt-6 h-64 w-full">
-          {timeline.length > 0 ? (
+          {insights.points.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={timeline} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="simpleWatchesFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#818cf8" stopOpacity={0.34} />
-                    <stop offset="100%" stopColor="#818cf8" stopOpacity={0.02} />
-                  </linearGradient>
-                  <linearGradient id="simpleActiveFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#34d399" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#34d399" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fill: "#71717a", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis tick={{ fill: "#71717a", fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#0e1017",
-                    borderColor: "rgba(255,255,255,0.1)",
-                    borderRadius: "12px",
-                    fontSize: "12px",
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="watches"
-                  name="Épisodes lancés"
-                  stroke="#818cf8"
-                  strokeWidth={2}
-                  fill="url(#simpleWatchesFill)"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="active"
-                  name="Membres actifs"
-                  stroke="#34d399"
-                  strokeWidth={2}
-                  fill="url(#simpleActiveFill)"
-                />
-              </AreaChart>
+              {chartMode === "composed" ? (
+                <ComposedChart
+                  data={insights.points}
+                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    stroke="rgba(255,255,255,0.05)"
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                  {insights.avgDailyWatches > 0 ? (
+                    <ReferenceLine
+                      y={insights.avgDailyWatches}
+                      stroke="rgba(129,140,248,0.45)"
+                      strokeDasharray="4 4"
+                    />
+                  ) : null}
+                  <Bar
+                    dataKey="watches"
+                    name="Épisodes lancés"
+                    fill="#6366f1"
+                    fillOpacity={0.75}
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={32}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="watchesMovingAvg"
+                    name="Moy. mobile 3 j"
+                    stroke="#f59e0b"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="active"
+                    name="Membres actifs"
+                    stroke="#34d399"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
+              ) : chartMode === "area" ? (
+                <AreaChart
+                  data={insights.points}
+                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="simpleWatchesFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#818cf8" stopOpacity={0.34} />
+                      <stop offset="100%" stopColor="#818cf8" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="simpleActiveFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#34d399" stopOpacity={0.28} />
+                      <stop offset="100%" stopColor="#34d399" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    stroke="rgba(255,255,255,0.05)"
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                  <Area
+                    type="monotone"
+                    dataKey="watches"
+                    name="Épisodes lancés"
+                    stroke="#818cf8"
+                    strokeWidth={2}
+                    fill="url(#simpleWatchesFill)"
+                    isAnimationActive={false}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="active"
+                    name="Membres actifs"
+                    stroke="#34d399"
+                    strokeWidth={2}
+                    fill="url(#simpleActiveFill)"
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              ) : chartMode === "bar" ? (
+                <BarChart
+                  data={insights.points}
+                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    stroke="rgba(255,255,255,0.05)"
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                  <Bar
+                    dataKey="watches"
+                    name="Épisodes lancés"
+                    fill="#818cf8"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="active"
+                    name="Membres actifs"
+                    fill="#34d399"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="signups"
+                    name="Inscriptions"
+                    fill="#38bdf8"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              ) : (
+                <AreaChart
+                  data={insights.points}
+                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="simpleCumFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.34} />
+                      <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    stroke="rgba(255,255,255,0.05)"
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                  <Area
+                    type="monotone"
+                    dataKey="cumulativeWatches"
+                    name="Cumul visionnages"
+                    stroke="#38bdf8"
+                    strokeWidth={2}
+                    fill="url(#simpleCumFill)"
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="cumulativeSignups"
+                    name="Cumul inscriptions"
+                    stroke="#f472b6"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              )}
             </ResponsiveContainer>
           ) : (
             <div className="grid h-full place-items-center text-sm text-zinc-500">
               Chargement des courbes d&apos;activité…
             </div>
           )}
+        </div>
+
+        {/* Synthèse de la période */}
+        <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.07] pt-4 sm:grid-cols-4">
+          <div>
+            <p className="text-xs text-zinc-500">Total visionnages</p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-white">
+              {formatNum(insights.totalWatches)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Moyenne / jour</p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-white">
+              {formatNum(insights.avgDailyWatches)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Jour record</p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-indigo-300">
+              {insights.peakDayLabel
+                ? `${insights.peakDayLabel} (${formatNum(insights.peakDayWatches)})`
+                : "—"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Nouvelles inscriptions</p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-emerald-300">
+              +{formatNum(insights.totalSignups)}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -1128,8 +1409,256 @@ function SimpleAnalyticsView({
         </div>
       </div>
 
-      {/* Top animés & Langues / Comptes */}
-      <div className="grid gap-6 md:grid-cols-2">
+      {/* Radar d'équilibre & Entonnoir de rétention */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="nx-admin-simple-card rounded-3xl p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-white">Radar d&apos;équilibre</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Vue synthétique sur 6 indicateurs clés (0 à 100)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRadarTarget((v) => !v)}
+              className={`whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                showRadarTarget
+                  ? "border-indigo-400/40 bg-indigo-500/15 text-indigo-200"
+                  : "border-white/[0.08] bg-[#090a0f] text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Objectif
+            </button>
+          </div>
+
+          <div className="mt-4 h-60 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart data={radarData} outerRadius="72%">
+                <PolarGrid stroke="rgba(255,255,255,0.08)" />
+                <PolarAngleAxis dataKey="axis" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
+                <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                {showRadarTarget ? (
+                  <Radar
+                    name="Objectif"
+                    dataKey="target"
+                    stroke="#71717a"
+                    strokeDasharray="4 3"
+                    fill="#71717a"
+                    fillOpacity={0.08}
+                    isAnimationActive={false}
+                  />
+                ) : null}
+                <Radar
+                  name="Score actuel"
+                  dataKey="score"
+                  stroke="#818cf8"
+                  strokeWidth={2}
+                  fill="#818cf8"
+                  fillOpacity={0.28}
+                  isAnimationActive={false}
+                />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="nx-admin-simple-card rounded-3xl p-6">
+          <h3 className="text-base font-semibold text-white">Entonnoir des membres</h3>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            Passage des comptes inscrits jusqu&apos;à l&apos;activité du jour
+          </p>
+
+          <div className="mt-5 space-y-3.5">
+            {funnelStages.map((stage, idx) => (
+              <div key={stage.id} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-zinc-200">{stage.label}</span>
+                  <div className="flex items-center gap-3 font-mono tabular-nums">
+                    {idx > 0 ? (
+                      <span className="text-zinc-500">{stage.stepConversionPct}% étape</span>
+                    ) : null}
+                    <span className="font-semibold text-white">
+                      {formatNum(stage.count)} ({stage.pctOfTotal}%)
+                    </span>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.max(stage.count > 0 ? 4 : 0, stage.pctOfTotal)}%`,
+                      backgroundColor: stage.color,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {acc ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4 text-xs text-zinc-400">
+              <span>
+                Inactifs (+30 j) :{" "}
+                <strong className="font-mono tabular-nums text-zinc-200">
+                  {formatNum(acc.inactive30d)}
+                </strong>
+              </span>
+              <span>
+                Suspendus :{" "}
+                <strong className="font-mono tabular-nums text-rose-400">
+                  {formatNum(acc.banned)}
+                </strong>
+              </span>
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      {/* Rythme par jour de semaine & Répartition interactive */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="nx-admin-simple-card rounded-3xl p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-white">Rythme de la semaine</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Moyenne des épisodes lancés par jour (Lun – Dim)
+              </p>
+            </div>
+            {peakWeekday && peakWeekday.avgWatches > 0 ? (
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-indigo-300">
+                Pic : {peakWeekday.day}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="mt-4 h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={weekdayData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid
+                  stroke="rgba(255,255,255,0.05)"
+                  strokeDasharray="3 3"
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="day"
+                  tick={{ fill: "#a1a1aa", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis tick={{ fill: "#71717a", fontSize: 11 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                <Bar
+                  dataKey="avgWatches"
+                  name="Moy. visionnages"
+                  radius={[6, 6, 0, 0]}
+                  isAnimationActive={false}
+                >
+                  {weekdayData.map((entry) => (
+                    <Cell
+                      key={entry.day}
+                      fill={peakWeekday && entry.day === peakWeekday.day ? "#818cf8" : "#3f3f46"}
+                    />
+                  ))}
+                </Bar>
+                <Bar
+                  dataKey="avgActive"
+                  name="Moy. actifs"
+                  fill="#34d399"
+                  radius={[6, 6, 0, 0]}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="nx-admin-simple-card rounded-3xl p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-white">Répartition interactive</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Explorez listes, langues ou thèmes en un clic
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#090a0f] p-1 text-xs">
+              {(
+                [
+                  { id: "status", label: "Ma Liste" },
+                  { id: "language", label: "Langues" },
+                  { id: "theme", label: "Thèmes" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`simple-donut-${tab.id}`}
+                  onClick={() => setDonutDim(tab.id)}
+                  className={`whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                    donutDim === tab.id
+                      ? "bg-white text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {donutData.length > 0 ? (
+            <div className="mt-4 grid items-center gap-4 sm:grid-cols-[160px_1fr]">
+              <div className="mx-auto h-44 w-44">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={donutData}
+                      dataKey="value"
+                      nameKey="label"
+                      innerRadius={44}
+                      outerRadius={68}
+                      paddingAngle={3}
+                      stroke="none"
+                      isAnimationActive={false}
+                    >
+                      {donutData.map((slice, idx) => (
+                        <Cell
+                          key={slice.id}
+                          fill={SIMPLE_DONUT_COLORS[idx % SIMPLE_DONUT_COLORS.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-2.5">
+                {donutData.map((slice, idx) => (
+                  <div key={slice.id} className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: SIMPLE_DONUT_COLORS[idx % SIMPLE_DONUT_COLORS.length],
+                        }}
+                      />
+                      <span className="truncate text-zinc-200">{slice.label}</span>
+                    </div>
+                    <span className="shrink-0 font-mono tabular-nums text-zinc-400">
+                      {slice.pct}% · {formatNum(slice.value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="py-12 text-center text-xs text-zinc-500">Aucune donnée disponible.</p>
+          )}
+        </section>
+      </div>
+
+      {/* Top animés & Benchmark latence API */}
+      <div className="grid gap-6 lg:grid-cols-2">
         <section className="nx-admin-simple-card rounded-3xl p-6">
           <h3 className="text-base font-semibold text-white">Animés les plus regardés</h3>
           <p className="mt-0.5 text-xs text-zinc-400">Classement basé sur les lectures récentes</p>
@@ -1155,43 +1684,59 @@ function SimpleAnalyticsView({
         </section>
 
         <section className="nx-admin-simple-card rounded-3xl p-6">
-          <h3 className="text-base font-semibold text-white">Préférences & santé des comptes</h3>
-          <p className="mt-0.5 text-xs text-zinc-400">Langues de lecture et activité globale</p>
-          <div className="mt-5 space-y-4">
-            {languages.map((lang) => (
-              <div key={lang.language} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-white">{lang.language}</span>
-                  <span className="font-mono tabular-nums text-zinc-400">
-                    {lang.pct} % ({formatNum(lang.count)})
-                  </span>
-                </div>
-                <HorizontalMeter pct={lang.pct} tone="primary" />
-              </div>
-            ))}
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-white">Latence API (Actuel vs P95)</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Temps de réponse en millisecondes · seuil SLA 200 ms
+              </p>
+            </div>
+          </div>
 
-            {acc ? (
-              <div className="mt-5 space-y-2.5 border-t border-white/[0.07] pt-4 text-xs">
-                <div className="flex items-center justify-between text-zinc-300">
-                  <span>Actifs ces 7 derniers jours</span>
-                  <span className="font-mono tabular-nums text-emerald-300">
-                    {formatNum(acc.active7d)} / {formatNum(acc.total)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-zinc-300">
-                  <span>Inactifs (+30 jours)</span>
-                  <span className="font-mono tabular-nums text-zinc-400">
-                    {formatNum(acc.inactive30d)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-zinc-300">
-                  <span>Comptes suspendus</span>
-                  <span className="font-mono tabular-nums text-red-400">
-                    {formatNum(acc.banned)}
-                  </span>
-                </div>
+          <div className="mt-4 h-56 w-full">
+            {latencyData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={latencyData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
+                  <CartesianGrid
+                    stroke="rgba(255,255,255,0.05)"
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="shortName"
+                    tick={{ fill: "#a1a1aa", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#71717a", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    unit="ms"
+                  />
+                  <Tooltip contentStyle={SIMPLE_TOOLTIP_STYLE} />
+                  <ReferenceLine y={200} stroke="rgba(244,63,94,0.55)" strokeDasharray="4 4" />
+                  <Bar
+                    dataKey="current"
+                    name="Actuel (ms)"
+                    fill="#34d399"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="p95"
+                    name="P95 (ms)"
+                    fill="#f59e0b"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid h-full place-items-center text-xs text-zinc-500">
+                En attente des mesures de santé API…
               </div>
-            ) : null}
+            )}
           </div>
         </section>
       </div>

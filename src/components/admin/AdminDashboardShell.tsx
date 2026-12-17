@@ -2338,6 +2338,9 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
               <AdminAnalyticsSection
                 analytics={analytics}
                 stats={stats}
+                health={health}
+                users={users}
+                siteLogs={siteLogs}
                 days={analyticsDays}
                 loading={loadingCore}
                 featureValues={configState.values}
