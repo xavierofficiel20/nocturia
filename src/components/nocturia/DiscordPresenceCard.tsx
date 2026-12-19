@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { Check, ChevronDown, Copy, Download, Pause, Play, Terminal, Tv } from "lucide-react";
+import { Pause, Play, RefreshCw, Tv } from "lucide-react";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { SettingSwitchRow } from "@/components/nocturia/SettingsControls";
 import { AuthContext } from "@/lib/auth";
@@ -126,6 +126,7 @@ export function DiscordRichPresenceSettingsPanel() {
   const authCtx = useContext(AuthContext);
   const user = authCtx?.user ?? null;
   const isAuthenticated = Boolean(authCtx?.isAuthenticated && user);
+  const isPresenceAuthorized = Boolean(user?.discordPresenceAuthorized);
   const signInWithDiscord = authCtx?.signInWithDiscord ?? (() => {});
   const { preferences, setDiscordRichPresence, setDiscordRichPresenceShowSynopsis } =
     useThemePreferences();
@@ -135,11 +136,6 @@ export function DiscordRichPresenceSettingsPanel() {
     return window.__NOCTURIA_PRESENCE__ ?? null;
   });
   const [previewTick, setPreviewTick] = useState(0);
-  const [bridgeOpen, setBridgeOpen] = useState(false);
-  const [syncToken, setSyncToken] = useState<string | null>(null);
-  const [tokenLoading, setTokenLoading] = useState(false);
-  const [tokenError, setTokenError] = useState<string | null>(null);
-  const [copiedCommand, setCopiedCommand] = useState(false);
 
   // Écoute les mises à jour en direct si un épisode est déjà en cours de lecture
   useEffect(() => {
@@ -174,41 +170,6 @@ export function DiscordRichPresenceSettingsPanel() {
           // ignore network errors
         });
       }
-    }
-  };
-
-  const handleGenerateToken = async () => {
-    setTokenLoading(true);
-    setTokenError(null);
-    try {
-      const res = await fetch("/api/discord/presence/token", {
-        method: "POST",
-        credentials: "include",
-        headers: { "X-Requested-With": "Nocturia-Client" },
-      });
-      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
-      if (!res.ok || !data.ok || !data.token) {
-        setTokenError(data.error ?? "Impossible de générer le jeton Discord.");
-        return;
-      }
-      setSyncToken(data.token);
-    } catch {
-      setTokenError("Erreur réseau lors de la génération du jeton.");
-    } finally {
-      setTokenLoading(false);
-    }
-  };
-
-  const launchCommand = syncToken ? `node nocturia-discord-rpc.mjs "${syncToken}"` : "";
-
-  const handleCopyCommand = async () => {
-    if (!launchCommand) return;
-    try {
-      await navigator.clipboard.writeText(launchCommand);
-      setCopiedCommand(true);
-      window.setTimeout(() => setCopiedCommand(false), 2000);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
@@ -250,7 +211,7 @@ export function DiscordRichPresenceSettingsPanel() {
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-white/60">
               Affiche automatiquement l&apos;animé et l&apos;épisode que tu regardes sur ton profil
-              Discord lorsque ton compte Discord est connecté.
+              Discord, directement côté serveur et sans rien installer.
             </p>
           </div>
         </div>
@@ -260,16 +221,18 @@ export function DiscordRichPresenceSettingsPanel() {
             "pt-1 font-mono text-xs",
             !preferences.discordRichPresence
               ? "text-white/45"
-              : isAuthenticated
+              : isAuthenticated && isPresenceAuthorized
                 ? "text-emerald-300"
                 : "text-white/60",
           )}
         >
           {!preferences.discordRichPresence
             ? "Désactivée"
-            : isAuthenticated
-              ? `Prête · ${user?.globalName ?? user?.discordUsername ?? "Discord"}`
-              : "Connexion Discord requise"}
+            : isAuthenticated && isPresenceAuthorized
+              ? `Synchronisée · ${user?.globalName ?? user?.discordUsername ?? "Discord"}`
+              : isAuthenticated
+                ? "Autorisation requise"
+                : "Connexion Discord requise"}
         </p>
       </div>
 
@@ -294,7 +257,7 @@ export function DiscordRichPresenceSettingsPanel() {
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#5865f2]/25 bg-[#5865f2]/[0.09] px-4 py-3.5">
               <p className="min-w-0 flex-1 text-xs leading-relaxed text-white/80">
                 Connecte ton compte Discord pour activer automatiquement ta Rich Presence dès que tu
-                lances un épisode.
+                lances un épisode — rien à installer sur ton appareil.
               </p>
               <button
                 type="button"
@@ -305,81 +268,26 @@ export function DiscordRichPresenceSettingsPanel() {
                 Connecter Discord
               </button>
             </div>
-          ) : (
-            <div className="rounded-2xl border border-white/10 bg-black/20">
+          ) : !isPresenceAuthorized ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#5865f2]/25 bg-[#5865f2]/[0.09] px-4 py-3.5">
+              <p className="min-w-0 flex-1 text-xs leading-relaxed text-white/80">
+                Reconnecte ton compte Discord une fois pour accorder la permission d&apos;activité
+                et synchroniser ton profil automatiquement côté serveur.
+              </p>
               <button
                 type="button"
-                onClick={() => setBridgeOpen((o) => !o)}
-                aria-expanded={bridgeOpen}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-medium text-white/85 transition-colors hover:text-white"
+                onClick={signInWithDiscord}
+                className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-[#5865f2] px-4 text-xs font-semibold text-white transition-all hover:bg-[#4752c4] active:scale-[0.98]"
               >
-                <span className="flex items-center gap-2">
-                  <Terminal className="h-3.5 w-3.5 text-[#9aa5ff]" />
-                  Synchroniser avec Discord Desktop (pont RPC local)
-                </span>
-                <ChevronDown
-                  className={cn(
-                    "h-4 w-4 text-white/55 transition-transform duration-200",
-                    bridgeOpen && "rotate-180",
-                  )}
-                />
+                <RefreshCw className="h-3.5 w-3.5" />
+                Autoriser Discord
               </button>
-
-              {bridgeOpen ? (
-                <div className="space-y-3 border-t border-white/[0.08] px-4 py-3.5 text-xs text-white/70">
-                  <p className="leading-relaxed">
-                    Discord exige un pont local sur ton ordinateur pour mettre à jour ton statut
-                    d&apos;activité en temps réel. Télécharge le script léger (aucune dépendance) et
-                    lance-le avec ton jeton personnel :
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href="/api/discord/presence/companion.mjs"
-                      download="nocturia-discord-rpc.mjs"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3.5 text-xs font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.12]"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Télécharger le pont (.mjs)
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateToken()}
-                      disabled={tokenLoading}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#f5f0e6] px-3.5 text-xs font-semibold text-[#111318] transition-all hover:bg-white disabled:opacity-50"
-                    >
-                      {tokenLoading
-                        ? "Génération…"
-                        : syncToken
-                          ? "Régénérer le jeton"
-                          : "Obtenir ma commande"}
-                    </button>
-                  </div>
-
-                  {tokenError ? <p className="text-rose-300">{tokenError}</p> : null}
-
-                  {launchCommand ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/45 p-2.5">
-                      <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-emerald-300">
-                        {launchCommand}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyCommand()}
-                        aria-label="Copier la commande du pont Discord"
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/14 bg-white/[0.06] px-2.5 text-[11px] font-medium text-white/85 hover:bg-white/[0.14]"
-                      >
-                        {copiedCommand ? (
-                          <Check className="h-3 w-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        {copiedCommand ? "Copié" : "Copier"}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
             </div>
+          ) : (
+            <p className="text-xs leading-relaxed text-white/55">
+              Synchronisation 100 % côté serveur active : ton profil Discord se met à jour tout seul
+              dès le début d&apos;un épisode et s&apos;efface dès que tu fermes le lecteur.
+            </p>
           )}
         </div>
 

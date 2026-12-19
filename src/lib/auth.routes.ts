@@ -6,11 +6,15 @@
 import {
   generateState,
   getDiscordAuthUrl,
+  hasDiscordPresenceScope,
   createStateCookie,
   parseCookies,
   createClearStateCookie,
   createSessionCookie,
   createClearSessionCookie,
+  createDiscordOAuthTokenCookie,
+  createClearDiscordOAuthTokenCookie,
+  getDiscordOAuthTokensFromRequest,
   exchangeCodeForToken,
   fetchDiscordUser,
   upsertDiscordUser,
@@ -18,6 +22,7 @@ import {
   getSessionFromRequest,
   getCurrentUser,
   sanitizeSessionPayload,
+  type DiscordOAuthTokenRecord,
 } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { logSiteActivity } from "./site-logger.server";
@@ -25,6 +30,11 @@ import { parseTimedSuspension } from "./moderation-bot";
 import { OWNER_DISCORD_ID } from "./admin-features";
 import { inspectRequestBanShield, observeUserNetwork, registerBanShield } from "./ip-ban.server";
 import { clearDiscordPresenceForUser } from "./discord-presence.routes";
+import {
+  forgetDiscordOAuthToken,
+  getRememberedDiscordOAuthToken,
+  rememberDiscordOAuthToken,
+} from "./discord-headless.server";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -170,10 +180,24 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
     );
   }
 
-  // Créer le cookie de session
-  const sessionCookie = createSessionCookie(discordUser, request);
+  // Stocker les jetons OAuth Discord chiffrés côté serveur pour la Rich Presence automatique
+  const presenceAuthorized = hasDiscordPresenceScope(tokenData.scope);
+  const oauthRecord: DiscordOAuthTokenRecord = {
+    discordId: discordUser.id,
+    accessToken: tokenData.access_token,
+    refreshToken: tokenData.refresh_token ?? "",
+    expiresAt: Date.now() + Math.max(60, Number(tokenData.expires_in) || 3600) * 1000,
+    scope: tokenData.scope ?? "",
+  };
+  rememberDiscordOAuthToken(oauthRecord);
+
+  // Créer le cookie de session + cookie HttpOnly chiffré pour Discord Rich Presence
+  const sessionCookie = createSessionCookie(discordUser, request, {
+    discordPresenceAuthorized: presenceAuthorized,
+  });
+  const oauthTokenCookie = createDiscordOAuthTokenCookie(oauthRecord, request);
   const clearStateCookie = createClearStateCookie();
-  const cookiesToSet = [sessionCookie, clearStateCookie];
+  const cookiesToSet = [sessionCookie, oauthTokenCookie, clearStateCookie];
 
   if (discordUser.id !== OWNER_DISCORD_ID) {
     await observeUserNetwork(request, discordUser.id);
@@ -294,7 +318,19 @@ export async function handleAuthMe(request: Request): Promise<Response> {
       }
     }
 
-    return jsonResponse({ authenticated: Boolean(result.user), user: result.user }, 200, meHeaders);
+    const meUser = result.user
+      ? {
+          ...result.user,
+          discordPresenceAuthorized: Boolean(
+            hasDiscordPresenceScope(
+              getDiscordOAuthTokensFromRequest(request, result.user.discordId)?.scope ??
+                getRememberedDiscordOAuthToken(result.user.discordId)?.scope,
+            ),
+          ),
+        }
+      : null;
+
+    return jsonResponse({ authenticated: Boolean(meUser), user: meUser }, 200, meHeaders);
   } catch (err) {
     console.error("[Auth Routes] Erreur handleAuthMe:", err);
     // En cas d'erreur inattendue, retourner utilisateur null plutôt que 500
@@ -323,7 +359,8 @@ export async function handleAuthLogout(request?: Request): Promise<Response> {
   }
   const session = request ? getSessionFromRequest(request) : null;
   if (session) {
-    clearDiscordPresenceForUser(session.discordId);
+    await clearDiscordPresenceForUser(session.discordId, request);
+    forgetDiscordOAuthToken(session.discordId);
     logSiteActivity({
       category: "auth",
       level: "info",
@@ -336,8 +373,10 @@ export async function handleAuthLogout(request?: Request): Promise<Response> {
       details: `Déconnexion manuelle de ${session.globalName ?? session.username}`,
     });
   }
-  const clearSessionCookie = createClearSessionCookie(request);
-  return jsonResponse({ success: true }, 200, { "Set-Cookie": clearSessionCookie });
+  const headers = new Headers({ "Content-Type": "application/json" });
+  headers.append("Set-Cookie", createClearSessionCookie(request));
+  headers.append("Set-Cookie", createClearDiscordOAuthTokenCookie(request));
+  return new Response(JSON.stringify({ success: true }), { status: 200, headers });
 }
 
 /* ------------------------------------------------------------------ */

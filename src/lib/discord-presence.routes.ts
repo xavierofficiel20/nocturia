@@ -1,14 +1,22 @@
 /* ============================================================================
-  Routes API Discord Rich Presence — Handlers HTTP purs (pour server.ts)
-  - GET    /api/discord/presence               : Lit la présence active (cookie ou Bearer sync token)
-  - POST   /api/discord/presence               : Met à jour la présence en lecture (cookie Discord requis)
-  - DELETE /api/discord/presence               : Efface immédiatement la présence
-  - POST   /api/discord/presence/token         : Génère un jeton HMAC personnel pour le pont Discord Desktop
-  - GET    /api/discord/presence/companion.mjs : Télécharge le pont Node.js zéro-dépendance pour Discord Desktop
+  Routes API Discord Rich Presence — 100 % CÔTÉ SERVEUR (Discord Social SDK)
+  - GET    /api/discord/presence : Lit la présence active de l'utilisateur connecté
+  - POST   /api/discord/presence : Met à jour la présence et l'envoie directement
+                                   sur le profil Discord via Headless Sessions
+  - DELETE /api/discord/presence : Efface immédiatement la présence sur Discord
 ============================================================================ */
 
-import { createHmac, randomBytes, timingSafeEqual } from "crypto";
-import { getSessionFromRequest } from "./auth.server";
+import {
+  createDiscordOAuthTokenCookie,
+  getDiscordOAuthTokensFromRequest,
+  getSessionFromRequest,
+  hasDiscordPresenceScope,
+} from "./auth.server";
+import {
+  deleteDiscordHeadlessPresence,
+  getRememberedDiscordOAuthToken,
+  pushDiscordHeadlessPresence,
+} from "./discord-headless.server";
 import {
   buildDiscordRichPresenceActivity,
   isPresenceExpired,
@@ -18,12 +26,10 @@ import {
   type StoredDiscordPresence,
 } from "./discord-presence";
 
-const TOKEN_PREFIX = "nrpc_";
 const MAX_STORED_PRESENCES = 2_000;
 
 const globalPresenceStore = globalThis as typeof globalThis & {
   __nocturiaDiscordPresences?: Map<string, StoredDiscordPresence>;
-  __nocturiaDiscordRpcSecret?: string;
 };
 
 function getPresenceMap(): Map<string, StoredDiscordPresence> {
@@ -31,15 +37,6 @@ function getPresenceMap(): Map<string, StoredDiscordPresence> {
     globalPresenceStore.__nocturiaDiscordPresences = new Map();
   }
   return globalPresenceStore.__nocturiaDiscordPresences;
-}
-
-function getTokenSigningSecret(): string {
-  const configured = (process.env["SESSION_SECRET"] ?? "").trim();
-  if (configured) return configured;
-  if (!globalPresenceStore.__nocturiaDiscordRpcSecret) {
-    globalPresenceStore.__nocturiaDiscordRpcSecret = randomBytes(32).toString("hex");
-  }
-  return globalPresenceStore.__nocturiaDiscordRpcSecret;
 }
 
 function jsonResponse(
@@ -70,56 +67,6 @@ function isSameOriginMutation(request: Request): boolean {
   } catch {
     return false;
   }
-}
-
-export function createDiscordPresenceSyncToken(discordId: string): string {
-  const cleanId = discordId.trim();
-  const payload = Buffer.from(JSON.stringify({ sub: cleanId, scope: "discord_rpc" })).toString(
-    "base64url",
-  );
-  const sig = createHmac("sha256", getTokenSigningSecret())
-    .update(`discord-rpc:${payload}`)
-    .digest("base64url");
-  return `${TOKEN_PREFIX}${payload}.${sig}`;
-}
-
-export function verifyDiscordPresenceSyncToken(token: string): string | null {
-  if (!token || !token.startsWith(TOKEN_PREFIX)) return null;
-  const raw = token.slice(TOKEN_PREFIX.length);
-  const dotIdx = raw.indexOf(".");
-  if (dotIdx <= 0) return null;
-  const payload = raw.slice(0, dotIdx);
-  const sig = raw.slice(dotIdx + 1);
-  if (!payload || !sig) return null;
-
-  const expected = createHmac("sha256", getTokenSigningSecret())
-    .update(`discord-rpc:${payload}`)
-    .digest("base64url");
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
-      sub?: unknown;
-      scope?: unknown;
-    };
-    if (parsed.scope !== "discord_rpc" || typeof parsed.sub !== "string") return null;
-    const sub = parsed.sub.trim();
-    return /^\d{5,30}$/.test(sub) ? sub : null;
-  } catch {
-    return null;
-  }
-}
-
-function resolveBearerDiscordId(request: Request): string | null {
-  const auth = request.headers.get("authorization") ?? "";
-  if (!auth.toLowerCase().startsWith("bearer ")) return null;
-  const token = auth.slice(7).trim();
-  return verifyDiscordPresenceSyncToken(token);
 }
 
 function pruneExpiredPresences(nowMs = Date.now()) {
@@ -153,201 +100,50 @@ export function getActiveDiscordPresenceForUser(
   return entry;
 }
 
-export function clearDiscordPresenceForUser(discordId: string): void {
+export async function clearDiscordPresenceForUser(
+  discordId: string,
+  request?: Request,
+  fetchImpl?: typeof fetch,
+): Promise<{ setCookie?: string }> {
   getPresenceMap().delete(discordId);
-}
-
-export function buildCompanionBridgeScript(params: { origin: string; clientId: string }): string {
-  const safeOrigin = sanitizePresenceHttpUrl(params.origin) ?? "https://nocturia.app";
-  const safeClientId = /^\d{5,30}$/.test(params.clientId.trim())
-    ? params.clientId.trim()
-    : "1409981197043372164";
-
-  return `#!/usr/bin/env node
-/**
- * Nocturia — Pont Discord Rich Presence (zéro dépendance, Node.js 18+)
- *
- * Affiche automatiquement l'animé que vous regardez sur Nocturia dans votre
- * statut Discord ("Regarde Frieren — S01E01 · La fin de l'aventure").
- *
- * Utilisation :
- *   NOCTURIA_RPC_TOKEN="votre_jeton" node nocturia-discord-rpc.mjs
- *
- * Ou passez le jeton directement en argument :
- *   node nocturia-discord-rpc.mjs "votre_jeton"
- */
-
-import net from "node:net";
-import os from "node:os";
-import path from "node:path";
-import crypto from "node:crypto";
-
-const SITE_ORIGIN = process.env.NOCTURIA_URL || ${JSON.stringify(safeOrigin)};
-const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID || ${JSON.stringify(safeClientId)};
-const SYNC_TOKEN = (process.argv[2] || process.env.NOCTURIA_RPC_TOKEN || "").trim();
-const POLL_MS = 5000;
-
-if (!SYNC_TOKEN) {
-  console.error("[Nocturia RPC] Jeton manquant. Copiez votre commande depuis Paramètres > Lecture > Discord Rich Presence.");
-  process.exit(1);
-}
-
-function getIpcPaths() {
-  if (process.platform === "win32") {
-    return Array.from({ length: 10 }, (_, i) => "\\\\\\\\.\\\\pipe\\\\discord-ipc-" + i);
-  }
-  const base =
-    process.env.XDG_RUNTIME_DIR ||
-    process.env.TMPDIR ||
-    process.env.TMP ||
-    process.env.TEMP ||
-    os.tmpdir();
-  const dirs = [base, path.join(base, "app/com.discordapp.Discord"), path.join(base, "snap.discord")];
-  const paths = [];
-  for (const dir of dirs) {
-    for (let i = 0; i < 10; i += 1) {
-      paths.push(path.join(dir, "discord-ipc-" + i));
-    }
-  }
-  return paths;
-}
-
-function encodeFrame(opcode, payload) {
-  const data = Buffer.from(JSON.stringify(payload), "utf8");
-  const header = Buffer.alloc(8);
-  header.writeInt32LE(opcode, 0);
-  header.writeInt32LE(data.length, 4);
-  return Buffer.concat([header, data]);
-}
-
-function connectDiscordIpc() {
-  return new Promise((resolve, reject) => {
-    const candidates = getIpcPaths();
-    let idx = 0;
-
-    function tryNext() {
-      if (idx >= candidates.length) {
-        reject(new Error("Discord Desktop introuvable. Vérifiez que l'application Discord est ouverte."));
-        return;
-      }
-      const target = candidates[idx++];
-      const socket = net.createConnection(target);
-      let settled = false;
-
-      socket.once("connect", () => {
-        settled = true;
-        socket.write(encodeFrame(0, { v: 1, client_id: DISCORD_CLIENT_ID }));
-        resolve(socket);
-      });
-
-      socket.once("error", () => {
-        socket.destroy();
-        if (!settled) tryNext();
-      });
-    }
-
-    tryNext();
+  const tokenRecord = request ? getDiscordOAuthTokensFromRequest(request, discordId) : null;
+  const result = await deleteDiscordHeadlessPresence({
+    discordId,
+    tokenRecord,
+    ...(fetchImpl ? { fetchImpl } : {}),
   });
-}
-
-function sendActivity(socket, activity) {
-  const payload = {
-    cmd: "SET_ACTIVITY",
-    args: {
-      pid: process.pid,
-      activity: activity
-        ? {
-            type: 3,
-            name: activity.name,
-            details: activity.details,
-            ...(activity.state ? { state: activity.state } : {}),
-            ...(activity.timestamps ? { timestamps: activity.timestamps } : {}),
-            ...(activity.assets ? { assets: activity.assets } : {}),
-            ...(activity.buttons ? { buttons: activity.buttons } : {}),
-          }
-        : null,
-    },
-    nonce: crypto.randomUUID(),
-  };
-  socket.write(encodeFrame(1, payload));
-}
-
-async function fetchLivePresence() {
-  const res = await fetch(new URL("/api/discord/presence", SITE_ORIGIN), {
-    headers: {
-      Authorization: "Bearer " + SYNC_TOKEN,
-      Accept: "application/json",
-    },
-  });
-  if (!res.ok) {
-    throw new Error("HTTP " + res.status);
+  if (result.updatedTokenRecord && request) {
+    return { setCookie: createDiscordOAuthTokenCookie(result.updatedTokenRecord, request) };
   }
-  const data = await res.json();
-  return data && data.active && data.presence ? data.presence.activity : null;
-}
-
-let activeSocket = null;
-let lastSignature = null;
-
-async function ensureSocket() {
-  if (activeSocket && !activeSocket.destroyed) return activeSocket;
-  activeSocket = await connectDiscordIpc();
-  activeSocket.on("close", () => {
-    activeSocket = null;
-    lastSignature = null;
-  });
-  activeSocket.on("error", () => {
-    activeSocket = null;
-    lastSignature = null;
-  });
-  console.log("[Nocturia RPC] Connecté à Discord Desktop.");
-  return activeSocket;
-}
-
-async function tick() {
-  try {
-    const activity = await fetchLivePresence();
-    const signature = JSON.stringify(activity || null);
-    if (signature === lastSignature) return;
-    const socket = await ensureSocket();
-    sendActivity(socket, activity);
-    lastSignature = signature;
-    if (activity) {
-      console.log("[Nocturia RPC] Statut actif : Regarde " + activity.name + " — " + activity.details);
-    } else {
-      console.log("[Nocturia RPC] Lecture terminée — statut Discord effacé.");
-    }
-  } catch (err) {
-    console.warn("[Nocturia RPC] En attente :", err instanceof Error ? err.message : String(err));
-  }
-}
-
-console.log("[Nocturia RPC] Synchronisation démarrée avec " + SITE_ORIGIN);
-void tick();
-setInterval(() => {
-  void tick();
-}, POLL_MS);
-`;
+  return {};
 }
 
 async function handleGetPresence(request: Request): Promise<Response> {
   const session = getSessionFromRequest(request);
-  const bearerDiscordId = session ? null : resolveBearerDiscordId(request);
-  const discordId = session?.discordId ?? bearerDiscordId;
-
-  if (!discordId) {
+  if (!session) {
     return jsonResponse({ ok: false, error: "Non authentifié" }, 401);
   }
 
-  const presence = getActiveDiscordPresenceForUser(discordId);
+  const presence = getActiveDiscordPresenceForUser(session.discordId);
+  const tokenRecord =
+    getDiscordOAuthTokensFromRequest(request, session.discordId) ??
+    getRememberedDiscordOAuthToken(session.discordId);
+
   return jsonResponse({
     ok: true,
     active: Boolean(presence),
     presence,
+    discordSync: {
+      authorized: hasDiscordPresenceScope(tokenRecord?.scope),
+      mode: "server_headless",
+    },
   });
 }
 
-async function handlePostPresence(request: Request): Promise<Response> {
+async function handlePostPresence(
+  request: Request,
+  options?: { fetchImpl?: typeof fetch; applicationId?: string },
+): Promise<Response> {
   if (!isSameOriginMutation(request)) {
     return jsonResponse({ ok: false, error: "Origine non autorisée" }, 403);
   }
@@ -369,8 +165,16 @@ async function handlePostPresence(request: Request): Promise<Response> {
   }
 
   if (body["active"] === false) {
-    clearDiscordPresenceForUser(session.discordId);
-    return jsonResponse({ ok: true, active: false, presence: null });
+    const cleared = await clearDiscordPresenceForUser(
+      session.discordId,
+      request,
+      options?.fetchImpl,
+    );
+    return jsonResponse(
+      { ok: true, active: false, presence: null, discordSync: { synced: true, reason: "ok" } },
+      200,
+      cleared.setCookie ? { "Set-Cookie": cleared.setCookie } : {},
+    );
   }
 
   const animeId = Number(body["animeId"]);
@@ -442,14 +246,44 @@ async function handlePostPresence(request: Request): Promise<Response> {
   pruneExpiredPresences(nowMs);
   getPresenceMap().set(session.discordId, record);
 
-  return jsonResponse({
-    ok: true,
-    active: true,
-    presence: record,
+  // Envoi direct côté serveur vers le profil Discord (API Headless Sessions)
+  const tokenRecord = getDiscordOAuthTokensFromRequest(request, session.discordId);
+  const syncResult = await pushDiscordHeadlessPresence({
+    discordId: session.discordId,
+    activity,
+    tokenRecord,
+    applicationId: options?.applicationId,
+    ...(options?.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
+
+  const extraHeaders: Record<string, string> = {};
+  if (syncResult.updatedTokenRecord) {
+    extraHeaders["Set-Cookie"] = createDiscordOAuthTokenCookie(
+      syncResult.updatedTokenRecord,
+      request,
+    );
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      active: true,
+      presence: record,
+      discordSync: {
+        synced: syncResult.synced,
+        reason: syncResult.reason,
+        ...(syncResult.status ? { status: syncResult.status } : {}),
+      },
+    },
+    200,
+    extraHeaders,
+  );
 }
 
-async function handleDeletePresence(request: Request): Promise<Response> {
+async function handleDeletePresence(
+  request: Request,
+  options?: { fetchImpl?: typeof fetch },
+): Promise<Response> {
   if (!isSameOriginMutation(request)) {
     return jsonResponse({ ok: false, error: "Origine non autorisée" }, 403);
   }
@@ -457,63 +291,25 @@ async function handleDeletePresence(request: Request): Promise<Response> {
   if (!session) {
     return jsonResponse({ ok: false, error: "Non authentifié" }, 401);
   }
-  clearDiscordPresenceForUser(session.discordId);
-  return jsonResponse({ ok: true, active: false, presence: null });
+  const cleared = await clearDiscordPresenceForUser(session.discordId, request, options?.fetchImpl);
+  return jsonResponse(
+    { ok: true, active: false, presence: null, discordSync: { synced: true, reason: "ok" } },
+    200,
+    cleared.setCookie ? { "Set-Cookie": cleared.setCookie } : {},
+  );
 }
 
-async function handleCreateToken(request: Request): Promise<Response> {
-  if (!isSameOriginMutation(request)) {
-    return jsonResponse({ ok: false, error: "Origine non autorisée" }, 403);
-  }
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return jsonResponse({ ok: false, error: "Connexion Discord requise" }, 401);
-  }
-  const token = createDiscordPresenceSyncToken(session.discordId);
-  const url = new URL(request.url);
-  return jsonResponse({
-    ok: true,
-    token,
-    origin: url.origin,
-    clientIdConfigured: Boolean(process.env["DISCORD_CLIENT_ID"]?.trim()),
-  });
-}
-
-function handleGetCompanionScript(request: Request): Response {
-  const url = new URL(request.url);
-  const clientId = (process.env["DISCORD_CLIENT_ID"] ?? "").trim();
-  const script = buildCompanionBridgeScript({
-    origin: url.origin,
-    clientId,
-  });
-  return new Response(script, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/javascript; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="nocturia-discord-rpc.mjs"',
-      "Cache-Control": "no-store",
-    },
-  });
-}
-
-export async function handleDiscordPresenceRoutes(request: Request): Promise<Response | null> {
+export async function handleDiscordPresenceRoutes(
+  request: Request,
+  options?: { fetchImpl?: typeof fetch; applicationId?: string },
+): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
 
   if (path === "/api/discord/presence") {
     if (request.method === "GET") return handleGetPresence(request);
-    if (request.method === "POST") return handlePostPresence(request);
-    if (request.method === "DELETE") return handleDeletePresence(request);
-    return jsonResponse({ ok: false, error: "Méthode non autorisée" }, 405);
-  }
-
-  if (path === "/api/discord/presence/token") {
-    if (request.method === "POST") return handleCreateToken(request);
-    return jsonResponse({ ok: false, error: "Méthode non autorisée" }, 405);
-  }
-
-  if (path === "/api/discord/presence/companion.mjs") {
-    if (request.method === "GET") return handleGetCompanionScript(request);
+    if (request.method === "POST") return handlePostPresence(request, options);
+    if (request.method === "DELETE") return handleDeletePresence(request, options);
     return jsonResponse({ ok: false, error: "Méthode non autorisée" }, 405);
   }
 

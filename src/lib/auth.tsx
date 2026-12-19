@@ -41,6 +41,7 @@ interface UserProfile {
   avatar?: string | null;
   banner?: string | null;
   role?: "founder" | "staff" | "user";
+  discordPresenceAuthorized?: boolean;
   canAccessAdmin?: boolean;
   isBanned?: boolean;
   banReason?: string | null;
@@ -199,6 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             bannerColor?: string | null;
             username?: string;
             role?: "founder" | "staff" | "user";
+            discordPresenceAuthorized?: boolean;
             canAccessAdmin?: boolean;
             isBanned?: boolean;
             banReason?: string | null;
@@ -222,6 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             avatar: resolvedAvatar,
             banner: resolvedBanner,
             role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",
+            discordPresenceAuthorized: Boolean(raw.discordPresenceAuthorized),
             canAccessAdmin: Boolean(raw.canAccessAdmin),
             isBanned: userBanned,
             banReason: typeof raw.banReason === "string" ? raw.banReason : null,

@@ -5,7 +5,14 @@
   - Upsert utilisateur dans Supabase (table `users`)
 ============================================================================ */
 
-import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "crypto";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "./discord-avatar";
 import { isTimedSuspensionExpired } from "./moderation-bot";
@@ -86,6 +93,7 @@ export interface SessionPayload {
   isBanned?: boolean;
   banReason?: string | null;
   bannedAt?: string | null;
+  discordPresenceAuthorized?: boolean;
   canAccessAdmin?: boolean;
   permissions?: {
     canLockSite: boolean;
@@ -95,6 +103,15 @@ export interface SessionPayload {
     canKickUsers: boolean;
     canViewAccountInfo: boolean;
   };
+}
+
+export interface DiscordOAuthTokenRecord {
+  discordId: string;
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number; // unix milliseconds
+  scope: string;
+  headlessSessionToken?: string | undefined;
 }
 
 export interface AuthResult {
@@ -107,9 +124,11 @@ export interface AuthResult {
 /* ------------------------------------------------------------------ */
 
 const SESSION_COOKIE_NAME = "nocturia_session";
+const DISCORD_OAUTH_COOKIE_NAME = "nocturia_discord_oauth";
 const STATE_COOKIE_NAME = "nocturia_oauth_state";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 jours
 const STATE_TTL_SECONDS = 60 * 10; // 10 minutes
+export const DISCORD_OAUTH_DEFAULT_SCOPES = "identify openid sdk.social_layer_presence";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers crypto (HMAC-SHA256)                                       */
@@ -227,13 +246,28 @@ export function parseCookies(cookieHeader: string | null): Record<string, string
 /*  Discord OAuth2                                                     */
 /* ------------------------------------------------------------------ */
 
+export function getDiscordOAuthScopes(): string {
+  const configured = (process.env["DISCORD_OAUTH_SCOPES"] ?? "").trim();
+  return configured || DISCORD_OAUTH_DEFAULT_SCOPES;
+}
+
+export function hasDiscordPresenceScope(scope: string | null | undefined): boolean {
+  if (!scope) return false;
+  const tokens = new Set(scope.trim().split(/\s+/).filter(Boolean));
+  return (
+    tokens.has("sdk.social_layer_presence") ||
+    tokens.has("sdk.social_layer") ||
+    tokens.has("activities.write")
+  );
+}
+
 /** Génère l'URL d'autorisation Discord avec state CSRF */
 export function getDiscordAuthUrl(state: string): string {
   const params = new URLSearchParams({
     client_id: DISCORD_CLIENT_ID,
     redirect_uri: DISCORD_REDIRECT_URI,
     response_type: "code",
-    scope: "identify",
+    scope: getDiscordOAuthScopes(),
     state,
     prompt: "consent",
   });
@@ -278,6 +312,41 @@ export async function exchangeCodeForToken(code: string): Promise<{
   return res.json();
 }
 
+/** Rafraîchit un access_token Discord expiré côté serveur via refresh_token */
+export async function refreshDiscordAccessToken(
+  refreshToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  refresh_token: string;
+  scope: string;
+} | null> {
+  const clientId = (process.env["DISCORD_CLIENT_ID"] ?? DISCORD_CLIENT_ID).trim();
+  const clientSecret = (process.env["DISCORD_CLIENT_SECRET"] ?? DISCORD_CLIENT_SECRET).trim();
+  if (!clientId || !clientSecret || !refreshToken.trim()) return null;
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: "refresh_token",
+    refresh_token: refreshToken.trim(),
+  });
+
+  const res = await fetchImpl("https://discord.com/api/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+  });
+
+  if (!res.ok) {
+    return null;
+  }
+
+  return res.json();
+}
+
 /** Récupère le profil utilisateur Discord avec l'access_token */
 export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser | null> {
   const res = await fetch("https://discord.com/api/v10/users/@me", {
@@ -291,6 +360,66 @@ export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser
   }
 
   return res.json();
+}
+
+function getOAuthCookieEncryptionKey(): Buffer {
+  return createHash("sha256").update(`nocturia-discord-oauth-v1:${getSessionSecret()}`).digest();
+}
+
+/** Chiffre un enregistrement OAuth Discord avec AES-256-GCM pour stockage HttpOnly */
+export function encryptDiscordTokenRecord(record: DiscordOAuthTokenRecord): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", getOAuthCookieEncryptionKey(), iv);
+  const plaintext = Buffer.from(JSON.stringify(record), "utf8");
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
+}
+
+/** Déchiffre et valide un enregistrement OAuth Discord lié à l'utilisateur attendu */
+export function decryptDiscordTokenRecord(
+  encryptedValue: string,
+  expectedDiscordId: string,
+): DiscordOAuthTokenRecord | null {
+  const parts = encryptedValue.split(".");
+  if (parts.length !== 3) return null;
+  const [ivB64, tagB64, dataB64] = parts;
+  if (!ivB64 || !tagB64 || !dataB64) return null;
+
+  try {
+    const iv = Buffer.from(ivB64, "base64url");
+    const tag = Buffer.from(tagB64, "base64url");
+    const ciphertext = Buffer.from(dataB64, "base64url");
+    if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) return null;
+
+    const decipher = createDecipheriv("aes-256-gcm", getOAuthCookieEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+      "utf8",
+    );
+    const parsed = JSON.parse(decrypted) as Partial<DiscordOAuthTokenRecord>;
+    if (
+      !parsed ||
+      typeof parsed.discordId !== "string" ||
+      parsed.discordId !== expectedDiscordId ||
+      typeof parsed.accessToken !== "string" ||
+      typeof parsed.scope !== "string"
+    ) {
+      return null;
+    }
+    return {
+      discordId: parsed.discordId,
+      accessToken: parsed.accessToken,
+      refreshToken: typeof parsed.refreshToken === "string" ? parsed.refreshToken : "",
+      expiresAt: typeof parsed.expiresAt === "number" ? parsed.expiresAt : 0,
+      scope: parsed.scope,
+      ...(typeof parsed.headlessSessionToken === "string" && parsed.headlessSessionToken
+        ? { headlessSessionToken: parsed.headlessSessionToken }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -320,7 +449,11 @@ function resolveSessionCookieSecurity(request?: Request): {
 }
 
 /** Crée un cookie de session signé pour l'utilisateur Discord */
-export function createSessionCookie(user: DiscordUser, request?: Request): string {
+export function createSessionCookie(
+  user: DiscordUser,
+  request?: Request,
+  options?: { discordPresenceAuthorized?: boolean },
+): string {
   const now = Math.floor(Date.now() / 1000);
   const avatarUrl = buildDiscordAvatarUrl(user.id, user.avatar, 256);
   const bannerUrl = buildDiscordBannerUrl(user.id, user.banner, 1024);
@@ -331,6 +464,7 @@ export function createSessionCookie(user: DiscordUser, request?: Request): strin
     avatar: avatarUrl,
     banner: bannerUrl,
     bannerColor: resolveDiscordBannerColor(user),
+    discordPresenceAuthorized: Boolean(options?.discordPresenceAuthorized),
     iat: now * 1000,
     exp: now + SESSION_TTL_SECONDS,
   };
@@ -343,6 +477,45 @@ export function createSessionCookie(user: DiscordUser, request?: Request): strin
     secure: sec.secure,
     sameSite: sec.sameSite,
   });
+}
+
+/** Crée un cookie HttpOnly chiffré AES-256-GCM contenant le jeton OAuth Discord (côté serveur uniquement) */
+export function createDiscordOAuthTokenCookie(
+  record: DiscordOAuthTokenRecord,
+  request?: Request,
+): string {
+  const encrypted = encryptDiscordTokenRecord(record);
+  const sec = resolveSessionCookieSecurity(request);
+  return serializeCookie(DISCORD_OAUTH_COOKIE_NAME, encrypted, {
+    maxAge: SESSION_TTL_SECONDS,
+    path: "/",
+    httpOnly: true,
+    secure: sec.secure,
+    sameSite: sec.sameSite,
+  });
+}
+
+/** Supprime le cookie OAuth Discord */
+export function createClearDiscordOAuthTokenCookie(request?: Request): string {
+  const sec = resolveSessionCookieSecurity(request);
+  return serializeCookie(DISCORD_OAUTH_COOKIE_NAME, "", {
+    maxAge: 0,
+    path: "/",
+    httpOnly: true,
+    secure: sec.secure,
+    sameSite: sec.sameSite,
+  });
+}
+
+/** Extrait et déchiffre les jetons OAuth Discord depuis le cookie HttpOnly */
+export function getDiscordOAuthTokensFromRequest(
+  request: Request,
+  expectedDiscordId: string,
+): DiscordOAuthTokenRecord | null {
+  const cookies = parseCookies(request.headers.get("cookie"));
+  const raw = cookies[DISCORD_OAUTH_COOKIE_NAME];
+  if (!raw) return null;
+  return decryptDiscordTokenRecord(raw, expectedDiscordId);
 }
 
 /** Crée un cookie de state CSRF temporaire */
