@@ -29,9 +29,13 @@ import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "@/lib/discord-avatar";
 import {
   BADGE_RARITY_META,
+  computeEffectiveRankXp,
   computeNocturiaBadges,
+  EPISODE_XP_REWARD,
   getPlayerRank,
   useNocturiaExtras,
+  WEEKLY_STREAK_DAYS,
+  WEEKLY_STREAK_XP_REWARD,
 } from "@/lib/nocturia-extras";
 import { insertMarkdownSnippet, type MarkdownSnippetKind } from "@/lib/profile-markdown";
 import { useProfile, type WatchListEntry, type WatchStatus } from "@/lib/profiles";
@@ -223,9 +227,11 @@ function ProfilPage() {
         watchListCount: watchList.length,
         episodesWatched,
         notesCount,
+        favoritesCount: favoritesList.length,
+        completedCount,
         extras,
       }),
-    [watchList.length, episodesWatched, notesCount, extras],
+    [watchList.length, episodesWatched, notesCount, favoritesList.length, completedCount, extras],
   );
   const unlockedBadges = useMemo(() => allBadges.filter((b) => b.unlocked), [allBadges]);
   const visibleBadges = useMemo(() => {
@@ -239,7 +245,17 @@ function ProfilPage() {
     return sorted;
   }, [allBadges, badgeFilter]);
 
-  const rank = useMemo(() => getPlayerRank(extras.gameStats.totalXp), [extras.gameStats.totalXp]);
+  const effectiveXp = useMemo(
+    () => computeEffectiveRankXp(extras.gameStats.totalXp, episodesWatched),
+    [extras.gameStats.totalXp, episodesWatched],
+  );
+  const rank = useMemo(() => getPlayerRank(effectiveXp), [effectiveXp]);
+  const streakCycleDay = Math.min(
+    WEEKLY_STREAK_DAYS,
+    extras.streakDays > 0 && extras.streakDays % WEEKLY_STREAK_DAYS === 0
+      ? WEEKLY_STREAK_DAYS
+      : extras.streakDays % WEEKLY_STREAK_DAYS,
+  );
 
   const spotlightList = useMemo(() => {
     if (favoritesList.length > 0) return favoritesList.slice(0, 8);
@@ -503,7 +519,7 @@ function ProfilPage() {
                           style={{ width: `${Math.max(4, rank.progressPct)}%` }}
                         />
                       </div>
-                      <div className="mt-2 flex items-center justify-between text-[11px]">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <span
                           className={cn(
                             "font-mono tabular-nums",
@@ -513,6 +529,10 @@ function ProfilPage() {
                           {rank.isMaxRank
                             ? "Rang maximum atteint"
                             : `${rank.xpInLevel} / ${rank.xpForNextLevel} XP`}
+                          <span className="mx-1.5 opacity-50">·</span>+{EPISODE_XP_REWARD} XP / ép.
+                          <span className="mx-1.5 opacity-50">·</span>
+                          Série {streakCycleDay}/{WEEKLY_STREAK_DAYS}j (+
+                          {WEEKLY_STREAK_XP_REWARD.toLocaleString("fr-FR")} XP)
                         </span>
                         <button
                           type="button"

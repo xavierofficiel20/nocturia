@@ -4,19 +4,19 @@ import { computePosterStaggerDelayMs, isPosterMotionDisabled } from "./poster-mo
 
 test("computePosterStaggerDelayMs staggers grid rows one after another and wraps per row", () => {
   assert.equal(computePosterStaggerDelayMs(0), 0);
-  assert.equal(computePosterStaggerDelayMs(1), 55);
-  assert.equal(computePosterStaggerDelayMs(2), 110);
-  assert.equal(computePosterStaggerDelayMs(5), 275);
+  assert.equal(computePosterStaggerDelayMs(1), 90);
+  assert.equal(computePosterStaggerDelayMs(2), 180);
+  assert.equal(computePosterStaggerDelayMs(5), 450);
   // Row 2 restarts cleanly so scrolled rows never lag behind
   assert.equal(computePosterStaggerDelayMs(6), 0);
-  assert.equal(computePosterStaggerDelayMs(7), 55);
+  assert.equal(computePosterStaggerDelayMs(7), 90);
 });
 
 test("computePosterStaggerDelayMs caps horizontal rail stagger cleanly", () => {
   assert.equal(computePosterStaggerDelayMs(0, { mode: "rail" }), 0);
-  assert.equal(computePosterStaggerDelayMs(3, { mode: "rail" }), 195);
-  assert.equal(computePosterStaggerDelayMs(7, { mode: "rail" }), 455);
-  assert.equal(computePosterStaggerDelayMs(14, { mode: "rail" }), 455);
+  assert.equal(computePosterStaggerDelayMs(3, { mode: "rail" }), 300);
+  assert.equal(computePosterStaggerDelayMs(7, { mode: "rail" }), 700);
+  assert.equal(computePosterStaggerDelayMs(14, { mode: "rail" }), 700);
 });
 
 test("computePosterStaggerDelayMs guards invalid indices", () => {

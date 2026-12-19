@@ -277,10 +277,12 @@ export function AnimeGrid({
   items,
   loading,
   ranked,
+  staggerKey,
 }: {
   items: Media[];
   loading?: boolean;
   ranked?: boolean;
+  staggerKey?: string | undefined;
 }) {
   if (loading) {
     return (
@@ -295,7 +297,7 @@ export function AnimeGrid({
     <div className="anime-grid">
       {items.map((m, i) => (
         <AnimeCard
-          key={m.id}
+          key={staggerKey ? `${staggerKey}-${m.id}` : m.id}
           media={m}
           priority={i < 6}
           staggerIndex={i}

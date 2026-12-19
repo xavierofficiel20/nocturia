@@ -138,12 +138,12 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
         type="button"
         aria-label="Fermer la recherche"
         onClick={onClose}
-        className="absolute inset-0 bg-black/52 backdrop-blur-md animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/28 backdrop-blur-sm animate-in fade-in duration-200"
       />
 
-      <div className="relative w-full max-w-xl overflow-hidden rounded-[28px] border border-white/20 bg-[#121624]/62 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-xl overflow-hidden rounded-[28px] border border-white/18 bg-white/[0.08] text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md animate-in fade-in zoom-in-95 duration-200">
         {/* Barre de recherche épurée */}
-        <div className="flex items-center gap-3 border-b border-white/[0.1] px-5">
+        <div className="flex items-center gap-3 border-b border-white/14 px-5">
           <Search className="h-4.5 w-4.5 shrink-0 text-white/65" />
           <input
             ref={inputRef}
@@ -209,7 +209,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                       key={term}
                       type="button"
                       onClick={() => setText(term)}
-                      className="inline-flex h-9 items-center gap-2 rounded-full border border-white/12 bg-white/[0.05] px-3.5 text-xs font-medium text-white/85 transition-all hover:border-white/28 hover:bg-white/[0.12] hover:text-white"
+                      className="inline-flex h-9 items-center gap-2 rounded-full border border-white/18 bg-white/[0.08] px-3.5 text-xs font-medium text-white/90 transition-all hover:border-white/34 hover:bg-white/[0.16] hover:text-white"
                     >
                       <Clock className="h-3.5 w-3.5 text-white/50" />
                       {term}
@@ -295,7 +295,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                       saveRecent(debounced);
                       onClose();
                     }}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/12 bg-white/[0.05] text-xs font-medium text-white/85 transition-all hover:border-white/28 hover:bg-white/[0.12] hover:text-white"
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/18 bg-white/[0.08] text-xs font-medium text-white/90 transition-all hover:border-white/34 hover:bg-white/[0.16] hover:text-white"
                   >
                     Voir tous les résultats pour « {debounced} »
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -307,7 +307,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
         </div>
 
         {/* Rappel clavier minimal sur desktop */}
-        <div className="hidden items-center justify-between border-t border-white/[0.07] px-5 py-2.5 font-mono text-[11px] text-white/45 sm:flex">
+        <div className="hidden items-center justify-between border-t border-white/12 px-5 py-2.5 font-mono text-[11px] text-white/60 sm:flex">
           <span>↑↓ naviguer · ↵ ouvrir</span>
           <span>Échap fermer</span>
         </div>

@@ -1,6 +1,11 @@
 import { getSessionFromRequest } from "./auth.server";
 import { buildDiscordAvatarUrl } from "./discord-avatar";
-import { BADGE_RARITY_META, computeNocturiaBadges, getPlayerRank } from "./nocturia-extras";
+import {
+  BADGE_RARITY_META,
+  computeEffectiveRankXp,
+  computeNocturiaBadges,
+  getPlayerRank,
+} from "./nocturia-extras";
 import { getMemoryPinnedForProfile } from "./pro-features.routes";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { resolvePinnedTopFive, type TasteEntry } from "./taste-compatibility";
@@ -349,8 +354,7 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
       ],
     );
 
-    const totalXp = Math.max(0, Number(arcadeRes.data?.total_xp) || 0);
-    const rank = getPlayerRank(totalXp);
+    const storedXp = Math.max(0, Number(arcadeRes.data?.total_xp) || 0);
 
     const cleanScores: Record<string, number> = {};
     if (
@@ -370,6 +374,12 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
       (sum, row) => sum + Math.max(0, Number(row.episode) || 0),
       0,
     );
+    const favoritesCount = watchRows.filter(
+      (row) => Boolean(row.is_favorite) || row.status === "Favoris",
+    ).length;
+    const completedCount = watchRows.filter((row) => row.status === "Terminés").length;
+    const totalXp = computeEffectiveRankXp(storedXp, episodesWatched);
+    const rank = getPlayerRank(totalXp);
 
     const collections = (collectionsRes.data ?? []).map((col) => {
       const items = Array.isArray(col.custom_collection_items)
@@ -388,6 +398,8 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
       watchListCount: watchRows.length,
       episodesWatched,
       notesCount: 0,
+      favoritesCount,
+      completedCount,
       extras: {
         recentlyViewed: [],
         tagsByAnime: {},

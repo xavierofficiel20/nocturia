@@ -49,6 +49,7 @@ import { AnimeGrid } from "@/components/nocturia/AnimeCard";
 import { Pagination } from "@/components/nocturia/Pagination";
 import { isBlockedAdultSearchQuery } from "@/lib/content-safety";
 import { CINEMA_EASE, CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { computePosterStaggerDelayMs } from "@/lib/poster-motion";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { openComparatorModal, toggleCompareAnime, useNocturiaExtras } from "@/lib/nocturia-extras";
@@ -90,7 +91,7 @@ const MIN_SCORE_OPTIONS = [
 ] as const;
 
 const GLASS_PILL =
-  "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-white/14 bg-white/[0.06] px-4 text-xs font-medium text-white/85 backdrop-blur-md transition-all hover:border-white/30 hover:bg-white/[0.13] hover:text-white active:scale-[0.98]";
+  "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-white/18 bg-white/[0.08] px-4 text-xs font-medium text-white/90 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all hover:border-white/34 hover:bg-white/[0.16] hover:text-white active:scale-[0.98]";
 
 const GLASS_PILL_ACTIVE =
   "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-transparent bg-[#f5f0e6] px-4 text-xs font-semibold text-[#111318] shadow-[0_10px_28px_-10px_rgba(0,0,0,0.6)] transition-all hover:bg-white active:scale-[0.98]";
@@ -274,7 +275,7 @@ function CatalogueDetailedList({
 
   return (
     <div className="space-y-3">
-      {items.map((media) => {
+      {items.map((media, idx) => {
         const title = titleOf(media, preferences.titleFormat);
         const score = scoreOf(media);
         const eps = episodeCount(media);
@@ -285,11 +286,13 @@ function CatalogueDetailedList({
           : stripHtmlToPlainText(media.description ?? "").slice(0, 220);
         const studio = media.studios?.nodes[0]?.name ?? null;
         const slug = buildAnimeSlugParam(media.id, title);
+        const delayMs = computePosterStaggerDelayMs(idx, { mode: "grid", wrapSize: 8 });
 
         return (
           <article
             key={media.id}
-            className="group flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 backdrop-blur-md transition-all duration-300 hover:border-white/24 hover:bg-white/[0.08] sm:flex-row sm:items-center sm:p-4"
+            style={delayMs > 0 ? { animationDelay: `${delayMs}ms` } : undefined}
+            className="nx-poster-enter group flex flex-col gap-4 rounded-2xl border border-white/18 bg-white/[0.08] p-3.5 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-300 hover:border-white/30 hover:bg-white/[0.12] sm:flex-row sm:items-center sm:p-4"
           >
             <Link
               to="/anime/$id"
@@ -758,7 +761,7 @@ function Catalogue() {
         {/* 1. Hero Cinéma plein cadre du catalogue */}
         <section
           aria-label="En-tête du catalogue"
-          className="relative isolate flex min-h-[380px] flex-col justify-end overflow-hidden pb-8 pt-28 sm:min-h-[430px] sm:pb-10 sm:pt-32"
+          className="relative isolate flex min-h-[260px] flex-col justify-end overflow-hidden pb-7 pt-26 sm:min-h-[300px] sm:pb-8 sm:pt-30"
         >
           {spotlightBackdrop && !isLightTheme ? (
             <div
@@ -791,73 +794,19 @@ function Catalogue() {
           ) : null}
 
           <div className="relative z-10 mx-auto w-full max-w-[1440px] px-4 sm:px-8 lg:px-10">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-2xl">
                 <h1 className="font-display text-4xl font-bold leading-[1.03] tracking-[-0.03em] text-white sm:text-5xl lg:text-[54px]">
                   {heroCopy.title}
                 </h1>
-                <p className="mt-2.5 text-sm leading-relaxed text-white/75 sm:text-[15px]">
+                <p className="mt-2.5 text-sm leading-relaxed text-white/78 sm:text-[15px]">
                   {heroCopy.subtitle}
                 </p>
                 {metaSegments.length > 0 ? (
-                  <p className="mt-3 font-mono text-xs text-white/65 tabular-nums">
+                  <p className="mt-2.5 font-mono text-xs text-white/65 tabular-nums">
                     {metaSegments.join(" · ")}
                   </p>
                 ) : null}
-
-                {/* Barre de recherche verre dépoli intégrée au Hero + actions principales */}
-                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                  <div className="relative min-w-0 flex-1">
-                    <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/65" />
-                    <input
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      placeholder="Rechercher un animé…"
-                      aria-label="Rechercher dans le catalogue"
-                      className="h-12 w-full rounded-full border border-white/18 bg-[#0c0f18]/65 pl-11 pr-10 text-sm text-white placeholder:text-white/50 shadow-[0_14px_34px_-14px_rgba(0,0,0,0.7)] backdrop-blur-xl transition-all focus:border-white/40 focus:bg-[#0c0f18]/85 focus:outline-hidden"
-                    />
-                    {input ? (
-                      <button
-                        type="button"
-                        onClick={() => setInput("")}
-                        aria-label="Effacer la recherche"
-                        className="absolute right-3 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-white/65 transition-colors hover:bg-white/10 hover:text-white"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    ) : null}
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFiltersOpen((v) => !v)}
-                      aria-expanded={filtersOpen}
-                      className={cn(
-                        "h-12 whitespace-nowrap",
-                        filtersOpen || advancedFilterCount > 0 ? GLASS_PILL_ACTIVE : GLASS_PILL,
-                      )}
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      Filtres
-                      {advancedFilterCount > 0 ? (
-                        <span className="font-mono text-[11px] tabular-nums">
-                          ({advancedFilterCount})
-                        </span>
-                      ) : null}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={pickRandomFromResults}
-                      disabled={filteredMedia.length === 0}
-                      className="inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-full bg-[#f5f0e6] px-5 text-xs font-semibold text-[#111318] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.6)] transition-all hover:bg-white active:scale-[0.98] disabled:opacity-40"
-                    >
-                      <Shuffle className="h-3.5 w-3.5" />
-                      Hasard
-                    </button>
-                  </div>
-                </div>
               </div>
 
               {/* Carte discrète de l'œuvre qui habille l'arrière-plan cinéma (desktop) */}
@@ -865,7 +814,7 @@ function Catalogue() {
                 <Link
                   to="/anime/$id"
                   params={{ id: buildAnimeSlugParam(spotlight.id, spotlightTitle) }}
-                  className="group hidden max-w-[320px] shrink-0 items-center gap-3.5 rounded-2xl border border-white/14 bg-[#0c0f18]/58 p-2.5 pr-4 backdrop-blur-xl transition-all duration-300 hover:border-white/30 hover:bg-[#0c0f18]/78 lg:flex"
+                  className="group hidden max-w-[320px] shrink-0 items-center gap-3.5 rounded-2xl border border-white/18 bg-white/[0.08] p-2.5 pr-4 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-300 hover:border-white/34 hover:bg-white/[0.15] lg:flex"
                 >
                   {spotlight.coverImage.large || spotlight.coverImage.extraLarge ? (
                     <img
@@ -876,13 +825,13 @@ function Catalogue() {
                     />
                   ) : null}
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[10px] tracking-[0.12em] text-white/55 uppercase">
+                    <p className="font-mono text-[10px] tracking-[0.12em] text-white/60 uppercase">
                       À l&apos;affiche
                     </p>
                     <p className="mt-0.5 truncate font-display text-sm font-bold text-white">
                       {spotlightTitle}
                     </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-white/65 tabular-nums">
+                    <p className="mt-0.5 font-mono text-[11px] text-white/70 tabular-nums">
                       {[
                         spotlightScore ? `★ ${spotlightScore}` : null,
                         spotlight.seasonYear,
@@ -894,15 +843,135 @@ function Catalogue() {
                         .join(" · ")}
                     </p>
                   </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-white/60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-white" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-white/65 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-white" />
                 </Link>
               ) : null}
             </div>
           </div>
         </section>
 
-        {/* 2. Barre de collections & contrôles cinéma */}
-        <div className="mx-auto max-w-[1440px] space-y-6 px-4 sm:px-8 lg:px-10">
+        {/* 2. Barre principale organisée : Recherche verre dépoli + Actions alignées */}
+        <div className="mx-auto max-w-[1440px] space-y-5 px-4 sm:px-8 lg:px-10">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            {/* Barre de recherche verre dépoli translucide avec icône toujours visible */}
+            <label className="group flex h-11 min-w-0 shrink-0 items-center gap-3 rounded-full border border-white/18 bg-white/[0.08] px-4 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-200 hover:border-white/30 hover:bg-white/[0.12] focus-within:border-white/40 focus-within:bg-white/[0.15] lg:flex-1">
+              <Search className="h-4 w-4 shrink-0 text-white/75 transition-colors group-focus-within:text-white" />
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Rechercher un animé…"
+                aria-label="Rechercher dans le catalogue"
+                className="h-full w-full min-w-0 bg-transparent text-sm text-white placeholder:text-white/55 outline-hidden"
+              />
+              {input ? (
+                <button
+                  type="button"
+                  onClick={() => setInput("")}
+                  aria-label="Effacer la recherche"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-white/70 transition-colors hover:bg-white/[0.14] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </label>
+
+            {/* Actions principales regroupées à droite, hauteur uniforme h-11 */}
+            <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                aria-expanded={filtersOpen}
+                className={cn(
+                  "h-11 whitespace-nowrap",
+                  filtersOpen || advancedFilterCount > 0 ? GLASS_PILL_ACTIVE : GLASS_PILL,
+                )}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filtres</span>
+                {advancedFilterCount > 0 ? (
+                  <span className="font-mono text-[11px] tabular-nums">
+                    ({advancedFilterCount})
+                  </span>
+                ) : null}
+              </button>
+
+              <button
+                type="button"
+                onClick={pickRandomFromResults}
+                disabled={filteredMedia.length === 0}
+                className="inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-[#f5f0e6] px-5 text-xs font-semibold text-[#111318] shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] transition-all hover:bg-white active:scale-[0.98] disabled:opacity-40"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span>Hasard</span>
+              </button>
+
+              <span aria-hidden="true" className="mx-0.5 hidden h-6 w-px bg-white/16 sm:block" />
+
+              {preferences.enableComparator && extras.compareItems.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => openComparatorModal()}
+                  className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/40 bg-primary/18 px-4 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-primary/28"
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  <span>Comparer ({extras.compareItems.length}/2)</span>
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() => void handleCopyExport()}
+                disabled={filteredMedia.length === 0}
+                className={cn(GLASS_PILL, "h-11 px-3.5 disabled:opacity-40 sm:px-4")}
+                title="Copier la liste des titres affichés"
+              >
+                {copiedExport ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden md:inline">{copiedExport ? "Copié" : "Exporter"}</span>
+              </button>
+
+              <div
+                role="group"
+                aria-label="Mode d'affichage"
+                className="ml-auto inline-flex h-11 items-center rounded-full border border-white/18 bg-white/[0.08] p-1 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md lg:ml-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  aria-pressed={viewMode === "grid"}
+                  title="Vue grille"
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all",
+                    viewMode === "grid"
+                      ? "bg-[#f5f0e6] font-semibold text-[#111318]"
+                      : "text-white/78 hover:text-white",
+                  )}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Grille</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  aria-pressed={viewMode === "list"}
+                  title="Vue liste détaillée"
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all",
+                    viewMode === "list"
+                      ? "bg-[#f5f0e6] font-semibold text-[#111318]"
+                      : "text-white/78 hover:text-white",
+                  )}
+                >
+                  <List className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Liste</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Ruban de raccourcis en pilules verre dépoli */}
           <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 py-0.5 sm:-mx-8 sm:px-8 lg:mx-0 lg:flex-wrap lg:px-0">
             {MOOD_PRESETS.map((preset) => {
@@ -915,8 +984,8 @@ function Catalogue() {
                   className={cn(
                     "h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-xs transition-all active:scale-[0.98]",
                     active
-                      ? "bg-[#f5f0e6] font-semibold text-[#111318] shadow-[0_8px_22px_-8px_rgba(0,0,0,0.55)]"
-                      : "border border-white/12 bg-white/[0.05] font-medium text-white/82 backdrop-blur-md hover:border-white/28 hover:bg-white/[0.12] hover:text-white",
+                      ? "bg-[#f5f0e6] font-semibold text-[#111318] shadow-[0_8px_22px_-8px_rgba(0,0,0,0.45)]"
+                      : "border border-white/18 bg-white/[0.08] font-medium text-white/88 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.35)] backdrop-blur-md hover:border-white/34 hover:bg-white/[0.16] hover:text-white",
                   )}
                 >
                   {preset.label}
@@ -925,99 +994,32 @@ function Catalogue() {
             })}
           </div>
 
-          {/* Contrôles secondaires : Genre / Format / Tri + Vue Grille/Liste + Export */}
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
-              <GlassSelect
-                label="Genre"
-                value={s.genre ?? ""}
-                onChange={(v) => update({ genre: v || undefined })}
-                options={[{ value: "", label: "Tous" }, ...GENRES]}
-                className="lg:w-48"
-              />
-              <GlassSelect
-                label="Format"
-                value={s.format ?? ""}
-                onChange={(v) => update({ format: v || undefined })}
-                options={[
-                  { value: "", label: "Tous" },
-                  ...Object.entries(FORMAT_LABELS).map(([value, label]) => ({ value, label })),
-                ]}
-                className="lg:w-44"
-              />
-              <GlassSelect
-                label="Tri"
-                value={s.sort ?? "TRENDING_DESC"}
-                onChange={(v) => update({ sort: v === "TRENDING_DESC" ? undefined : v })}
-                options={[...SORTS]}
-                className="lg:w-52"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-              {preferences.enableComparator && extras.compareItems.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => openComparatorModal()}
-                  className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/40 bg-primary/18 px-3.5 text-xs font-semibold text-white backdrop-blur-md transition-all hover:bg-primary/28"
-                >
-                  <Scale className="h-3.5 w-3.5" />
-                  Comparer ({extras.compareItems.length}/2)
-                </button>
-              ) : null}
-
-              <button
-                type="button"
-                onClick={() => void handleCopyExport()}
-                disabled={filteredMedia.length === 0}
-                className={cn(GLASS_PILL, "disabled:opacity-40")}
-                title="Copier la liste des titres affichés"
-              >
-                {copiedExport ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                <span>{copiedExport ? "Copié" : "Exporter"}</span>
-              </button>
-
-              <div
-                role="group"
-                aria-label="Mode d'affichage"
-                className="inline-flex h-10 items-center rounded-full border border-white/14 bg-white/[0.06] p-1 backdrop-blur-md"
-              >
-                <button
-                  type="button"
-                  onClick={() => setViewMode("grid")}
-                  aria-pressed={viewMode === "grid"}
-                  title="Vue grille"
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all",
-                    viewMode === "grid"
-                      ? "bg-[#f5f0e6] font-semibold text-[#111318]"
-                      : "text-white/70 hover:text-white",
-                  )}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Grille</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  aria-pressed={viewMode === "list"}
-                  title="Vue liste détaillée"
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all",
-                    viewMode === "list"
-                      ? "bg-[#f5f0e6] font-semibold text-[#111318]"
-                      : "text-white/70 hover:text-white",
-                  )}
-                >
-                  <List className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Liste</span>
-                </button>
-              </div>
-            </div>
+          {/* Sélecteurs compacts alignés : Genre · Format · Tri */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
+            <GlassSelect
+              label="Genre"
+              value={s.genre ?? ""}
+              onChange={(v) => update({ genre: v || undefined })}
+              options={[{ value: "", label: "Tous" }, ...GENRES]}
+              className="lg:w-48"
+            />
+            <GlassSelect
+              label="Format"
+              value={s.format ?? ""}
+              onChange={(v) => update({ format: v || undefined })}
+              options={[
+                { value: "", label: "Tous" },
+                ...Object.entries(FORMAT_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+              className="lg:w-44"
+            />
+            <GlassSelect
+              label="Tri"
+              value={s.sort ?? "TRENDING_DESC"}
+              onChange={(v) => update({ sort: v === "TRENDING_DESC" ? undefined : v })}
+              options={[...SORTS]}
+              className="lg:w-52"
+            />
           </div>
 
           {/* Panneau de filtres avancés en verre dépoli */}
@@ -1031,7 +1033,7 @@ function Catalogue() {
                 transition={{ duration: 0.24, ease: CINEMA_EASE }}
                 className="overflow-hidden"
               >
-                <div className="space-y-5 rounded-[24px] border border-white/12 bg-[#0c0f18]/78 p-5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] backdrop-blur-xl sm:p-6">
+                <div className="space-y-5 rounded-[24px] border border-white/18 bg-white/[0.08] p-5 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md sm:p-6">
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <GlassSelect
                       label="Année"
@@ -1357,7 +1359,11 @@ function Catalogue() {
                     onToggleCompare={handleToggleCompare}
                   />
                 ) : (
-                  <AnimeGrid items={data ? filteredMedia : []} loading={isLoading} />
+                  <AnimeGrid
+                    items={data ? filteredMedia : []}
+                    loading={isLoading}
+                    staggerKey={`${s.q ?? ""}|${s.genre ?? ""}|${s.format ?? ""}|${s.sort ?? ""}|${s.year ?? ""}|${s.season ?? ""}|${page}|${viewMode}`}
+                  />
                 )}
               </div>
             )}

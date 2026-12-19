@@ -266,14 +266,55 @@ export function updateExtras(updater: (prev: NocturiaExtrasState) => NocturiaExt
   writeExtras(next);
 }
 
-export function touchDailyStreak(): void {
-  if (typeof window === "undefined") return;
+export const EPISODE_XP_REWARD = 20;
+export const WEEKLY_STREAK_DAYS = 7;
+export const WEEKLY_STREAK_XP_REWARD = 1000;
+
+export function computeEffectiveRankXp(storedXp: number, episodesWatched: number): number {
+  const baseXp = Number.isFinite(storedXp) ? Math.max(0, Math.round(storedXp)) : 0;
+  const eps = Number.isFinite(episodesWatched) ? Math.max(0, Math.round(episodesWatched)) : 0;
+  return baseXp + eps * EPISODE_XP_REWARD;
+}
+
+export interface DailyStreakResult {
+  streakDays: number;
+  bestStreakDays: number;
+  awardedBonusXp: number;
+}
+
+export function touchDailyStreak(): DailyStreakResult {
+  if (typeof window === "undefined") {
+    return { streakDays: 1, bestStreakDays: 1, awardedBonusXp: 0 };
+  }
   const today = todayKey();
   const prev = readExtras();
-  if (prev.lastActiveDate === today) return;
+  if (prev.lastActiveDate === today) {
+    return {
+      streakDays: prev.streakDays,
+      bestStreakDays: prev.bestStreakDays,
+      awardedBonusXp: 0,
+    };
+  }
   const streakDays = prev.lastActiveDate === yesterdayKey() ? prev.streakDays + 1 : 1;
   const bestStreakDays = Math.max(prev.bestStreakDays, streakDays);
-  writeExtras({ ...prev, streakDays, bestStreakDays, lastActiveDate: today });
+  const awardedBonusXp =
+    streakDays > 0 && streakDays % WEEKLY_STREAK_DAYS === 0 ? WEEKLY_STREAK_XP_REWARD : 0;
+
+  writeExtras({
+    ...prev,
+    streakDays,
+    bestStreakDays,
+    lastActiveDate: today,
+    gameStats:
+      awardedBonusXp > 0
+        ? {
+            ...prev.gameStats,
+            totalXp: prev.gameStats.totalXp + awardedBonusXp,
+          }
+        : prev.gameStats,
+  });
+
+  return { streakDays, bestStreakDays, awardedBonusXp };
 }
 
 export function recordRecentlyViewed(item: Omit<RecentlyViewedAnime, "viewedAt">): void {
@@ -810,88 +851,84 @@ export function computeNocturiaBadges(input: {
   watchListCount: number;
   episodesWatched: number;
   notesCount: number;
+  favoritesCount?: number;
+  completedCount?: number;
   extras: NocturiaExtrasState;
 }): NocturiaBadge[] {
-  const { watchListCount, episodesWatched, notesCount, extras } = input;
-  const taggedCount = Object.keys(extras.tagsByAnime).length;
-  const momentsCount = Object.values(extras.momentsByAnime).reduce(
-    (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
-    0,
-  );
-  const pollCount = Object.keys(extras.pollVotes).length;
-  const rank = getPlayerRank(extras.gameStats.totalXp);
-  const blindtestBest = extras.gameStats.bestScores["blindtest"] ?? 0;
-  const distinctGamesCount = Object.keys(extras.gameStats.bestScores).length;
+  const {
+    watchListCount,
+    episodesWatched,
+    notesCount,
+    favoritesCount = 0,
+    completedCount = 0,
+    extras,
+  } = input;
+  const effectiveXp = computeEffectiveRankXp(extras.gameStats.totalXp, episodesWatched);
+  const rank = getPlayerRank(effectiveXp);
+  const viewedCount = extras.recentlyViewed.length;
+  const collectionsCount = extras.collections.length;
+  const bestStreak = Math.max(0, extras.bestStreakDays);
 
-  const baseBadges: NocturiaBadge[] = [
-    // ─── Commun (6) ───
+  return [
+    // ─── Commun (5) ───
     {
-      id: "first-step",
-      title: "Premier Pas",
-      desc: "Avoir au moins 1 animé dans Ma Liste",
+      id: "first-watch",
+      title: "Première Séance",
+      desc: "Regarder ton tout premier épisode sur Nocturia",
+      rarity: "common",
+      category: "library",
+      unlocked: episodesWatched >= 1,
+      progress: { current: Math.min(1, episodesWatched), target: 1 },
+    },
+    {
+      id: "watchlist-starter",
+      title: "Carnet Ouvert",
+      desc: "Ajouter 1 animé dans Ma Liste",
       rarity: "common",
       category: "library",
       unlocked: watchListCount >= 1,
       progress: { current: Math.min(1, watchListCount), target: 1 },
     },
     {
-      id: "gamer",
-      title: "Joueur d'Arcade",
-      desc: "Terminer une première partie dans les Mini-Jeux",
+      id: "night-explorer",
+      title: "Explorateur Nocturne",
+      desc: "Consulter 5 fiches d'animés différentes",
       rarity: "common",
-      category: "arcade",
-      unlocked: extras.gameStats.gamesPlayed >= 1,
-      progress: { current: Math.min(1, extras.gameStats.gamesPlayed), target: 1 },
+      category: "community",
+      unlocked: viewedCount >= 5,
+      progress: { current: Math.min(5, viewedCount), target: 5 },
     },
     {
-      id: "critic",
-      title: "Critique Éclairé",
-      desc: "Noter ou commenter un animé",
+      id: "favorite-pick",
+      title: "Coup de Cœur",
+      desc: "Marquer au moins 1 animé en favori",
       rarity: "common",
       category: "library",
+      unlocked: favoritesCount >= 1,
+      progress: { current: Math.min(1, favoritesCount), target: 1 },
+    },
+    {
+      id: "critic-note",
+      title: "Avis Éclairé",
+      desc: "Enregistrer une note personnelle sur un animé",
+      rarity: "common",
+      category: "community",
       unlocked: notesCount >= 1,
       progress: { current: Math.min(1, notesCount), target: 1 },
     },
-    {
-      id: "tagger",
-      title: "Étiqueteur Pro",
-      desc: "Ajouter des tags personnels à un animé",
-      rarity: "common",
-      category: "library",
-      unlocked: taggedCount >= 1,
-      progress: { current: Math.min(1, taggedCount), target: 1 },
-    },
-    {
-      id: "community",
-      title: "Voix du Public",
-      desc: "Voter dans un sondage communautaire",
-      rarity: "common",
-      category: "community",
-      unlocked: pollCount >= 1,
-      progress: { current: Math.min(1, pollCount), target: 1 },
-    },
-    {
-      id: "night-owl",
-      title: "Instant Culte",
-      desc: "Enregistrer un moment marquant sur un épisode",
-      rarity: "common",
-      category: "library",
-      unlocked: momentsCount >= 1,
-      progress: { current: Math.min(1, momentsCount), target: 1 },
-    },
 
-    // ─── Rare (6) ───
+    // ─── Rare (5) ───
     {
-      id: "collector",
-      title: "Collectionneur",
-      desc: "Suivre 10 animés ou plus",
+      id: "weekly-regular",
+      title: "Habitué 7 Jours",
+      desc: "Se connecter 7 jours consécutifs (+1 000 XP bonus)",
       rarity: "rare",
-      category: "library",
-      unlocked: watchListCount >= 10,
-      progress: { current: Math.min(10, watchListCount), target: 10 },
+      category: "community",
+      unlocked: bestStreak >= 7,
+      progress: { current: Math.min(7, bestStreak), target: 7 },
     },
     {
-      id: "binge-watcher",
+      id: "marathon-25",
       title: "Marathonien",
       desc: "Regarder 25 épisodes au total",
       rarity: "rare",
@@ -900,113 +937,74 @@ export function computeNocturiaBadges(input: {
       progress: { current: Math.min(25, episodesWatched), target: 25 },
     },
     {
-      id: "curator",
-      title: "Archiviste",
-      desc: "Créer une collection personnalisée",
+      id: "collector-10",
+      title: "Collectionneur",
+      desc: "Suivre 10 animés dans Ma Liste",
       rarity: "rare",
       category: "library",
-      unlocked: extras.collections.length >= 1,
-      progress: { current: Math.min(1, extras.collections.length), target: 1 },
+      unlocked: watchListCount >= 10,
+      progress: { current: Math.min(10, watchListCount), target: 10 },
     },
     {
-      id: "bingo",
-      title: "Chasseur de Bingo",
-      desc: "Cocher 3 cases du Bingo saisonnier",
+      id: "finisher-5",
+      title: "Finisseur",
+      desc: "Terminer intégralement 5 animés",
       rarity: "rare",
-      category: "community",
-      unlocked: extras.bingoChecked.length >= 3,
-      progress: { current: Math.min(3, extras.bingoChecked.length), target: 3 },
+      category: "library",
+      unlocked: completedCount >= 5,
+      progress: { current: Math.min(5, completedCount), target: 5 },
     },
     {
-      id: "streak-3",
-      title: "Habitué de la Salle",
-      desc: "Visiter Nocturia 3 jours de suite",
+      id: "custom-curator",
+      title: "Archiviste",
+      desc: "Créer au moins 1 collection personnalisée",
       rarity: "rare",
-      category: "community",
-      unlocked: extras.bestStreakDays >= 3,
-      progress: { current: Math.min(3, extras.bestStreakDays), target: 3 },
-    },
-    {
-      id: "rank-10",
-      title: "Initié de l'Arcade",
-      desc: "Atteindre le Rang 10 aux Mini-Jeux",
-      rarity: "rare",
-      category: "arcade",
-      unlocked: rank.level >= 10,
-      progress: { current: Math.min(10, rank.level), target: 10 },
+      category: "library",
+      unlocked: collectionsCount >= 1,
+      progress: { current: Math.min(1, collectionsCount), target: 1 },
     },
 
-    // ─── Épique (6) ───
+    // ─── Épique (4) ───
     {
-      id: "veteran",
+      id: "cinephile-100",
       title: "Cinéphile Nocturne",
-      desc: "Regarder 100 épisodes au total",
+      desc: "Regarder 100 épisodes sur Nocturia",
       rarity: "epic",
       category: "library",
       unlocked: episodesWatched >= 100,
       progress: { current: Math.min(100, episodesWatched), target: 100 },
     },
     {
-      id: "quiz-master",
-      title: "Maître du Quiz",
-      desc: "Atteindre 2 500 XP aux Mini-Jeux",
-      rarity: "epic",
-      category: "arcade",
-      unlocked: extras.gameStats.totalXp >= 2500,
-      progress: { current: Math.min(2500, extras.gameStats.totalXp), target: 2500 },
-    },
-    {
-      id: "rank-25",
-      title: "Stratège d'Obsidienne",
-      desc: "Atteindre le Rang 25 aux Mini-Jeux",
-      rarity: "epic",
-      category: "arcade",
-      unlocked: rank.level >= 25,
-      progress: { current: Math.min(25, rank.level), target: 25 },
-    },
-    {
-      id: "streak-master",
-      title: "Série Implacable",
-      desc: "Enchaîner 8 bonnes réponses en Mini-Jeu",
-      rarity: "epic",
-      category: "arcade",
-      unlocked: extras.gameStats.bestStreak >= 8,
-      progress: { current: Math.min(8, extras.gameStats.bestStreak), target: 8 },
-    },
-    {
-      id: "melomane",
-      title: "Mélomane OP/ED",
-      desc: "Marquer 1 000 pts au Blind Test musical",
-      rarity: "epic",
-      category: "arcade",
-      unlocked: blindtestBest >= 1000,
-      progress: { current: Math.min(1000, blindtestBest), target: 1000 },
-    },
-    {
-      id: "curator-pro",
-      title: "Conservateur en Chef",
-      desc: "Créer 3 collections et suivre 25 animés",
+      id: "collector-25",
+      title: "Bibliothécaire",
+      desc: "Suivre 25 animés ou plus dans Ma Liste",
       rarity: "epic",
       category: "library",
-      unlocked: extras.collections.length >= 3 && watchListCount >= 25,
-      progress: {
-        current: Math.min(3, extras.collections.length) + Math.min(25, watchListCount),
-        target: 28,
-      },
+      unlocked: watchListCount >= 25,
+      progress: { current: Math.min(25, watchListCount), target: 25 },
+    },
+    {
+      id: "streak-14",
+      title: "Veilleur Assidu",
+      desc: "Maintenir une série de 14 jours consécutifs",
+      rarity: "epic",
+      category: "community",
+      unlocked: bestStreak >= 14,
+      progress: { current: Math.min(14, bestStreak), target: 14 },
+    },
+    {
+      id: "rank-10",
+      title: "Initié Nocturia",
+      desc: "Atteindre le Rang 10",
+      rarity: "epic",
+      category: "mastery",
+      unlocked: rank.level >= 10,
+      progress: { current: Math.min(10, rank.level), target: 10 },
     },
 
-    // ─── Légendaire (4) ───
+    // ─── Légendaire (2) ───
     {
-      id: "rank-50",
-      title: "Sensei de l'Arcade",
-      desc: "Atteindre le Rang 50 aux Mini-Jeux",
-      rarity: "legendary",
-      category: "arcade",
-      unlocked: rank.level >= 50,
-      progress: { current: Math.min(50, rank.level), target: 50 },
-    },
-    {
-      id: "grand-marathon",
+      id: "legend-300",
       title: "Légende du Visionnage",
       desc: "Regarder 300 épisodes au total",
       rarity: "legendary",
@@ -1015,209 +1013,37 @@ export function computeNocturiaBadges(input: {
       progress: { current: Math.min(300, episodesWatched), target: 300 },
     },
     {
-      id: "polyvalent",
-      title: "Champion Polyvalent",
-      desc: "Jouer à au moins 6 modes de Mini-Jeux différents",
-      rarity: "legendary",
-      category: "arcade",
-      unlocked: distinctGamesCount >= 6,
-      progress: { current: Math.min(6, distinctGamesCount), target: 6 },
-    },
-    {
-      id: "streak-14",
-      title: "Dévouement Saisonnier",
-      desc: "Visiter Nocturia 14 jours de suite",
+      id: "streak-30",
+      title: "Présence d'Or",
+      desc: "Se connecter 30 jours consécutifs",
       rarity: "legendary",
       category: "community",
-      unlocked: extras.bestStreakDays >= 14,
-      progress: { current: Math.min(14, extras.bestStreakDays), target: 14 },
+      unlocked: bestStreak >= 30,
+      progress: { current: Math.min(30, bestStreak), target: 30 },
     },
 
-    // ─── Mythique (2) ───
+    // ─── Mythique (1) ───
     {
-      id: "rank-100",
-      title: "Divinité Nocturia",
-      desc: "Atteindre le Rang maximum 100 aux Mini-Jeux",
+      id: "rank-25",
+      title: "Maître Sakuga",
+      desc: "Atteindre le Rang 25",
       rarity: "mythic",
       category: "mastery",
-      unlocked: rank.level >= MAX_PLAYER_RANK,
-      progress: { current: Math.min(MAX_PLAYER_RANK, rank.level), target: MAX_PLAYER_RANK },
+      unlocked: rank.level >= 25,
+      progress: { current: Math.min(25, rank.level), target: 25 },
+    },
+
+    // ─── Ultra Mythique (1) ───
+    {
+      id: "rank-50",
+      title: "Souverain Nocturia",
+      desc: "Atteindre le Rang 50",
+      rarity: "ultra_mythic",
+      category: "mastery",
+      unlocked: rank.level >= 50,
+      progress: { current: Math.min(50, rank.level), target: 50 },
     },
   ];
-
-  const unlockedBaseCount = baseBadges.filter((b) => b.unlocked).length;
-  baseBadges.push({
-    id: "pantheon",
-    title: "Panthéon Complet",
-    desc: "Débloquer au moins 18 badges Nocturia",
-    rarity: "mythic",
-    category: "mastery",
-    unlocked: unlockedBaseCount >= 18,
-    progress: { current: Math.min(18, unlockedBaseCount), target: 18 },
-  });
-
-  const secrets = new Set(extras.discoveredSecrets ?? []);
-  const footerGeminiFound = secrets.has(FOOTER_GEMINI_SECRET_ID);
-  const eclipseFound = secrets.has(ECLIPSE_SECRET_ID);
-  const vhsFound = secrets.has(VHS_SECRET_ID);
-  const sakuraFound = secrets.has(SAKURA_SECRET_ID);
-  const domainFound = secrets.has(DOMAIN_SECRET_ID);
-  const over9000Found = secrets.has(OVER9000_SECRET_ID);
-  const mangaFound = secrets.has(MANGA_SECRET_ID);
-  const nightOwlFound = secrets.has(NIGHT_OWL_SECRET_ID);
-  const neoTokyoFound = secrets.has(NEOTOKYO_SECRET_ID);
-  const kazeFound = secrets.has(KAZE_SECRET_ID);
-  const toriiFound = secrets.has(TORII_SECRET_ID);
-  const arcadeFound = secrets.has(ARCADE_SECRET_ID);
-  const astralFound = secrets.has(ASTRAL_SECRET_ID);
-
-  baseBadges.push(
-    {
-      id: "secret-footer-gemini",
-      title: footerGeminiFound ? "Double Étoile Gemini" : "???",
-      desc: footerGeminiFound
-        ? "Tu as découvert l'easter egg Gemini caché sur Nocturia."
-        : "??? — Un secret bien gardé attend les plus curieux quelque part sur le site.",
-      rarity: "mythic",
-      category: "secret",
-      secret: true,
-      unlocked: footerGeminiFound,
-    },
-    {
-      id: "secret-eclipse",
-      title: eclipseFound ? "Enfant de l'Éclipse" : "???",
-      desc: eclipseFound
-        ? "Tu as invoqué la Lune de Sang en réveillant l'astre Nocturia."
-        : "??? — L'astre de Nocturia cache un phénomène céleste pour qui insiste.",
-      rarity: "mythic",
-      category: "secret",
-      secret: true,
-      unlocked: eclipseFound,
-    },
-    {
-      id: "secret-vhs",
-      title: vhsFound ? "Nostalgie 90s" : "???",
-      desc: vhsFound
-        ? "Tu as inséré la cassette VHS 1998 grâce au code légendaire des joueurs."
-        : "??? — Une vieille séquence de touches des années 90 ravive une autre époque.",
-      rarity: "legendary",
-      category: "secret",
-      secret: true,
-      unlocked: vhsFound,
-    },
-    {
-      id: "secret-sakura",
-      title: sakuraFound ? "Pluie de Cerisiers" : "???",
-      desc: sakuraFound
-        ? "Tu as fait tomber les pétales de sakura via une commande cachée."
-        : "??? — Un mot japonais glissé dans la barre de commande fait fleurir l'écran.",
-      rarity: "epic",
-      category: "secret",
-      secret: true,
-      unlocked: sakuraFound,
-    },
-    {
-      id: "secret-domain",
-      title: domainFound ? "Maître du Territoire" : "???",
-      desc: domainFound
-        ? "Tu as libéré une technique secrète plein écran depuis la palette de commandes."
-        : "??? — Une incantation shōnen cachée dans les commandes libère toute son aura.",
-      rarity: "legendary",
-      category: "secret",
-      secret: true,
-      unlocked: domainFound,
-    },
-    {
-      id: "secret-over9000",
-      title: over9000Found ? "Au-delà de 9000" : "???",
-      desc: over9000Found
-        ? "Ton niveau de puissance a fait exploser le Scouter."
-        : "??? — Un détecteur de puissance attend d'être poussé au-delà de ses limites.",
-      rarity: "epic",
-      category: "secret",
-      secret: true,
-      unlocked: over9000Found,
-    },
-    {
-      id: "secret-manga",
-      title: mangaFound ? "Lecteur de Mangas" : "???",
-      desc: mangaFound
-        ? "Tu as basculé Nocturia en encre et trame papier en tapant le mot secret."
-        : "??? — Cinq lettres tapées dans le silence transforment l'écran en planche encrée.",
-      rarity: "legendary",
-      category: "secret",
-      secret: true,
-      unlocked: mangaFound,
-    },
-    {
-      id: "secret-night-owl",
-      title: nightOwlFound ? "Veilleur de Minuit" : "???",
-      desc: nightOwlFound
-        ? "Tu as rejoint le club discret des séances nocturnes entre 2h et 4h du matin."
-        : "??? — Seuls ceux qui veillent très tard dans la nuit croisent ce secret.",
-      rarity: "mythic",
-      category: "secret",
-      secret: true,
-      unlocked: nightOwlFound,
-    },
-    {
-      id: "secret-neotokyo",
-      title: neoTokyoFound ? "Fantôme de Neo-Tokyo" : "???",
-      desc: neoTokyoFound
-        ? "Tu as débloqué la palette de couleurs Neo-Tokyo 2088."
-        : "??? — Un nom culte de la science-fiction japonaise réveille un thème néon.",
-      rarity: "ultra_mythic",
-      category: "secret",
-      secret: true,
-      unlocked: neoTokyoFound,
-    },
-    {
-      id: "secret-kaze",
-      title: kazeFound ? "Voyageur du Vent" : "???",
-      desc: kazeFound
-        ? "Tu as débloqué la palette claire Carnet Aquarelle."
-        : "??? — Insister sur les mots sages de Nocturia laisse entrer la lumière du matin.",
-      rarity: "ultra_mythic",
-      category: "secret",
-      secret: true,
-      unlocked: kazeFound,
-    },
-    {
-      id: "secret-torii",
-      title: toriiFound ? "Gardien du Torii" : "???",
-      desc: toriiFound
-        ? "Tu as débloqué la palette or et vermillon du Sanctuaire du Torii."
-        : "??? — Maintenir la garde en touchant l'astre Nocturia révèle un sanctuaire ancien.",
-      rarity: "ultra_mythic",
-      category: "secret",
-      secret: true,
-      unlocked: toriiFound,
-    },
-    {
-      id: "secret-arcade",
-      title: arcadeFound ? "Légende 16-Bit" : "???",
-      desc: arcadeFound
-        ? "Tu as débloqué la palette rétro Arcade 16-Bit."
-        : "??? — Un mot né dans les salles de jeu rétro déclenche une séquence CRT.",
-      rarity: "ultra_mythic",
-      category: "secret",
-      secret: true,
-      unlocked: arcadeFound,
-    },
-    {
-      id: "secret-astral",
-      title: astralFound ? "Architecte de la Nuit" : "???",
-      desc: astralFound
-        ? "Tu as percé les mystères de Nocturia et débloqué la palette Éveil Astral."
-        : "??? — Le secret ultime s'éveille lorsque 5 autres mystères ont été découverts.",
-      rarity: "ultra_mythic",
-      category: "secret",
-      secret: true,
-      unlocked: astralFound,
-    },
-  );
-
-  return baseBadges;
 }
 
 export function exportAllExtrasJson(): string {

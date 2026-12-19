@@ -18,7 +18,7 @@ export function computePosterStaggerDelayMs(
 ): number {
   const safeIndex = Number.isFinite(index) && index > 0 ? Math.floor(index) : 0;
   const mode = options.mode ?? "grid";
-  const stepMs = options.stepMs ?? (mode === "rail" ? 65 : 55);
+  const stepMs = options.stepMs ?? (mode === "rail" ? 100 : 90);
 
   if (mode === "rail") {
     const maxIndex = options.maxIndex ?? 7;

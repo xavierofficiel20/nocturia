@@ -309,7 +309,7 @@ export function Navbar() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -6, scale: 0.96 }}
                     transition={SPRING_PILL}
-                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-58 origin-top-right rounded-[22px] border border-white/20 bg-[#121624]/60 p-1.5 text-white shadow-[0_24px_60px_-14px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl"
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-58 origin-top-right rounded-[22px] border border-white/18 bg-white/[0.08] p-1.5 text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md"
                   >
                     <header className="border-b border-white/[0.1] px-3 py-2">
                       <p className="text-[11px] font-medium text-white/55">Mon espace</p>

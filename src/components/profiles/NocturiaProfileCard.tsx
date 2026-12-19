@@ -157,190 +157,204 @@ export function NocturiaProfileCard({
     <aside
       data-testid="nocturia-profile-card"
       className={cn(
-        "relative overflow-hidden rounded-[28px] border backdrop-blur-2xl",
+        "relative rounded-[28px] border backdrop-blur-2xl",
         isLightTheme
           ? "border-black/10 bg-white/86 shadow-[0_24px_60px_-28px_rgba(30,22,60,0.22)]"
           : "border-violet-200/18 bg-[linear-gradient(165deg,rgba(49,32,84,0.88)_0%,rgba(26,18,46,0.94)_52%,rgba(16,13,30,0.97)_100%)] shadow-[0_32px_80px_-24px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.16)]",
       )}
     >
-      {/* Halo stellaire subtil dans l'esprit de la carte Nocturia */}
-      {!isLightTheme ? (
+      {/* Couche d'arrière-plan découpée aux angles arrondis (halo + bannière fondue sans ligne de démarcation) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"
+      >
+        {!isLightTheme ? (
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_28%,rgba(196,158,255,0.22),transparent_42%),radial-gradient(circle_at_85%_68%,rgba(139,92,246,0.18),transparent_46%)]" />
+        ) : null}
+
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_28%,rgba(196,158,255,0.22),transparent_42%),radial-gradient(circle_at_85%_68%,rgba(139,92,246,0.18),transparent_46%)]"
-        />
-      ) : null}
-
-      {/* Bannière pleine largeur en haut de carte */}
-      <div className="group/banner relative h-36 w-full overflow-hidden sm:h-40">
-        {effectiveBannerUrl ? (
-          <img
-            src={effectiveBannerUrl}
-            alt={profile.bannerAnimeTitle ?? "Bannière du profil"}
-            referrerPolicy="no-referrer"
-            onError={() => {
-              if (bannerFallbackStage === 0 && bannerUrl?.includes(".webp")) {
-                setBannerFallbackStage(1);
-              } else {
-                setBannerFallbackStage(2);
-              }
-            }}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover/banner:scale-[1.03]"
-          />
-        ) : isDiscordBannerColor ? (
-          <div
-            className="h-full w-full"
-            style={{ backgroundColor: discordBannerColor ?? "#5865F2" }}
-          />
-        ) : isDiscordBannerFallback ? (
-          <div className="h-full w-full bg-gradient-to-br from-[#6d5ce7] via-[#5865F2] to-[#241b47]" />
-        ) : (
-          <div
-            className={cn("h-full w-full opacity-95", profile.accentGradient || DEFAULT_GRADIENT)}
-          />
-        )}
-
-        {/* Fondu doux entre la bannière et la carte */}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-0",
-            isLightTheme
-              ? "bg-gradient-to-t from-white/75 via-transparent to-black/15"
-              : "bg-gradient-to-t from-[#241840]/92 via-black/15 to-black/25",
-          )}
-        />
-
-        {/* Bouton menu "..." en haut à droite (façon carte Discord) */}
-        <div ref={menuRef} className="absolute right-3.5 top-3.5 z-20">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Actions du profil"
-            aria-expanded={menuOpen}
-            className="grid h-9 w-9 place-items-center rounded-full border border-white/18 bg-black/52 text-white/90 backdrop-blur-md transition-all hover:border-white/35 hover:bg-black/72 active:scale-[0.95]"
-          >
-            <MoreHorizontal className="h-4 w-4" />
-          </button>
-
-          {menuOpen ? (
+          className="relative h-56 w-full sm:h-64"
+          style={{
+            WebkitMaskImage:
+              "linear-gradient(to bottom, #000 0%, #000 28%, rgba(0,0,0,0.72) 52%, rgba(0,0,0,0.28) 78%, transparent 100%)",
+            maskImage:
+              "linear-gradient(to bottom, #000 0%, #000 28%, rgba(0,0,0,0.72) 52%, rgba(0,0,0,0.28) 78%, transparent 100%)",
+          }}
+        >
+          {effectiveBannerUrl ? (
+            <img
+              src={effectiveBannerUrl}
+              alt={profile.bannerAnimeTitle ?? ""}
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (bannerFallbackStage === 0 && bannerUrl?.includes(".webp")) {
+                  setBannerFallbackStage(1);
+                } else {
+                  setBannerFallbackStage(2);
+                }
+              }}
+              className="h-full w-full object-cover"
+            />
+          ) : isDiscordBannerColor ? (
             <div
-              role="menu"
-              className={cn(
-                "absolute right-0 mt-2 w-52 overflow-hidden rounded-2xl border p-1.5 backdrop-blur-2xl",
-                isLightTheme
-                  ? "border-black/10 bg-white/95 shadow-xl"
-                  : "border-white/15 bg-[#131022]/95 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)]",
-              )}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onEditBanner();
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
-                  isLightTheme
-                    ? "text-foreground hover:bg-black/[0.06]"
-                    : "text-white/88 hover:bg-white/[0.1] hover:text-white",
-                )}
-              >
-                <ImageIcon className="h-3.5 w-3.5 opacity-80" />
-                <span>Changer la bannière</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onEditAvatar();
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
-                  isLightTheme
-                    ? "text-foreground hover:bg-black/[0.06]"
-                    : "text-white/88 hover:bg-white/[0.1] hover:text-white",
-                )}
-              >
-                <Camera className="h-3.5 w-3.5 opacity-80" />
-                <span>Changer l&apos;avatar</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenEditor();
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
-                  isLightTheme
-                    ? "text-foreground hover:bg-black/[0.06]"
-                    : "text-white/88 hover:bg-white/[0.1] hover:text-white",
-                )}
-              >
-                <Pencil className="h-3.5 w-3.5 opacity-80" />
-                <span>Modifier le profil</span>
-              </button>
+              className="h-full w-full"
+              style={{ backgroundColor: discordBannerColor ?? "#5865F2" }}
+            />
+          ) : isDiscordBannerFallback ? (
+            <div className="h-full w-full bg-gradient-to-br from-[#6d5ce7] via-[#5865F2] to-[#241b47]" />
+          ) : (
+            <div
+              className={cn("h-full w-full opacity-95", profile.accentGradient || DEFAULT_GRADIENT)}
+            />
+          )}
 
-              <div
-                className={cn("my-1 h-px", isLightTheme ? "bg-black/[0.08]" : "bg-white/[0.08]")}
-              />
-
-              <Link
-                to="/profils"
-                role="menuitem"
-                onClick={() => setMenuOpen(false)}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors",
-                  isLightTheme
-                    ? "text-foreground hover:bg-black/[0.06]"
-                    : "text-white/88 hover:bg-white/[0.1] hover:text-white",
-                )}
-              >
-                <Users className="h-3.5 w-3.5 opacity-80" />
-                <span>Changer de profil</span>
-              </Link>
-              <Link
-                to="/parametres"
-                role="menuitem"
-                onClick={() => setMenuOpen(false)}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors",
-                  isLightTheme
-                    ? "text-foreground hover:bg-black/[0.06]"
-                    : "text-white/88 hover:bg-white/[0.1] hover:text-white",
-                )}
-              >
-                <Settings className="h-3.5 w-3.5 opacity-80" />
-                <span>Paramètres</span>
-              </Link>
-              {canAccessAdmin ? (
-                <Link
-                  to="/admin"
-                  role="menuitem"
-                  onClick={() => setMenuOpen(false)}
-                  className={cn(
-                    "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors",
-                    isLightTheme
-                      ? "text-violet-700 hover:bg-violet-500/10"
-                      : "text-violet-200 hover:bg-violet-500/20",
-                  )}
-                >
-                  <Shield className="h-3.5 w-3.5" />
-                  <span>Administration</span>
-                </Link>
-              ) : null}
-            </div>
-          ) : null}
+          {/* Léger voile supérieur pour la lisibilité du bouton "..." */}
+          <div
+            className={cn(
+              "absolute inset-0",
+              isLightTheme
+                ? "bg-gradient-to-b from-black/14 via-transparent to-transparent"
+                : "bg-gradient-to-b from-black/26 via-black/[0.04] to-transparent",
+            )}
+          />
         </div>
       </div>
 
+      {/* Bouton menu "..." placé hors de la couche découpée pour ne jamais tronquer le menu */}
+      <div ref={menuRef} className="absolute right-3.5 top-3.5 z-30">
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label="Actions du profil"
+          aria-expanded={menuOpen}
+          className={cn(
+            "grid h-9 w-9 place-items-center rounded-full border backdrop-blur-md transition-all active:scale-[0.95]",
+            isLightTheme
+              ? "border-black/15 bg-white/70 text-foreground hover:bg-white/90"
+              : "border-white/18 bg-white/[0.08] text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] hover:border-white/34 hover:bg-white/[0.16] hover:text-white",
+          )}
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+
+        {menuOpen ? (
+          <div
+            role="menu"
+            className={cn(
+              "absolute right-0 mt-2 w-52 rounded-[22px] border p-1.5 backdrop-blur-md",
+              isLightTheme
+                ? "border-black/10 bg-white/95 shadow-xl"
+                : "border-white/18 bg-white/[0.08] text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)]",
+            )}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                onEditBanner();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
+                isLightTheme
+                  ? "text-foreground hover:bg-black/[0.06]"
+                  : "text-white/88 hover:bg-white/[0.1] hover:text-white",
+              )}
+            >
+              <ImageIcon className="h-3.5 w-3.5 opacity-80" />
+              <span>Changer la bannière</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                onEditAvatar();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
+                isLightTheme
+                  ? "text-foreground hover:bg-black/[0.06]"
+                  : "text-white/88 hover:bg-white/[0.1] hover:text-white",
+              )}
+            >
+              <Camera className="h-3.5 w-3.5 opacity-80" />
+              <span>Changer l&apos;avatar</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenEditor();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
+                isLightTheme
+                  ? "text-foreground hover:bg-black/[0.06]"
+                  : "text-white/88 hover:bg-white/[0.1] hover:text-white",
+              )}
+            >
+              <Pencil className="h-3.5 w-3.5 opacity-80" />
+              <span>Modifier le profil</span>
+            </button>
+
+            <div
+              className={cn("my-1 h-px", isLightTheme ? "bg-black/[0.08]" : "bg-white/[0.08]")}
+            />
+
+            <Link
+              to="/profils"
+              role="menuitem"
+              onClick={() => setMenuOpen(false)}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors",
+                isLightTheme
+                  ? "text-foreground hover:bg-black/[0.06]"
+                  : "text-white/88 hover:bg-white/[0.1] hover:text-white",
+              )}
+            >
+              <Users className="h-3.5 w-3.5 opacity-80" />
+              <span>Changer de profil</span>
+            </Link>
+            <Link
+              to="/parametres"
+              role="menuitem"
+              onClick={() => setMenuOpen(false)}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors",
+                isLightTheme
+                  ? "text-foreground hover:bg-black/[0.06]"
+                  : "text-white/88 hover:bg-white/[0.1] hover:text-white",
+              )}
+            >
+              <Settings className="h-3.5 w-3.5 opacity-80" />
+              <span>Paramètres</span>
+            </Link>
+            {canAccessAdmin ? (
+              <Link
+                to="/admin"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors",
+                  isLightTheme
+                    ? "text-violet-700 hover:bg-violet-500/10"
+                    : "text-violet-200 hover:bg-violet-500/20",
+                )}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>Administration</span>
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
       {/* Corps de la carte profil */}
-      <div className="relative px-5 pb-6 pt-0 sm:px-6">
-        {/* Avatar circulaire chevauchant la bannière (sans point ni bulle de statut) */}
-        <div className="-mt-12 mb-3.5 flex items-end justify-between gap-3">
+      <div className="relative px-5 pb-6 pt-24 sm:px-6 sm:pt-28">
+        {/* Avatar circulaire placé dans la zone fondue de la bannière */}
+        <div className="mb-3.5 flex items-end justify-between gap-3">
           <button
             type="button"
             onClick={onEditAvatar}
@@ -388,7 +402,7 @@ export function NocturiaProfileCard({
               "mb-1 inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium backdrop-blur-md transition-colors",
               isLightTheme
                 ? "border-black/10 bg-black/[0.04] text-foreground/80 hover:bg-black/[0.08]"
-                : "border-white/14 bg-white/[0.07] text-white/82 hover:border-white/28 hover:bg-white/[0.13] hover:text-white",
+                : "border-white/18 bg-white/[0.08] text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] hover:border-white/34 hover:bg-white/[0.16] hover:text-white",
             )}
           >
             <ImageIcon className="h-3 w-3" />

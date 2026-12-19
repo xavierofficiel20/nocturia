@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BADGE_ICON_BY_ID } from "../components/profiles/NocturiaBadgeIcon";
 import {
   BADGE_RARITY_ORDER,
+  EPISODE_XP_REWARD,
   FOOTER_GEMINI_SECRET_ID,
   GEMINI_THEME_SECRET_ID,
+  WEEKLY_STREAK_DAYS,
+  WEEKLY_STREAK_XP_REWARD,
   claimQuestReward,
+  computeEffectiveRankXp,
   computeNocturiaBadges,
   computeNocturiaQuests,
   createCollection,
@@ -15,8 +20,8 @@ import {
   readExtras,
   readQuestState,
   recordGameRound,
+  touchDailyStreak,
   unlockGeminiThemeSecret,
-  unlockSecretBadge,
   voteInPoll,
   type NocturiaExtrasState,
 } from "./nocturia-extras";
@@ -36,6 +41,10 @@ function makeExtras(overrides?: Partial<NocturiaExtrasState>): NocturiaExtrasSta
 describe("nocturia-extras rank 100 & badge rarity system", () => {
   beforeEach(() => {
     window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("scales rank XP thresholds monotonically up to MAX_PLAYER_RANK (100)", () => {
@@ -80,82 +89,94 @@ describe("nocturia-extras rank 100 & badge rarity system", () => {
     expect(readExtras().gameStats.totalXp).toBe(125);
   });
 
-  it("computes 37 badges spanning all 6 rarities (including Ultra Mythique) and keeps secret badges hidden until discovered", () => {
+  it("computes 18 Nocturia badges spanning all 6 rarities with 100% unique icons", () => {
     const empty = computeNocturiaBadges({
       watchListCount: 0,
       episodesWatched: 0,
       notesCount: 0,
+      favoritesCount: 0,
+      completedCount: 0,
       extras: makeExtras(),
     });
-    expect(empty).toHaveLength(37);
+    expect(empty).toHaveLength(18);
     for (const rarity of BADGE_RARITY_ORDER) {
       expect(empty.some((b) => b.rarity === rarity)).toBe(true);
     }
     expect(empty.every((b) => !b.unlocked)).toBe(true);
 
-    const secretBadges = empty.filter((b) => b.secret);
-    expect(secretBadges).toHaveLength(13);
-    expect(secretBadges.filter((b) => b.rarity === "ultra_mythic")).toHaveLength(5);
-    for (const secretBadge of secretBadges) {
-      expect(secretBadge.title).toBe("???");
+    // Every badge (plus founder/staff/member) must have a unique Lucide icon component
+    const checkedIds = ["founder", "staff", "member", ...empty.map((b) => b.id)];
+    const iconSet = new Set<unknown>();
+    for (const id of checkedIds) {
+      const icon = BADGE_ICON_BY_ID[id];
+      expect(icon, `missing icon for badge "${id}"`).toBeDefined();
+      expect(iconSet.has(icon), `duplicate icon reused by badge "${id}"`).toBe(false);
+      iconSet.add(icon);
     }
-
-    const lockedSecret = empty.find((b) => b.id === "secret-footer-gemini");
-    expect(lockedSecret?.secret).toBe(true);
-    expect(lockedSecret?.title).toBe("???");
-    expect(lockedSecret?.desc).not.toMatch(/footer|bas de page/i);
+    expect(iconSet.size).toBe(checkedIds.length);
 
     const maxExtras = makeExtras({
-      tagsByAnime: { "1": ["Culte"] },
-      momentsByAnime: { "1": [{ id: "m1", episode: 1, label: "Intro", createdAt: 1 }] },
-      collections: [
-        { id: "c1", name: "Top 1", animeIds: [1], createdAt: 1 },
-        { id: "c2", name: "Top 2", animeIds: [2], createdAt: 2 },
-        { id: "c3", name: "Top 3", animeIds: [3], createdAt: 3 },
-      ],
-      pollVotes: { "poll-genre": "action" },
-      bingoChecked: [0, 1, 2],
-      bestStreakDays: 14,
+      recentlyViewed: [1, 2, 3, 4, 5].map((id) => ({
+        id,
+        title: `Anime ${id}`,
+        coverImage: null,
+        score: 80,
+        year: 2025,
+        viewedAt: Date.now(),
+      })),
+      collections: [{ id: "c1", name: "Top 1", animeIds: [1], createdAt: 1 }],
+      bestStreakDays: 30,
       gameStats: {
-        totalXp: getRankMinXp(100),
-        gamesPlayed: 12,
-        bestStreak: 10,
-        bestScores: {
-          blur: 500,
-          higher: 400,
-          year: 600,
-          synopsis: 480,
-          studio: 550,
-          blindtest: 1200,
-        },
+        totalXp: getRankMinXp(50),
+        gamesPlayed: 5,
+        bestStreak: 5,
+        bestScores: {},
         recentRounds: [],
       },
     });
 
-    const fullWithoutSecret = computeNocturiaBadges({
-      watchListCount: 30,
-      episodesWatched: 320,
-      notesCount: 5,
+    const full = computeNocturiaBadges({
+      watchListCount: 25,
+      episodesWatched: 300,
+      notesCount: 1,
+      favoritesCount: 1,
+      completedCount: 5,
       extras: maxExtras,
     });
-    expect(fullWithoutSecret.filter((b) => !b.secret).every((b) => b.unlocked)).toBe(true);
-    expect(fullWithoutSecret.find((b) => b.id === "secret-footer-gemini")?.unlocked).toBe(false);
-    expect(fullWithoutSecret.find((b) => b.id === "rank-100")?.rarity).toBe("mythic");
-    expect(fullWithoutSecret.find((b) => b.id === "pantheon")?.unlocked).toBe(true);
+    expect(full.every((b) => b.unlocked)).toBe(true);
+    expect(full.find((b) => b.id === "rank-50")?.rarity).toBe("ultra_mythic");
+    expect(full.find((b) => b.id === "rank-25")?.rarity).toBe("mythic");
+  });
 
-    expect(unlockSecretBadge(FOOTER_GEMINI_SECRET_ID)).toBe(true);
-    expect(unlockSecretBadge(FOOTER_GEMINI_SECRET_ID)).toBe(false);
-    expect(readExtras().discoveredSecrets).toContain(FOOTER_GEMINI_SECRET_ID);
+  it("adds +20 XP per watched episode and +1000 XP every 7 consecutive login days", () => {
+    expect(EPISODE_XP_REWARD).toBe(20);
+    expect(WEEKLY_STREAK_DAYS).toBe(7);
+    expect(WEEKLY_STREAK_XP_REWARD).toBe(1000);
 
-    const unlockedBadges = computeNocturiaBadges({
-      watchListCount: 0,
-      episodesWatched: 0,
-      notesCount: 0,
-      extras: readExtras(),
-    });
-    const unlockedSecret = unlockedBadges.find((b) => b.id === "secret-footer-gemini");
-    expect(unlockedSecret?.unlocked).toBe(true);
-    expect(unlockedSecret?.title).toBe("Double Étoile Gemini");
+    expect(computeEffectiveRankXp(0, 0)).toBe(0);
+    expect(computeEffectiveRankXp(150, 17)).toBe(150 + 17 * 20);
+    expect(computeEffectiveRankXp(-50, -3)).toBe(0);
+
+    vi.useFakeTimers();
+    const start = new Date(2026, 5, 1, 12, 0, 0);
+
+    for (let day = 1; day <= 14; day += 1) {
+      vi.setSystemTime(new Date(start.getTime() + (day - 1) * 86_400_000));
+      const res = touchDailyStreak();
+      expect(res.streakDays).toBe(day);
+      if (day === 7 || day === 14) {
+        expect(res.awardedBonusXp).toBe(1000);
+      } else {
+        expect(res.awardedBonusXp).toBe(0);
+      }
+
+      // Calling again on the same day must not increment streak or award XP twice
+      const repeat = touchDailyStreak();
+      expect(repeat.streakDays).toBe(day);
+      expect(repeat.awardedBonusXp).toBe(0);
+    }
+
+    expect(readExtras().gameStats.totalXp).toBe(2000);
   });
 
   it("tracks daily/weekly XP quests and awards XP only once on claim", () => {
