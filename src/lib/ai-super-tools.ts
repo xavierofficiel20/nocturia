@@ -2651,7 +2651,39 @@ function buildSuperTools(): SuperToolDefinition[] {
   return list;
 }
 
-export const SUPER_TOOLS: readonly SuperToolDefinition[] = buildSuperTools();
+const EXCLUDED_NON_ANIME_CATEGORIES = new Set<SuperToolCategory>([
+  "monde_savoir",
+  "maths_conversion",
+  "texte_dev",
+]);
+
+const EXCLUDED_NON_ANIME_TOOL_NAMES = new Set<string>([
+  "web_search_general_fr",
+  "web_read_public_article",
+  "wiki_search_fr",
+  "wiki_search_en",
+  "news_tech_live",
+  "news_space_live",
+  "news_world_live",
+  "nav_saison",
+  "nav_jeux",
+  "nav_outils_hub",
+  "nav_outil_scene",
+  "nav_outil_jukebox",
+  "nav_outil_personnages",
+  "nav_outil_actus",
+  "nav_outil_marathon",
+  "nav_outil_roue",
+  "nav_outil_tierlist",
+  "nav_outil_calendrier",
+  "nav_outil_import",
+]);
+
+export const SUPER_TOOLS: readonly SuperToolDefinition[] = buildSuperTools().filter(
+  (tool) =>
+    !EXCLUDED_NON_ANIME_CATEGORIES.has(tool.category) &&
+    !EXCLUDED_NON_ANIME_TOOL_NAMES.has(tool.name),
+);
 
 const SUPER_TOOL_MAP = new Map<string, SuperToolDefinition>(
   SUPER_TOOLS.map((tool) => [tool.name, tool]),

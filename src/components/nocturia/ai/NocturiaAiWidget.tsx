@@ -24,7 +24,7 @@ const BASE_MENTIONS: MentionOption[] = [
     detail: "Parcourir les animés",
     insertText: "@Catalogue",
   },
-  { id: "m-web", label: "@Web", detail: "Chercher sur internet", insertText: "@Web" },
+  { id: "m-actus", label: "@Actualités", detail: "Actualités animé", insertText: "@Actualités" },
   { id: "m-liste", label: "@MaListe", detail: "Ma liste et mes favoris", insertText: "@MaListe" },
   {
     id: "m-comparateur",

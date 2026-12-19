@@ -51,20 +51,26 @@ function makeStubDeps(): SuperToolRuntimeDeps {
   };
 }
 
-describe("Nocturia IA — 200+ Super Tools & NVIDIA NIM", () => {
-  it("exposes more than 200 unique specialized tools and 260+ total AI tools", () => {
-    expect(SUPER_TOOL_COUNT).toBeGreaterThanOrEqual(200);
-    expect(AI_TOOL_COUNT).toBeGreaterThanOrEqual(260);
+describe("Yume — Anime-Only Super Tools & NVIDIA NIM", () => {
+  it("exposes exclusively anime and Nocturia tools with unique names", () => {
+    expect(SUPER_TOOL_COUNT).toBeGreaterThanOrEqual(100);
+    expect(AI_TOOL_COUNT).toBeGreaterThan(SUPER_TOOL_COUNT);
     const uniqueNames = new Set(SUPER_TOOLS.map((t) => t.name));
     expect(uniqueNames.size).toBe(SUPER_TOOLS.length);
 
     const categories = listSuperToolCategories();
-    expect(Object.keys(categories).length).toBeGreaterThanOrEqual(10);
+    expect(categories.monde_savoir).toBeFalsy();
+    expect(categories.maths_conversion).toBeFalsy();
+    expect(categories.texte_dev).toBeFalsy();
+    expect(SUPER_TOOLS.some((t) => t.name.startsWith("weather_"))).toBe(false);
+    expect(SUPER_TOOLS.some((t) => t.name === "news_tech_live")).toBe(false);
+    expect(SUPER_TOOLS.some((t) => t.name === "wiki_search_fr")).toBe(false);
+    expect(Object.values(categories).filter((count) => count > 0).length).toBeGreaterThanOrEqual(8);
   });
 
-  it("discovers and routes relevant super tools dynamically from French queries", () => {
-    const mathHits = discoverSuperTools("pourcentage", undefined, 10);
-    expect(mathHits.length).toBeGreaterThan(0);
+  it("discovers and routes relevant anime super tools dynamically from French queries", () => {
+    const offTopicHits = discoverSuperTools("pourcentage", undefined, 10);
+    expect(offTopicHits.every((t) => t.category !== "maths_conversion")).toBe(true);
 
     const schemas = selectRelevantSuperToolSchemas(
       "Je veux un animé sombre de MAPPA dans le genre psychologique",
@@ -74,11 +80,11 @@ describe("Nocturia IA — 200+ Super Tools & NVIDIA NIM", () => {
     expect(schemas.every((s) => s.type === "function" && Boolean(s.function.name))).toBe(true);
   });
 
-  it("executes real super tools deterministically", async () => {
+  it("executes anime super tools deterministically", async () => {
     const deps = makeStubDeps();
-    const firstDevTool = SUPER_TOOLS.find((t) => t.category === "texte_dev");
-    expect(firstDevTool).toBeDefined();
-    const res = await executeSuperTool(firstDevTool!.name, { text: "Nocturia V1.4" }, deps);
+    const firstQuoteTool = SUPER_TOOLS.find((t) => t.category === "culture_jeux");
+    expect(firstQuoteTool).toBeDefined();
+    const res = await executeSuperTool(firstQuoteTool!.name, {}, deps);
     expect(res).toBeTruthy();
 
     const firstAccountTool = SUPER_TOOLS.find((t) => t.category === "compte_utilisateur");
