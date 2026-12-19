@@ -1383,6 +1383,7 @@ function AnimePlayer({
               coverImage={discordPresence.activity.assets.large_image ?? coverImage}
               playbackState={playbackState}
               elapsedSeconds={currentProgress?.progressSeconds ?? sessionSeconds}
+              buttons={discordPresence.activity.buttons}
               disabled={!preferences.discordRichPresence}
               className="w-full max-w-[440px]"
             />

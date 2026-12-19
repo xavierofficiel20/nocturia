@@ -31,19 +31,23 @@ export interface UseDiscordRichPresenceResult {
   activity: DiscordRichPresenceActivity | null;
 }
 
-const HEARTBEAT_INTERVAL_MS = 30_000;
+// Battement toutes les 15s (le watchdog serveur coupe automatiquement après 45s sans réponse)
+const HEARTBEAT_INTERVAL_MS = 15_000;
 
-function sendClearPresence(useBeacon = false) {
+function sendClearPresence(useUnloadTransport = false) {
   if (typeof window === "undefined") return;
-  if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+  if (
+    useUnloadTransport &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.sendBeacon === "function"
+  ) {
     try {
       const blob = new Blob([JSON.stringify({ active: false })], {
         type: "application/json",
       });
       navigator.sendBeacon("/api/discord/presence", blob);
-      return;
     } catch {
-      // fall through to fetch
+      // ignore beacon errors and fall through to keepalive fetch
     }
   }
   void fetch("/api/discord/presence", {
@@ -58,9 +62,10 @@ function sendClearPresence(useBeacon = false) {
 
 /**
  * Synchronise automatiquement la Discord Rich Presence pendant le visionnage d'un animé :
- * - Actif uniquement quand le compte Discord est connecté ET l'option est activée dans Paramètres.
- * - Met à jour `/api/discord/presence` + le contrat navigateur (`window.__NOCTURIA_PRESENCE__` / `<meta>`).
- * - Efface immédiatement l'activité dès que l'utilisateur quitte le lecteur ou désactive l'option.
+ * - Actif uniquement quand le compte Discord est connecté, l'option activée, ET la vidéo en lecture.
+ * - Met à jour `/api/discord/presence` (qui pousse en direct sur Discord côté serveur).
+ * - Efface immédiatement l'activité dès que la vidéo est mise en pause/terminée,
+ *   que l'utilisateur quitte le lecteur, ferme l'onglet/application ou désactive l'option.
  */
 export function useDiscordRichPresence(
   params: UseDiscordRichPresenceParams,
@@ -73,8 +78,9 @@ export function useDiscordRichPresence(
   const isDiscordConnected = Boolean(isAuthenticated && user);
   const isEnabledInSettings = preferences.discordRichPresence;
   const showSynopsis = preferences.discordRichPresenceShowSynopsis;
+  const isPlaying = params.playbackState === "playing";
   const shouldBroadcast = Boolean(
-    params.active && isDiscordConnected && isEnabledInSettings && params.animeId > 0,
+    params.active && isPlaying && isDiscordConnected && isEnabledInSettings && params.animeId > 0,
   );
 
   const progressSeconds = Math.max(
@@ -93,6 +99,9 @@ export function useDiscordRichPresence(
 
   const activity = useMemo<DiscordRichPresenceActivity | null>(() => {
     if (!params.active || params.animeId <= 0) return null;
+    const origin = typeof window !== "undefined" ? window.location.origin : null;
+    const animeUrl = origin ? `${origin}/anime/${params.animeId}` : null;
+    const siteUrl = origin ? `${origin}/` : null;
     return buildDiscordRichPresenceActivity({
       animeId: params.animeId,
       animeTitle: params.animeTitle,
@@ -106,7 +115,8 @@ export function useDiscordRichPresence(
       playbackState: params.playbackState,
       progressSeconds: quantizedProgress,
       durationSeconds,
-      pageUrl: typeof window !== "undefined" ? window.location.href : null,
+      pageUrl: animeUrl,
+      siteUrl,
     });
   }, [
     durationSeconds,
@@ -147,7 +157,9 @@ export function useDiscordRichPresence(
       playbackState: params.playbackState,
       progressSeconds,
       durationSeconds: durationSeconds ?? null,
-      pageUrl: typeof window !== "undefined" ? window.location.href : null,
+      pageUrl:
+        typeof window !== "undefined" ? `${window.location.origin}/anime/${params.animeId}` : null,
+      siteUrl: typeof window !== "undefined" ? `${window.location.origin}/` : null,
     };
   }, [
     activity,
@@ -166,7 +178,7 @@ export function useDiscordRichPresence(
     showSynopsis,
   ]);
 
-  // Publish on state/episode changes + clear when disabled
+  // Publish on state/episode changes + clear immediately when paused, ended, or disabled
   useEffect(() => {
     if (!shouldBroadcast || !activity) {
       if (wasBroadcastingRef.current) {
@@ -236,19 +248,21 @@ export function useDiscordRichPresence(
     showSynopsis,
   ]);
 
-  // Clear presence cleanly on unmount or tab close
+  // Clear presence immediately on unmount, tab close, or app exit (beforeunload + pagehide)
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onPageHide = () => {
+    const handleUnload = () => {
       if (wasBroadcastingRef.current) {
         wasBroadcastingRef.current = false;
         publishBrowserDiscordPresence(null);
         sendClearPresence(true);
       }
     };
-    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pagehide", handleUnload);
+    window.addEventListener("beforeunload", handleUnload);
     return () => {
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleUnload);
       if (wasBroadcastingRef.current) {
         wasBroadcastingRef.current = false;
         publishBrowserDiscordPresence(null);

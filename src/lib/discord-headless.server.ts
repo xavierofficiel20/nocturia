@@ -25,7 +25,9 @@ export interface DiscordHeadlessActivityPayload {
   type: 3;
   platform: "desktop";
   details: string;
+  details_url?: string | undefined;
   state?: string | undefined;
+  state_url?: string | undefined;
   timestamps?: {
     start?: number | undefined;
     end?: number | undefined;
@@ -33,7 +35,12 @@ export interface DiscordHeadlessActivityPayload {
   assets: {
     large_image?: string | undefined;
     large_text: string;
+    large_url?: string | undefined;
     small_text: string;
+  };
+  buttons?: string[] | undefined;
+  metadata?: {
+    button_urls?: string[] | undefined;
   };
 }
 
@@ -53,6 +60,7 @@ interface CachedExternalAsset {
 const globalHeadlessStore = globalThis as typeof globalThis & {
   __nocturiaDiscordOAuthVault?: Map<string, DiscordOAuthTokenRecord>;
   __nocturiaDiscordExternalAssets?: Map<string, CachedExternalAsset>;
+  __nocturiaDiscordPresenceGen?: Map<string, number>;
 };
 
 function getTokenVault(): Map<string, DiscordOAuthTokenRecord> {
@@ -60,6 +68,23 @@ function getTokenVault(): Map<string, DiscordOAuthTokenRecord> {
     globalHeadlessStore.__nocturiaDiscordOAuthVault = new Map();
   }
   return globalHeadlessStore.__nocturiaDiscordOAuthVault;
+}
+
+function getGenerationMap(): Map<string, number> {
+  if (!globalHeadlessStore.__nocturiaDiscordPresenceGen) {
+    globalHeadlessStore.__nocturiaDiscordPresenceGen = new Map();
+  }
+  return globalHeadlessStore.__nocturiaDiscordPresenceGen;
+}
+
+export function getPresenceGeneration(discordId: string): number {
+  return getGenerationMap().get(discordId) ?? 0;
+}
+
+export function bumpPresenceGeneration(discordId: string): number {
+  const next = getPresenceGeneration(discordId) + 1;
+  getGenerationMap().set(discordId, next);
+  return next;
 }
 
 function getExternalAssetCache(): Map<string, CachedExternalAsset> {
@@ -74,7 +99,10 @@ export function rememberDiscordOAuthToken(record: DiscordOAuthTokenRecord): void
   const existing = vault.get(record.discordId);
   vault.set(record.discordId, {
     ...record,
-    headlessSessionToken: record.headlessSessionToken ?? existing?.headlessSessionToken,
+    headlessSessionToken:
+      "headlessSessionToken" in record
+        ? record.headlessSessionToken
+        : existing?.headlessSessionToken,
   });
 }
 
@@ -86,15 +114,32 @@ export function forgetDiscordOAuthToken(discordId: string): void {
   getTokenVault().delete(discordId);
 }
 
+function isPublicDiscordButtonUrl(url: string | undefined): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    // Discord refuse souvent localhost / 127.0.0.1 dans les boutons Rich Presence
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Construit le payload conforme à `POST /api/v10/users/@me/headless-sessions`.
  * Les timestamps Discord Headless Sessions sont exprimés en millisecondes.
+ * Inclut les boutons de redirection (`buttons` + `metadata.button_urls`) ainsi
+ * que les liens directs (`details_url`, `state_url`, `assets.large_url`).
  */
 export function buildDiscordHeadlessActivityPayload(
   activity: DiscordRichPresenceActivity,
   options: {
     applicationId: string;
     resolvedLargeImage?: string | null | undefined;
+    linkMode?: "full" | "buttons_only" | "none" | undefined;
   },
 ): DiscordHeadlessActivityPayload {
   const startMs =
@@ -107,6 +152,28 @@ export function buildDiscordHeadlessActivityPayload(
       : undefined;
 
   const largeImage = options.resolvedLargeImage ?? activity.assets.large_image ?? undefined;
+  const linkMode = options.linkMode ?? "full";
+
+  const validButtons =
+    linkMode === "none"
+      ? []
+      : (activity.buttons ?? [])
+          .filter((b) => Boolean(b.label?.trim()) && isPublicDiscordButtonUrl(b.url))
+          .slice(0, 2);
+
+  const includeInlineUrls = linkMode === "full";
+  const detailsUrl =
+    includeInlineUrls && isPublicDiscordButtonUrl(activity.details_url)
+      ? activity.details_url
+      : undefined;
+  const stateUrl =
+    includeInlineUrls && activity.state && isPublicDiscordButtonUrl(activity.state_url)
+      ? activity.state_url
+      : undefined;
+  const largeUrl =
+    includeInlineUrls && isPublicDiscordButtonUrl(activity.assets.large_url)
+      ? activity.assets.large_url
+      : undefined;
 
   return {
     application_id: options.applicationId,
@@ -114,7 +181,9 @@ export function buildDiscordHeadlessActivityPayload(
     type: 3,
     platform: "desktop",
     details: activity.details,
+    ...(detailsUrl ? { details_url: detailsUrl } : {}),
     ...(activity.state ? { state: activity.state } : {}),
+    ...(stateUrl ? { state_url: stateUrl } : {}),
     ...(startMs !== undefined
       ? {
           timestamps: {
@@ -126,8 +195,17 @@ export function buildDiscordHeadlessActivityPayload(
     assets: {
       ...(largeImage ? { large_image: largeImage } : {}),
       large_text: activity.assets.large_text,
+      ...(largeUrl ? { large_url: largeUrl } : {}),
       small_text: activity.assets.small_text,
     },
+    ...(validButtons.length > 0
+      ? {
+          buttons: validButtons.map((b) => b.label.trim().slice(0, 32)),
+          metadata: {
+            button_urls: validButtons.map((b) => b.url),
+          },
+        }
+      : {}),
   };
 }
 
@@ -241,7 +319,7 @@ export async function pushDiscordHeadlessPresence(params: {
     ? {
         ...params.tokenRecord,
         headlessSessionToken:
-          params.tokenRecord.headlessSessionToken ?? vaultRecord?.headlessSessionToken,
+          vaultRecord?.headlessSessionToken ?? params.tokenRecord.headlessSessionToken,
       }
     : vaultRecord;
 
@@ -253,16 +331,25 @@ export async function pushDiscordHeadlessPresence(params: {
     return { synced: false, reason: "scope_required" };
   }
 
+  const startGeneration = getPresenceGeneration(params.discordId);
   const doFetch = params.fetchImpl ?? fetch;
   const fresh = await ensureFreshTokenRecord(baseRecord, { fetchImpl: doFetch });
   if (!fresh) {
     return { synced: false, reason: "no_oauth_token" };
   }
 
+  // Si un arrêt/fermeture a eu lieu pendant le rafraîchissement, ne rien publier
+  if (getPresenceGeneration(params.discordId) !== startGeneration) {
+    return { synced: false, reason: "ok" };
+  }
+
   let activeRecord = fresh.record;
   let tokenChanged = fresh.refreshed;
 
-  const sendHeadlessRequest = async (record: DiscordOAuthTokenRecord) => {
+  const sendHeadlessRequest = async (
+    record: DiscordOAuthTokenRecord,
+    linkMode: "full" | "buttons_only" | "none" = "full",
+  ) => {
     const resolvedLargeImage = params.activity.assets.large_image
       ? await resolveDiscordExternalAsset({
           applicationId,
@@ -275,6 +362,7 @@ export async function pushDiscordHeadlessPresence(params: {
     const headlessActivity = buildDiscordHeadlessActivityPayload(params.activity, {
       applicationId,
       resolvedLargeImage,
+      linkMode,
     });
 
     const bodyPayload: Record<string, unknown> = {
@@ -295,7 +383,15 @@ export async function pushDiscordHeadlessPresence(params: {
   };
 
   try {
-    let res = await sendHeadlessRequest(activeRecord);
+    let res = await sendHeadlessRequest(activeRecord, "full");
+
+    // Repli résilient si Discord rejette certains champs de lien optionnels (HTTP 400)
+    if (res.status === 400) {
+      res = await sendHeadlessRequest(activeRecord, "buttons_only");
+    }
+    if (res.status === 400) {
+      res = await sendHeadlessRequest(activeRecord, "none");
+    }
 
     // Si le token a expiré côté Discord, tenter un seul rafraîchissement transparent
     if (res.status === 401 && activeRecord.refreshToken) {
@@ -306,7 +402,13 @@ export async function pushDiscordHeadlessPresence(params: {
       if (retried) {
         activeRecord = retried.record;
         tokenChanged = true;
-        res = await sendHeadlessRequest(activeRecord);
+        res = await sendHeadlessRequest(activeRecord, "full");
+        if (res.status === 400) {
+          res = await sendHeadlessRequest(activeRecord, "buttons_only");
+        }
+        if (res.status === 400) {
+          res = await sendHeadlessRequest(activeRecord, "none");
+        }
       }
     }
 
@@ -323,6 +425,26 @@ export async function pushDiscordHeadlessPresence(params: {
       typeof data.token === "string" && data.token.trim().length > 0
         ? data.token.trim()
         : activeRecord.headlessSessionToken;
+
+    // Anti-race : si l'utilisateur a arrêté / fermé pendant la requête en vol,
+    // supprimer immédiatement la session qui vient d'être créée sur Discord !
+    if (getPresenceGeneration(params.discordId) !== startGeneration) {
+      if (returnedToken) {
+        try {
+          await doFetch(`${DISCORD_API_BASE}/users/@me/headless-sessions/delete`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${activeRecord.accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ token: returnedToken }),
+          });
+        } catch {
+          // ignore transient network errors on race cleanup
+        }
+      }
+      return { synced: false, reason: "ok" };
+    }
 
     if (returnedToken && returnedToken !== activeRecord.headlessSessionToken) {
       activeRecord = { ...activeRecord, headlessSessionToken: returnedToken };
@@ -352,35 +474,59 @@ export async function deleteDiscordHeadlessPresence(params: {
   tokenRecord: DiscordOAuthTokenRecord | null;
   fetchImpl?: typeof fetch;
 }): Promise<{ cleared: boolean; updatedTokenRecord?: DiscordOAuthTokenRecord }> {
+  // Invalide immédiatement toute requête POST en vol pour éviter une résurrection
+  bumpPresenceGeneration(params.discordId);
+
   const vaultRecord = getRememberedDiscordOAuthToken(params.discordId);
   const baseRecord = params.tokenRecord
     ? {
         ...params.tokenRecord,
         headlessSessionToken:
-          params.tokenRecord.headlessSessionToken ?? vaultRecord?.headlessSessionToken,
+          vaultRecord?.headlessSessionToken ?? params.tokenRecord.headlessSessionToken,
       }
     : vaultRecord;
 
   const headlessToken = baseRecord?.headlessSessionToken;
-  if (!baseRecord || !headlessToken) {
+  if (!baseRecord) {
     return { cleared: true };
   }
 
   const doFetch = params.fetchImpl ?? fetch;
   const fresh = await ensureFreshTokenRecord(baseRecord, { fetchImpl: doFetch });
-  const activeRecord = fresh?.record ?? baseRecord;
+  let activeRecord = fresh?.record ?? baseRecord;
 
-  try {
-    await doFetch(`${DISCORD_API_BASE}/users/@me/headless-sessions/delete`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${activeRecord.accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ token: headlessToken }),
-    });
-  } catch {
-    // ignore transient network errors on cleanup
+  if (headlessToken) {
+    try {
+      let res = await doFetch(`${DISCORD_API_BASE}/users/@me/headless-sessions/delete`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${activeRecord.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token: headlessToken }),
+      });
+
+      // Si le token OAuth venait juste d'expirer, rafraîchir une fois et réessayer la suppression
+      if (res.status === 401 && activeRecord.refreshToken) {
+        const retried = await ensureFreshTokenRecord(activeRecord, {
+          forceRefresh: true,
+          fetchImpl: doFetch,
+        });
+        if (retried) {
+          activeRecord = retried.record;
+          res = await doFetch(`${DISCORD_API_BASE}/users/@me/headless-sessions/delete`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${activeRecord.accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ token: headlessToken }),
+          });
+        }
+      }
+    } catch {
+      // ignore transient network errors on cleanup
+    }
   }
 
   const cleanedRecord: DiscordOAuthTokenRecord = {
@@ -389,6 +535,7 @@ export async function deleteDiscordHeadlessPresence(params: {
     refreshToken: activeRecord.refreshToken,
     expiresAt: activeRecord.expiresAt,
     scope: activeRecord.scope,
+    headlessSessionToken: undefined,
   };
   rememberDiscordOAuthToken(cleanedRecord);
 

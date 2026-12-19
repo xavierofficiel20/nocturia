@@ -27,9 +27,12 @@ import {
 } from "./discord-presence";
 
 const MAX_STORED_PRESENCES = 2_000;
+export const SERVER_PRESENCE_IDLE_TIMEOUT_MS = 45_000;
+const REAPER_INTERVAL_MS = 15_000;
 
 const globalPresenceStore = globalThis as typeof globalThis & {
   __nocturiaDiscordPresences?: Map<string, StoredDiscordPresence>;
+  __nocturiaDiscordPresenceReaper?: ReturnType<typeof setInterval>;
 };
 
 function getPresenceMap(): Map<string, StoredDiscordPresence> {
@@ -58,32 +61,79 @@ function isSameOriginMutation(request: Request): boolean {
   const customHeader = request.headers.get("x-requested-with");
   if (customHeader === "Nocturia-Client") return true;
   const origin = request.headers.get("origin");
+  if (!origin) return true;
   const host =
     request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ?? request.headers.get("host");
-  if (!origin) return true;
-  if (!host) return false;
   try {
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    if (host && originHost === host) return true;
+    const siteUrl = (process.env["SITE_URL"] ?? "").trim();
+    if (siteUrl && originHost === new URL(siteUrl).host) return true;
+    return false;
   } catch {
     return false;
   }
 }
 
-function pruneExpiredPresences(nowMs = Date.now()) {
+/**
+ * Supprime automatiquement sur Discord toute session headless dont le navigateur
+ * n'a plus envoyé de battement de cœur depuis plus de 45s (ex. fermeture brutale
+ * du navigateur, veille, ou fermeture de l'application PWA).
+ */
+export async function reapExpiredDiscordPresences(
+  nowMs = Date.now(),
+  options?: { fetchImpl?: typeof fetch },
+): Promise<string[]> {
   const map = getPresenceMap();
-  for (const [id, entry] of map) {
-    if (isPresenceExpired(entry.updatedAt, nowMs)) {
-      map.delete(id);
+  const expiredIds: string[] = [];
+
+  for (const [discordId, entry] of map) {
+    if (
+      nowMs - entry.updatedAt > SERVER_PRESENCE_IDLE_TIMEOUT_MS ||
+      isPresenceExpired(entry.updatedAt, nowMs)
+    ) {
+      map.delete(discordId);
+      expiredIds.push(discordId);
     }
   }
+
   if (map.size > MAX_STORED_PRESENCES) {
     const entries = [...map.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
     const excess = map.size - MAX_STORED_PRESENCES;
     for (let i = 0; i < excess; i += 1) {
       const key = entries[i]?.[0];
-      if (key) map.delete(key);
+      if (key) {
+        map.delete(key);
+        expiredIds.push(key);
+      }
     }
   }
+
+  if (expiredIds.length > 0) {
+    await Promise.allSettled(
+      expiredIds.map((discordId) =>
+        deleteDiscordHeadlessPresence({
+          discordId,
+          tokenRecord: null,
+          ...(options?.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        }),
+      ),
+    );
+  }
+
+  return expiredIds;
+}
+
+function ensurePresenceReaperStarted() {
+  if (globalPresenceStore.__nocturiaDiscordPresenceReaper) return;
+  const timer = setInterval(() => {
+    if (getPresenceMap().size === 0) return;
+    void reapExpiredDiscordPresences();
+  }, REAPER_INTERVAL_MS);
+  if (typeof timer === "object" && timer !== null && "unref" in timer) {
+    timer.unref();
+  }
+  globalPresenceStore.__nocturiaDiscordPresenceReaper = timer;
 }
 
 export function getActiveDiscordPresenceForUser(
@@ -93,8 +143,12 @@ export function getActiveDiscordPresenceForUser(
   const map = getPresenceMap();
   const entry = map.get(discordId);
   if (!entry) return null;
-  if (isPresenceExpired(entry.updatedAt, nowMs)) {
+  if (
+    nowMs - entry.updatedAt > SERVER_PRESENCE_IDLE_TIMEOUT_MS ||
+    isPresenceExpired(entry.updatedAt, nowMs)
+  ) {
     map.delete(discordId);
+    void deleteDiscordHeadlessPresence({ discordId, tokenRecord: null });
     return null;
   }
   return entry;
@@ -192,7 +246,26 @@ async function handlePostPresence(
   const showSynopsis = body["showSynopsis"] !== false;
   const synopsis = showSynopsis ? sanitizePresenceText(body["synopsis"], 160) || null : null;
   const coverImage = sanitizePresenceHttpUrl(body["coverImage"]);
-  const pageUrl = sanitizePresenceHttpUrl(body["pageUrl"]);
+  const configuredSiteUrl = sanitizePresenceHttpUrl(process.env["SITE_URL"]);
+  const requestOriginUrl = (() => {
+    try {
+      const reqUrl = new URL(request.url);
+      const xfHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+      const xfProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+      if (xfHost) {
+        return sanitizePresenceHttpUrl(`${xfProto === "http" ? "http" : "https"}://${xfHost}/`);
+      }
+      return sanitizePresenceHttpUrl(`${reqUrl.origin}/`);
+    } catch {
+      return null;
+    }
+  })();
+  const rawSiteUrl = sanitizePresenceHttpUrl(body["siteUrl"]);
+  const siteUrl = configuredSiteUrl ?? rawSiteUrl ?? requestOriginUrl;
+  const rawPageUrl = sanitizePresenceHttpUrl(body["pageUrl"]);
+  const pageUrl =
+    rawPageUrl ??
+    (siteUrl ? sanitizePresenceHttpUrl(new URL(`/anime/${animeId}`, siteUrl).toString()) : null);
   const playbackState: DiscordPlaybackState =
     body["playbackState"] === "paused" ? "paused" : "playing";
 
@@ -222,6 +295,7 @@ async function handlePostPresence(
     progressSeconds,
     durationSeconds: durationSeconds ?? undefined,
     pageUrl,
+    siteUrl,
     nowMs,
   });
 
@@ -239,11 +313,16 @@ async function handlePostPresence(
     progressSeconds,
     durationSeconds,
     pageUrl,
+    siteUrl,
     updatedAt: nowMs,
     activity,
   };
 
-  pruneExpiredPresences(nowMs);
+  ensurePresenceReaperStarted();
+  void reapExpiredDiscordPresences(
+    nowMs,
+    options?.fetchImpl ? { fetchImpl: options.fetchImpl } : undefined,
+  );
   getPresenceMap().set(session.discordId, record);
 
   // Envoi direct côté serveur vers le profil Discord (API Headless Sessions)

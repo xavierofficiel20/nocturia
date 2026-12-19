@@ -22,6 +22,7 @@ export interface DiscordPresenceCardProps {
   coverImage?: string | null | undefined;
   playbackState?: DiscordPlaybackState | undefined;
   elapsedSeconds?: number | undefined;
+  buttons?: Array<{ label: string; url: string }> | undefined;
   disabled?: boolean | undefined;
   className?: string | undefined;
 }
@@ -36,6 +37,7 @@ export function DiscordPresenceCard({
   coverImage,
   playbackState = "playing",
   elapsedSeconds = 27,
+  buttons,
   disabled = false,
   className,
 }: DiscordPresenceCardProps) {
@@ -115,6 +117,19 @@ export function DiscordPresenceCard({
           </div>
         </div>
       </div>
+
+      {buttons && buttons.length > 0 ? (
+        <div className="mt-3.5 grid gap-2 sm:grid-cols-2">
+          {buttons.slice(0, 2).map((btn) => (
+            <span
+              key={btn.label}
+              className="flex h-8 items-center justify-center truncate rounded-lg bg-white/[0.08] px-3 text-xs font-medium text-[#eceaf4] ring-1 ring-white/[0.06]"
+            >
+              {btn.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -306,6 +321,7 @@ export function DiscordRichPresenceSettingsPanel() {
             coverImage={previewActivity.assets.large_image ?? null}
             playbackState={liveSnapshot?.active ? liveSnapshot.playbackState : "playing"}
             elapsedSeconds={previewElapsed}
+            buttons={previewActivity.buttons}
             disabled={!preferences.discordRichPresence}
           />
         </div>

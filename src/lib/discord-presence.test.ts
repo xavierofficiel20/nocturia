@@ -28,6 +28,8 @@ import {
 import {
   clearDiscordPresenceForUser,
   handleDiscordPresenceRoutes,
+  reapExpiredDiscordPresences,
+  SERVER_PRESENCE_IDLE_TIMEOUT_MS,
 } from "./discord-presence.routes";
 
 test("formatEpisodeCode pads season and episode numbers cleanly", () => {
@@ -90,7 +92,13 @@ test("buildDiscordRichPresenceActivity matches Watching Frieren S01E01 reference
   assert.equal(activity.timestamps?.start, 1_700_000_000);
   assert.equal(activity.timestamps?.end, 1_700_001_440);
   assert.equal(activity.assets.small_image, "play");
-  assert.equal(activity.buttons?.[0]?.label, "Regarder sur Nocturia");
+  assert.equal(activity.details_url, "https://nocturia.app/anime/154587");
+  assert.equal(activity.state_url, "https://nocturia.app/");
+  assert.equal(activity.assets.large_url, "https://nocturia.app/anime/154587");
+  assert.deepEqual(activity.buttons, [
+    { label: "Voir l'animé", url: "https://nocturia.app/anime/154587" },
+    { label: "Ouvrir Nocturia", url: "https://nocturia.app/" },
+  ]);
 
   const pausedNoSynopsis = buildDiscordRichPresenceActivity({
     animeId: 154587,
@@ -150,7 +158,7 @@ test("Discord OAuth scope includes sdk.social_layer_presence and encrypts tokens
   assert.equal(decryptDiscordTokenRecord(`${encrypted}tampered`, "123456789012345678"), null);
 });
 
-test("buildDiscordHeadlessActivityPayload converts timestamps to ms and attaches application_id", () => {
+test("buildDiscordHeadlessActivityPayload converts timestamps to ms and attaches anime + site redirect links", () => {
   const activity = buildDiscordRichPresenceActivity({
     animeId: 154587,
     animeTitle: "Frieren",
@@ -161,6 +169,8 @@ test("buildDiscordHeadlessActivityPayload converts timestamps to ms and attaches
     playbackState: "playing",
     progressSeconds: 27,
     durationSeconds: 1440,
+    pageUrl: "https://nocturia.app/anime/154587",
+    siteUrl: "https://nocturia.app/",
     nowMs: 1_700_000_027_000,
   });
 
@@ -175,6 +185,14 @@ test("buildDiscordHeadlessActivityPayload converts timestamps to ms and attaches
   assert.equal(payload.timestamps?.start, 1_700_000_000_000);
   assert.equal(payload.timestamps?.end, 1_700_001_440_000);
   assert.equal(payload.assets.large_image, "mp:external/frieren-cover.jpg");
+  assert.equal(payload.details_url, "https://nocturia.app/anime/154587");
+  assert.equal(payload.state_url, "https://nocturia.app/");
+  assert.equal(payload.assets.large_url, "https://nocturia.app/anime/154587");
+  assert.deepEqual(payload.buttons, ["Voir l'animé", "Ouvrir Nocturia"]);
+  assert.deepEqual(payload.metadata?.button_urls, [
+    "https://nocturia.app/anime/154587",
+    "https://nocturia.app/",
+  ]);
 });
 
 test("pushDiscordHeadlessPresence & deleteDiscordHeadlessPresence manage Discord Headless Sessions end-to-end", async () => {
@@ -362,6 +380,140 @@ test("Discord presence HTTP routes enforce auth and push/clear presence server-s
   );
   assert.equal(delRes?.status, 200);
   assert.ok(discordRequests.some((u) => u.endsWith("/headless-sessions/delete")));
+
+  // Re-create presence, then verify sendBeacon POST { active: false } also terminates it
+  discordRequests.length = 0;
+  await handleDiscordPresenceRoutes(
+    new Request("http://localhost:3000/api/discord/presence", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "Nocturia-Client",
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        animeId: 154587,
+        animeTitle: "Frieren",
+        season: 1,
+        episode: 1,
+        playbackState: "playing",
+      }),
+    }),
+    { fetchImpl: mockFetch, applicationId: "111222333444555666" },
+  );
+
+  const beaconRes = await handleDiscordPresenceRoutes(
+    new Request("http://localhost:3000/api/discord/presence", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Host: "localhost:3000",
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({ active: false }),
+    }),
+    { fetchImpl: mockFetch },
+  );
+  assert.equal(beaconRes?.status, 200);
+  assert.ok(discordRequests.some((u) => u.endsWith("/headless-sessions/delete")));
+
+  // Re-create presence, then simulate abrupt app/browser kill -> server reaper terminates it after 45s
+  discordRequests.length = 0;
+  await handleDiscordPresenceRoutes(
+    new Request("http://localhost:3000/api/discord/presence", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "Nocturia-Client",
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        animeId: 154587,
+        animeTitle: "Frieren",
+        season: 1,
+        episode: 1,
+        playbackState: "playing",
+      }),
+    }),
+    { fetchImpl: mockFetch, applicationId: "111222333444555666" },
+  );
+
+  const reaped = await reapExpiredDiscordPresences(
+    Date.now() + SERVER_PRESENCE_IDLE_TIMEOUT_MS + 1_000,
+    { fetchImpl: mockFetch },
+  );
+  assert.ok(reaped.includes(discordId));
+  assert.ok(discordRequests.some((u) => u.endsWith("/headless-sessions/delete")));
+
+  forgetDiscordOAuthToken(discordId);
+});
+
+test("pushDiscordHeadlessPresence deletes newly created token if cleared while in flight (anti-race)", async () => {
+  const discordId = "444555666777888999";
+  forgetDiscordOAuthToken(discordId);
+
+  const deletedTokens: string[] = [];
+  let markPushStarted!: () => void;
+  const pushStarted = new Promise<void>((resolve) => {
+    markPushStarted = resolve;
+  });
+  let releasePush!: () => void;
+  const pushPaused = new Promise<void>((resolve) => {
+    releasePush = resolve;
+  });
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.endsWith("/headless-sessions")) {
+      markPushStarted();
+      await pushPaused;
+      return new Response(JSON.stringify({ token: "late_ghost_token" }), { status: 200 });
+    }
+    if (url.endsWith("/headless-sessions/delete")) {
+      const parsed = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+      if (parsed.token) deletedTokens.push(parsed.token);
+      return new Response(null, { status: 204 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const tokenRecord = {
+    discordId,
+    accessToken: "valid_tok",
+    refreshToken: "valid_ref",
+    expiresAt: Date.now() + 3600_000,
+    scope: "identify openid sdk.social_layer_presence",
+  };
+  const activity = buildDiscordRichPresenceActivity({
+    animeId: 154587,
+    animeTitle: "Frieren",
+    season: 1,
+    episode: 1,
+    playbackState: "playing",
+  });
+
+  const inFlightPush = pushDiscordHeadlessPresence({
+    discordId,
+    activity,
+    tokenRecord,
+    applicationId: "111222333444555666",
+    fetchImpl: mockFetch,
+  });
+
+  // Wait until POST /headless-sessions is actually in flight, then close app
+  await pushStarted;
+  await deleteDiscordHeadlessPresence({
+    discordId,
+    tokenRecord,
+    fetchImpl: mockFetch,
+  });
+
+  // Now the earlier POST finally resolves
+  releasePush();
+  const pushResult = await inFlightPush;
+  assert.equal(pushResult.synced, false);
+  assert.deepEqual(deletedTokens, ["late_ghost_token"]);
 
   forgetDiscordOAuthToken(discordId);
 });

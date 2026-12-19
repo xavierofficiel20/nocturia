@@ -28,6 +28,7 @@ export interface DiscordPresenceInput {
   progressSeconds?: number | undefined;
   durationSeconds?: number | undefined;
   pageUrl?: string | null | undefined;
+  siteUrl?: string | null | undefined;
   nowMs?: number | undefined;
 }
 
@@ -35,7 +36,9 @@ export interface DiscordRichPresenceActivity {
   type: typeof DISCORD_ACTIVITY_TYPE_WATCHING;
   name: string;
   details: string;
+  details_url?: string | undefined;
   state?: string | undefined;
+  state_url?: string | undefined;
   timestamps?: {
     start?: number | undefined;
     end?: number | undefined;
@@ -43,6 +46,7 @@ export interface DiscordRichPresenceActivity {
   assets: {
     large_image?: string | undefined;
     large_text: string;
+    large_url?: string | undefined;
     small_image: "play" | "pause";
     small_text: string;
   };
@@ -63,6 +67,7 @@ export interface StoredDiscordPresence {
   progressSeconds: number;
   durationSeconds: number | null;
   pageUrl: string | null;
+  siteUrl: string | null;
   updatedAt: number;
   activity: DiscordRichPresenceActivity;
 }
@@ -82,6 +87,8 @@ export const SAMPLE_DISCORD_PRESENCE_INPUT: DiscordPresenceInput = {
   playbackState: "playing",
   progressSeconds: 27,
   durationSeconds: 1440,
+  pageUrl: "https://nocturia.app/anime/154587",
+  siteUrl: "https://nocturia.app/",
 };
 
 export function sanitizePresenceText(value: unknown, maxLength = DISCORD_FIELD_MAX_LENGTH): string {
@@ -184,14 +191,32 @@ export function buildDiscordRichPresenceActivity(
     durationSec && durationSec > progressSec ? nowSec + (durationSec - progressSec) : undefined;
 
   const coverUrl = sanitizePresenceHttpUrl(input.coverImage);
-  const pageUrl = sanitizePresenceHttpUrl(input.pageUrl);
+  const animeUrl = sanitizePresenceHttpUrl(input.pageUrl);
+  let resolvedSiteUrl = sanitizePresenceHttpUrl(input.siteUrl);
+  if (!resolvedSiteUrl && animeUrl) {
+    try {
+      resolvedSiteUrl = `${new URL(animeUrl).origin}/`;
+    } catch {
+      resolvedSiteUrl = null;
+    }
+  }
   const isPlaying = input.playbackState === "playing";
+
+  const buttons: Array<{ label: string; url: string }> = [];
+  if (animeUrl) {
+    buttons.push({ label: "Voir l'animé", url: animeUrl });
+  }
+  if (resolvedSiteUrl && resolvedSiteUrl !== animeUrl) {
+    buttons.push({ label: "Ouvrir Nocturia", url: resolvedSiteUrl });
+  }
 
   return {
     type: DISCORD_ACTIVITY_TYPE_WATCHING,
     name: safeTitle,
     details,
+    ...(animeUrl ? { details_url: animeUrl } : {}),
     ...(state ? { state } : {}),
+    ...(state && resolvedSiteUrl ? { state_url: resolvedSiteUrl } : {}),
     ...(isPlaying
       ? {
           timestamps: {
@@ -203,14 +228,11 @@ export function buildDiscordRichPresenceActivity(
     assets: {
       ...(coverUrl ? { large_image: coverUrl } : {}),
       large_text: safeTitle,
+      ...(animeUrl ? { large_url: animeUrl } : {}),
       small_image: isPlaying ? "play" : "pause",
       small_text: isPlaying ? "Lecture sur Nocturia" : "En pause sur Nocturia",
     },
-    ...(pageUrl
-      ? {
-          buttons: [{ label: "Regarder sur Nocturia", url: pageUrl }],
-        }
-      : {}),
+    ...(buttons.length > 0 ? { buttons: buttons.slice(0, 2) } : {}),
   };
 }
 
