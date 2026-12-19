@@ -19,7 +19,8 @@ import { buildRootJsonLd } from "../lib/seo";
 import { buildRootBootScript } from "../lib/dyn-import-recovery";
 import { parseTimedSuspension } from "../lib/moderation-bot";
 import { useContentSuspension } from "../lib/content-suspension";
-import { ThemeProvider } from "../lib/theme";
+import { ThemeProvider, useThemePreferences } from "../lib/theme";
+import { MotionConfig } from "motion/react";
 import { Navbar } from "../components/nocturia/Navbar";
 import { Footer } from "../components/nocturia/Footer";
 import { ProfileProvider } from "../lib/profiles";
@@ -210,6 +211,15 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function RootMotionBoundary({ children }: { children: ReactNode }) {
+  const { preferences } = useThemePreferences();
+  return (
+    <MotionConfig reducedMotion={preferences.reducedMotion ? "always" : "never"}>
+      {children}
+    </MotionConfig>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -218,11 +228,13 @@ function RootComponent() {
       <AuthProvider>
         <SiteConfigProvider pathname={pathname}>
           <ThemeProvider>
-            <ProfileProvider>
-              <TVProvider>
-                <RootContent pathname={pathname} />
-              </TVProvider>
-            </ProfileProvider>
+            <RootMotionBoundary>
+              <ProfileProvider>
+                <TVProvider>
+                  <RootContent pathname={pathname} />
+                </TVProvider>
+              </ProfileProvider>
+            </RootMotionBoundary>
           </ThemeProvider>
         </SiteConfigProvider>
       </AuthProvider>

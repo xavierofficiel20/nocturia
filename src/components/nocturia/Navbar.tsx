@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
   ChevronDown,
@@ -106,7 +106,7 @@ export function Navbar() {
   const glassPillInteractive = "hover:border-white/34 hover:bg-white/[0.16] hover:text-white";
 
   return (
-    <MotionConfig reducedMotion={preferences.reducedMotion ? "always" : "never"}>
+    <>
       <header
         data-testid="site-navbar-header"
         data-scrolled={scrolled ? "true" : "false"}
@@ -404,6 +404,6 @@ export function Navbar() {
       </header>
 
       <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
-    </MotionConfig>
+    </>
   );
 }
