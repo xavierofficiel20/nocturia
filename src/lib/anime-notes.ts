@@ -10,16 +10,39 @@ const STORAGE_KEY = "nocturia.anime_notes.v1";
 const CHANGE_EVENT = "nocturia:anime-notes-changed";
 export const NOTES_LOCAL_MUTATION_EVENT = "nocturia:anime-notes-local-mutation";
 
+let notesCache: Record<string, AnimePersonalNote> | null = null;
+let storageListenerBound = false;
+
+function ensureStorageInvalidation() {
+  if (storageListenerBound || typeof window === "undefined") return;
+  storageListenerBound = true;
+  window.addEventListener("storage", (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) {
+      notesCache = null;
+    }
+  });
+}
+
 function readAllNotes(): Record<string, AnimePersonalNote> {
   if (typeof window === "undefined") return {};
+  ensureStorageInvalidation();
+  if (notesCache !== null) return notesCache;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
+    if (!raw) {
+      notesCache = {};
+      return notesCache;
+    }
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
-    return parsed as Record<string, AnimePersonalNote>;
+    if (!parsed || typeof parsed !== "object") {
+      notesCache = {};
+      return notesCache;
+    }
+    notesCache = parsed as Record<string, AnimePersonalNote>;
+    return notesCache;
   } catch {
-    return {};
+    notesCache = {};
+    return notesCache;
   }
 }
 
@@ -28,6 +51,7 @@ function writeAllNotes(
   mutation?: { animeId: number; rating: number | null; note: string } | { cleared: true },
 ) {
   if (typeof window === "undefined") return;
+  notesCache = map;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
@@ -53,6 +77,7 @@ export function getAnimeNoteCount(): number {
 
 export function clearAllAnimeNotes(): void {
   if (typeof window === "undefined") return;
+  notesCache = {};
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT));

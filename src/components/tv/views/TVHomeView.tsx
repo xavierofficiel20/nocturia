@@ -223,7 +223,7 @@ export function TVHomeView({
         sectionId="tv-row-season"
         eyebrow="02 · Diffusion actuelle"
         title="Saison en cours"
-        seeAllTo="/saison"
+        seeAllTo="/catalogue"
         loading={isLoading}
         items={season.map((media) => ({ media }))}
       />
@@ -232,7 +232,7 @@ export function TVHomeView({
         sectionId="tv-row-popular"
         eyebrow="03 · Incontournables"
         title="Les plus suivis"
-        seeAllTo="/populaires"
+        seeAllTo="/catalogue"
         loading={isLoading}
         items={popular.map((media) => ({ media }))}
       />

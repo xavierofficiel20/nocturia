@@ -1,180 +1,274 @@
-import { memo } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Film, Play, Plus } from "lucide-react";
-import { episodeCount, genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
+import { Play } from "lucide-react";
+import { genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
 import { useThemePreferences } from "@/lib/theme";
-import { useSiteConfig } from "@/lib/site-config";
-import { useProfile } from "@/lib/profiles";
-import { useAnimeNote } from "@/lib/anime-notes";
+import { getAllAnimeNotes } from "@/lib/anime-notes";
 import { buildAnimeSlugParam } from "@/lib/seo";
+import {
+  computePosterStaggerDelayMs,
+  isPosterMotionDisabled,
+  type PosterStaggerMode,
+} from "@/lib/poster-motion";
 import { cn } from "@/lib/utils";
 
-interface Props {
+interface CardProps {
   media: Media;
-  className?: string;
+  priority?: boolean;
   rank?: number;
   progress?: { label: string; sub: string; pct: number };
-  resumeSeason?: number;
-  resumeEpisode?: number;
+  staggerIndex?: number;
+  staggerMode?: PosterStaggerMode;
+}
+
+function usePosterEntrance(staggerIndex = 0, staggerMode: PosterStaggerMode = "grid") {
+  const { preferences, effectiveHardwareAcceleration } = useThemePreferences();
+  const ref = useRef<HTMLAnchorElement>(null);
+  const disabled = isPosterMotionDisabled({
+    reducedMotion: preferences.reducedMotion,
+    cinemaMode: preferences.cinemaMode,
+    effectiveHardwareAcceleration,
+  });
+  const [visible, setVisible] = useState(disabled);
+  const delayMs = useMemo(
+    () => computePosterStaggerDelayMs(staggerIndex, { mode: staggerMode }),
+    [staggerIndex, staggerMode],
+  );
+
+  useEffect(() => {
+    if (disabled) {
+      setVisible(true);
+      return;
+    }
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+
+    let rafId: number | null = null;
+    const reveal = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        setVisible(true);
+      });
+    };
+
+    const rect = el.getBoundingClientRect();
+    const inInitialViewport =
+      rect.top < window.innerHeight + 60 &&
+      rect.bottom > -60 &&
+      rect.left < window.innerWidth + 120 &&
+      rect.right > -120;
+
+    if (inInitialViewport) {
+      reveal();
+      return () => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          reveal();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "80px 40px", threshold: 0.04 },
+    );
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [disabled]);
+
+  return {
+    ref,
+    className: disabled ? "" : visible ? "nx-poster-enter" : "nx-poster-pending",
+    style: !disabled && visible && delayMs > 0 ? { animationDelay: `${delayMs}ms` } : undefined,
+    dataVisible: visible ? "true" : "false",
+    delayMs,
+  };
 }
 
 export const AnimeCard = memo(function AnimeCard({
   media,
-  className,
+  priority,
   rank,
   progress,
-  resumeSeason,
-  resumeEpisode,
-}: Props) {
+  staggerIndex = 0,
+  staggerMode = "grid",
+}: CardProps) {
   const { preferences } = useThemePreferences();
-  const { siteConfig } = useSiteConfig();
-  const { activeProfileId, watchList, addToWatchList, removeFromWatchList } = useProfile();
-  const { rating: myRating } = useAnimeNote(media.id);
-
-  const score = scoreOf(media);
+  const entrance = usePosterEntrance(staggerIndex, staggerMode);
   const title = titleOf(media, preferences.titleFormat);
-  const cover = media.coverImage.extraLarge ?? media.coverImage.large ?? null;
-  const inList = watchList.some((entry) => Number(entry.animeId) === Number(media.id));
-  const showQuickAdd = Boolean(preferences.quickListButton && activeProfileId && !progress);
+  const cover = media.coverImage.extraLarge ?? media.coverImage.large ?? "";
+  const score = scoreOf(media);
+  const firstGenre = media.genres[0] ? genreLabel(media.genres[0]) : null;
+  const userRating = useMemo(() => getAllAnimeNotes()[media.id]?.rating ?? 0, [media.id]);
 
-  const metaItems = progress
-    ? [progress.label, progress.sub]
-    : [
-        genreLabel(media.genres[0]),
-        media.seasonYear,
-        preferences.showCardScores && siteConfig.catalogShowAnilistScores && score
-          ? `${score}`
-          : null,
-        myRating ? `Moi ${myRating}/10` : null,
-      ].filter(Boolean);
-
-  const handleQuickToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!activeProfileId) return;
-    if (inList) {
-      void removeFromWatchList(media.id);
-    } else {
-      void addToWatchList({
-        animeId: media.id,
-        title,
-        coverImage: cover,
-        status: "À voir",
-        episode: 0,
-        totalEpisodes: episodeCount(media),
-        language: preferences.defaultLanguage,
-      });
-    }
-  };
+  const metaParts = [
+    firstGenre,
+    media.seasonYear ? String(media.seasonYear) : null,
+    score ? `★ ${score}` : null,
+    userRating > 0 ? `Toi ${userRating}/10` : null,
+  ].filter(Boolean);
 
   return (
     <Link
+      ref={entrance.ref}
       to="/anime/$id"
-      params={{
-        id: buildAnimeSlugParam(
-          media.id,
-          media.title.english || media.title.romaji || media.title.native || title,
-        ),
-      }}
-      search={
-        resumeSeason && resumeEpisode
-          ? { season: resumeSeason, episode: resumeEpisode }
-          : { season: undefined, episode: undefined }
-      }
-      className={cn(
-        "group block min-w-0 outline-hidden transition-transform duration-200 active:scale-[0.985]",
-        progress && "nx-privacy-blur",
-        className,
-      )}
+      params={{ id: buildAnimeSlugParam(media.id, title) }}
+      data-poster-card="true"
+      data-poster-visible={entrance.dataVisible}
+      data-poster-delay={entrance.delayMs}
+      style={entrance.style}
+      className={cn("group block min-w-0 focus-visible:outline-none", entrance.className)}
     >
-      <div
-        className={cn(
-          "relative aspect-[2/3] overflow-hidden rounded-2xl bg-surface ring-1 ring-white/[0.09] transition-[transform,box-shadow] duration-200 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring",
-          preferences.hoverPreview && "group-hover:-translate-y-1 group-hover:ring-white/25",
-        )}
-      >
+      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.04] shadow-[0_8px_20px_-12px_rgba(0,0,0,0.55)] transition-all duration-300 group-hover:-translate-y-1 group-hover:border-white/25 group-hover:shadow-[0_14px_26px_-14px_rgba(0,0,0,0.72)] group-focus-visible:ring-2 group-focus-visible:ring-primary">
         {cover ? (
           <img
             src={cover}
             alt={title}
             referrerPolicy="no-referrer"
-            loading="lazy"
+            loading={priority ? "eager" : "lazy"}
             decoding="async"
-            className={cn(
-              "h-full w-full object-cover transition-transform duration-300 ease-out",
-              preferences.hoverPreview && "group-hover:scale-[1.04]",
-            )}
+            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-surface p-4 text-center">
-            <Film className="h-5 w-5 text-muted-foreground/60" />
-            <span className="line-clamp-2 text-xs font-medium text-muted-foreground">{title}</span>
+          <div className="grid h-full w-full place-items-center text-xs text-muted-foreground">
+            —
           </div>
         )}
 
-        {/* Scrim cinéma mesuré + révélation douce au survol sur desktop */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-70 transition-opacity duration-200 group-hover:opacity-90" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        />
 
-        {preferences.hoverPreview ? (
-          <div className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-black/35 opacity-0 transition-opacity duration-200 group-hover:opacity-100 lg:flex">
-            <span className="grid h-11 w-11 scale-95 place-items-center rounded-full border border-white/25 bg-black/75 text-white transition-transform duration-200 group-hover:scale-100">
-              <Play className="ml-0.5 h-4 w-4 fill-current" />
-            </span>
-          </div>
-        ) : null}
-
-        {/* Bouton rapide + / ✓ Ma Liste */}
-        {showQuickAdd ? (
-          <button
-            type="button"
-            onClick={handleQuickToggle}
-            aria-label={inList ? `Retirer ${title} de ma liste` : `Ajouter ${title} à ma liste`}
-            aria-pressed={inList}
-            className={cn(
-              "absolute right-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full border transition-[opacity,background-color,border-color,transform] duration-150 active:scale-90",
-              inList
-                ? "border-primary/60 bg-primary text-primary-foreground opacity-100"
-                : "border-white/20 bg-black/75 text-white opacity-90 hover:border-primary/60 hover:bg-primary/85 lg:opacity-0 lg:group-hover:opacity-100",
-            )}
-          >
-            {inList ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          </button>
-        ) : null}
-
-        {/* Numéro d'index éditorial discret */}
         {rank ? (
-          <span className="pointer-events-none absolute bottom-2.5 left-3 font-mono text-2xl font-semibold leading-none tracking-tight text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] tabular-nums">
-            {String(rank).padStart(2, "0")}
+          <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/15 bg-black/65 px-2 py-0.5 font-mono text-[11px] font-semibold text-white backdrop-blur-md tabular-nums">
+            #{rank}
           </span>
         ) : null}
 
-        {/* Ligne de progression cinéma fine */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-3 right-3 grid h-9 w-9 translate-y-1.5 place-items-center rounded-full bg-[#f5f0e6] text-[#111318] opacity-0 shadow-lg transition-all duration-250 group-hover:translate-y-0 group-hover:opacity-100"
+        >
+          <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
+        </span>
+
         {progress ? (
-          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
-            <div
-              className="h-full bg-primary transition-[width] duration-300"
-              style={{ width: `${Math.min(100, Math.max(4, progress.pct))}%` }}
-            />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 pb-2 pt-7">
+            <p className="font-mono text-[10px] font-medium text-white/90 tabular-nums">
+              {progress.label}
+            </p>
+            <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-white/25">
+              <div
+                className="h-full rounded-full bg-primary"
+                style={{ width: `${Math.max(4, Math.min(100, progress.pct))}%` }}
+              />
+            </div>
           </div>
         ) : null}
       </div>
 
-      <p className="mt-2.5 truncate text-[13.5px] font-semibold leading-snug text-foreground/95 transition-colors group-hover:text-white">
+      <p className="mt-2.5 line-clamp-1 text-[13.5px] font-semibold tracking-[-0.01em] text-foreground/95 transition-colors group-hover:text-white">
         {title}
       </p>
-      <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground tabular-nums">
-        {metaItems.join(" · ")}
-      </p>
+
+      {progress ? (
+        <p className="mt-0.5 line-clamp-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+          {progress.sub}
+        </p>
+      ) : metaParts.length > 0 ? (
+        <p className="mt-0.5 line-clamp-1 font-mono text-[11px] text-muted-foreground/85 tabular-nums">
+          {metaParts.join(" · ")}
+        </p>
+      ) : null}
     </Link>
   );
 });
 
-export function CardSkeleton() {
+/**
+ * Wide 16:9 cinema scene card for Movies & Continue Watching — breaks poster monotony.
+ */
+export const CinemaLandscapeCard = memo(function CinemaLandscapeCard({
+  media,
+  subtitle,
+  staggerIndex = 0,
+}: {
+  media: Media;
+  subtitle?: string | undefined;
+  staggerIndex?: number;
+}) {
+  const { preferences } = useThemePreferences();
+  const entrance = usePosterEntrance(staggerIndex, "rail");
+  const title = titleOf(media, preferences.titleFormat);
+  const art = media.bannerImage ?? media.coverImage.extraLarge ?? media.coverImage.large ?? "";
+  const score = scoreOf(media);
+  const firstGenre = media.genres[0] ? genreLabel(media.genres[0]) : null;
+  const meta =
+    subtitle ??
+    [firstGenre, media.seasonYear ? String(media.seasonYear) : null, score ? `★ ${score}` : null]
+      .filter(Boolean)
+      .join(" · ");
+
   return (
-    <div className="min-w-0">
-      <div className="aspect-[2/3] animate-pulse rounded-2xl border border-white/[0.06] bg-surface" />
-      <div className="mt-2.5 h-3.5 w-3/4 animate-pulse rounded bg-white/[0.08]" />
-      <div className="mt-1.5 h-3 w-1/2 animate-pulse rounded bg-white/[0.05]" />
+    <Link
+      ref={entrance.ref}
+      to="/anime/$id"
+      params={{ id: buildAnimeSlugParam(media.id, title) }}
+      data-poster-card="true"
+      data-poster-visible={entrance.dataVisible}
+      data-poster-delay={entrance.delayMs}
+      style={entrance.style}
+      className={cn("group block min-w-0 focus-visible:outline-none", entrance.className)}
+    >
+      <div className="relative aspect-video overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.04] shadow-[0_8px_22px_-12px_rgba(0,0,0,0.58)] transition-all duration-300 group-hover:-translate-y-1 group-hover:border-white/25 group-hover:shadow-[0_14px_28px_-14px_rgba(0,0,0,0.74)] group-focus-visible:ring-2 group-focus-visible:ring-primary">
+        {art ? (
+          <img
+            src={art}
+            alt={title}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+          />
+        ) : null}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#f5f0e6] text-[#111318] opacity-0 shadow-lg transition-opacity duration-200 group-hover:opacity-100"
+        >
+          <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
+        </span>
+        <div className="absolute inset-x-0 bottom-0 p-3.5">
+          <p className="line-clamp-1 text-sm font-semibold text-white">{title}</p>
+          {meta ? (
+            <p className="mt-0.5 line-clamp-1 font-mono text-[11px] text-white/75 tabular-nums">
+              {meta}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </Link>
+  );
+});
+
+export function CardSkeleton({ className }: { className?: string }) {
+  return (
+    <div className={cn("animate-pulse", className)}>
+      <div className="aspect-[2/3] rounded-2xl bg-white/[0.06]" />
+      <div className="mt-2.5 h-3.5 w-4/5 rounded-full bg-white/[0.06]" />
+      <div className="mt-1.5 h-3 w-3/5 rounded-full bg-white/[0.04]" />
     </div>
   );
 }
@@ -182,23 +276,33 @@ export function CardSkeleton() {
 export function AnimeGrid({
   items,
   loading,
-  rankOffset,
+  ranked,
 }: {
-  items: Media[] | undefined;
+  items: Media[];
   loading?: boolean;
-  rankOffset?: number;
+  ranked?: boolean;
 }) {
+  if (loading) {
+    return (
+      <div className="anime-grid">
+        {Array.from({ length: 12 }).map((_, i) => (
+          <CardSkeleton key={i} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="anime-grid">
-      {loading && !items
-        ? Array.from({ length: 18 }, (_, i) => <CardSkeleton key={i} />)
-        : items?.map((m, i) => (
-            <AnimeCard
-              key={m.id}
-              media={m}
-              {...(rankOffset !== undefined ? { rank: rankOffset + i + 1 } : {})}
-            />
-          ))}
+      {items.map((m, i) => (
+        <AnimeCard
+          key={m.id}
+          media={m}
+          priority={i < 6}
+          staggerIndex={i}
+          staggerMode="grid"
+          {...(ranked ? { rank: i + 1 } : {})}
+        />
+      ))}
     </div>
   );
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { findHeiwaAnimeFromAniList } from "@/lib/heiwa.server.fn";
 import {
   BookmarkPlus,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   EyeOff,
   Focus,
@@ -35,6 +37,16 @@ import {
   type AmbientGlowPresetId,
   type PlayerVideoFilterId,
 } from "@/lib/nocturia-wave2";
+import {
+  buildEpisodeNumbers,
+  buildHeiwaEmbedUrl,
+  findDisplayTargetForTmdb,
+  resolveCumulativeSeasonOneEpisode,
+  type DisplaySeason,
+  type HeiwaPlayerLang,
+  type ResolvedTmdbSeason,
+} from "@/lib/heiwa-seasons";
+import { EpisodeSelectorPanel } from "@/components/nocturia/EpisodeSelectorPanel";
 import { cn } from "@/lib/utils";
 
 interface PlaybackProgress {
@@ -58,7 +70,15 @@ interface AnimePlayerProps {
   startYear: number | null;
   synonyms: string[] | null;
   rootAniListId: number;
-  rootSeasons: { season: number; episodeCount: number; name?: string | undefined }[];
+  rootSeasons: {
+    anilistId?: number | undefined;
+    season: number;
+    episodeCount: number;
+    name?: string | undefined;
+    year?: number | undefined;
+    status?: string | null | undefined;
+    expectedEpisodes?: number | null | undefined;
+  }[];
   rootTitle: { romaji: string | null; english: string | null; native: string | null };
   rootSynonyms: string[];
   rootYear: number | null;
@@ -69,13 +89,44 @@ interface AnimePlayerProps {
   isWatchHistoryReady: boolean;
 }
 
-const EMBED_SITE = "pk_ugCpAa3QbiMFjy7x";
+const EMBED_SITE =
+  (import.meta.env["VITE_HEIWA_SITE_ID"] as string | undefined)?.trim() || "pk_ugCpAa3QbiMFjy7x";
 const HEIWA_ORIGIN = "https://heiwastream.fr";
+const EPISODE_CHUNK_SIZE = 50;
 
 function validPositiveInteger(value: unknown): number | null {
   if (typeof value !== "number" && (typeof value !== "string" || value.trim() === "")) return null;
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
+}
+
+function validSeasonInteger(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || value.trim() === "")) return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function readEpisodePosition(tmdbId: number, season: number, episode: number): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.localStorage.getItem(`nocturia_ep_pos_${tmdbId}_${season}_${episode}`);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 5 ? Math.floor(parsed) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeEpisodePosition(tmdbId: number, season: number, episode: number, seconds: number) {
+  if (typeof window === "undefined" || !Number.isFinite(seconds) || seconds < 0) return;
+  try {
+    window.localStorage.setItem(
+      `nocturia_ep_pos_${tmdbId}_${season}_${episode}`,
+      String(Math.floor(seconds)),
+    );
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function validNonNegativeNumber(value: unknown): number | null {
@@ -125,13 +176,6 @@ function readMessage(value: unknown): Record<string, unknown> | null {
   return parsed as Record<string, unknown>;
 }
 
-function getEmbedUrl(tmdbId: number, type: "tv" | "movie", progress: PlaybackProgress): string {
-  if (type === "movie") {
-    return `${HEIWA_ORIGIN}/embed/movie/${tmdbId}?site=${EMBED_SITE}`;
-  }
-  return `${HEIWA_ORIGIN}/embed/tv/${tmdbId}/${String(progress.season).padStart(2, "0")}/${String(progress.episode).padStart(2, "0")}?site=${EMBED_SITE}`;
-}
-
 function AnimePlayer({
   animeId,
   title,
@@ -151,13 +195,23 @@ function AnimePlayer({
   isWatchHistoryReady,
 }: AnimePlayerProps) {
   const displayTitle = title.english ?? title.romaji ?? title.native ?? "Sans titre";
-  const { activeProfileId, addToHistory, watchList, addToWatchList, updateWatchEntry } =
-    useProfile();
+  const {
+    activeProfileId,
+    addToHistory,
+    watchList = [],
+    addToWatchList,
+    updateWatchEntry,
+  } = useProfile();
   const { siteConfig } = useSiteConfig();
   const { preferences, setPlayerToolbarVisible } = useThemePreferences();
-  const [initialProgress, setInitialProgress] = useState<PlaybackProgress | null>(null);
+
+  const [embedTarget, setEmbedTarget] = useState<{ season: number; episode: number } | null>(null);
   const [isProgressReady, setIsProgressReady] = useState(false);
   const [currentProgress, setCurrentProgress] = useState<PlaybackProgress | null>(null);
+  const [selectedSeasonView, setSelectedSeasonView] = useState<number>(
+    validPositiveInteger(targetSeason) ?? 1,
+  );
+  const [episodeChunkIndex, setEpisodeChunkIndex] = useState(0);
   const [lightsOff, setLightsOff] = useState(preferences.playerLightsOff);
   const [ambientGlow, setAmbientGlow] = useState(
     preferences.playerAmbientGlow && siteConfig.playerAmbientGlowDefault && !preferences.dataSaver,
@@ -178,17 +232,35 @@ function AnimePlayer({
   const [momentSaved, setMomentSaved] = useState(false);
   const [episodeMarked, setEpisodeMarked] = useState(false);
   const [gutterPx, setGutterPx] = useState(0);
+  // Conforme à https://heiwastream.fr/docs/api-regles : par défaut aucun `sandbox` bloquant
+  // afin de ne pas interrompre la lecture au bout de quelques minutes ni bloquer les événements.
   const [adShieldLevel, setAdShieldLevel] = useState<AdShieldLevel>(() => {
-    if (typeof window === "undefined") return "strict";
+    if (typeof window === "undefined") return "off";
     try {
       const saved = window.localStorage.getItem("nocturia:ad-shield-level");
       if (saved === "strict" || saved === "balanced" || saved === "off") return saved;
     } catch {
       // ignore storage errors
     }
-    return "strict";
+    return "off";
   });
   const [blockedPopupsCount, setBlockedPopupsCount] = useState(0);
+  const [preferredLang, setPreferredLang] = useState<HeiwaPlayerLang | "auto">("auto");
+  const [hasLiveAmbientColors, setHasLiveAmbientColors] = useState(false);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const ambientStageRef = useRef<HTMLDivElement>(null);
+  const stageFrameRef = useRef<HTMLDivElement>(null);
+  const episodeGridRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<PlaybackProgress | null>(null);
+  const savedProgressRef = useRef<PlaybackProgress | null>(null);
+  const embedTargetRef = useRef<{ season: number; episode: number } | null>(null);
+  const heiwaReadyRef = useRef(false);
+  const resumedOnFirstPlayRef = useRef(false);
+  const healedErrorKeysRef = useRef<Set<string>>(new Set());
+  const savedProfileRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const updateAdShieldLevel = useCallback((next: AdShieldLevel) => {
     setAdShieldLevel(next);
@@ -205,7 +277,7 @@ function AnimePlayer({
     updateAdShieldLevel(next);
   }, [adShieldLevel, updateAdShieldLevel]);
 
-  // Bouclier parent-side : intercepte toute tentative d'ouverture de pop-up/pop-under publicitaire
+  // Bouclier parent-side : intercepte toute tentative d'ouverture de pop-up publicitaire
   useEffect(() => {
     if (typeof window === "undefined" || adShieldLevel === "off") return;
     const nativeOpen = window.open;
@@ -222,7 +294,7 @@ function AnimePlayer({
     try {
       window.open = guardedOpen;
     } catch {
-      // ignore read-only window.open in restricted environments
+      // ignore read-only window.open
     }
     return () => {
       try {
@@ -235,10 +307,7 @@ function AnimePlayer({
     };
   }, [adShieldLevel]);
 
-  // HeiwaStream's embed CSS sets `html { scrollbar-gutter: stable }` globally,
-  // reserving a ~15px black strip on the right edge on classic scrollbar devices (pointer: fine).
-  // Extending the iframe width by that exact scrollbar width lets the video fill 100% edge-to-edge
-  // while the parent's `overflow-hidden` clips only the empty black gutter.
+  // Compense le `scrollbar-gutter: stable` interne de l'embed HeiwaStream sur desktop
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     const updateGutter = () => {
@@ -287,11 +356,6 @@ function AnimePlayer({
     if (!next) setStudioOpen(false);
     setPlayerToolbarVisible(next);
   };
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const progressRef = useRef<PlaybackProgress | null>(null);
-  const savedProgressRef = useRef<PlaybackProgress | null>(null);
-  const savedProfileRef = useRef<string | null>(null);
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const {
     data: resolution,
@@ -332,21 +396,25 @@ function AnimePlayer({
   });
 
   const matched = resolution?.matched ? resolution.anime : null;
+  const seasonsSource = resolution?.matched
+    ? (resolution.seasonsSource ?? "estimated")
+    : "estimated";
 
+  // Initialise la saison et l'épisode une fois l'historique ET le mapping TMDB/HeiwaStream prêts
   useEffect(() => {
-    if (!isWatchHistoryReady || isProgressReady) return;
+    if (!isWatchHistoryReady || isLoading || isProgressReady) return;
 
     let localProgress: PlaybackProgress | null = null;
     try {
       localProgress = getStoredProgress(animeId);
-    } catch (error) {
-      console.warn("[AnimePlayer] Impossible d'accéder au stockage local:", error);
+    } catch (err) {
+      console.warn("[AnimePlayer] Impossible d'accéder au stockage local:", err);
     }
 
-    const cloudSeason = validPositiveInteger(historyProgress?.season);
+    const cloudSeason = validSeasonInteger(historyProgress?.season);
     const cloudEpisode = validPositiveInteger(historyProgress?.episode);
     const saved =
-      cloudSeason && cloudEpisode
+      cloudSeason !== null && cloudEpisode
         ? {
             season: cloudSeason,
             episode: cloudEpisode,
@@ -354,18 +422,197 @@ function AnimePlayer({
             progressSeconds: historyProgress?.progressSeconds,
           }
         : localProgress;
-    const next = saved ?? {
-      season: validPositiveInteger(targetSeason) ?? 1,
-      episode: 1,
-      updatedAt: Date.now(),
-    };
 
+    const resolvedInitialSeason =
+      validSeasonInteger(resolution?.matched ? resolution.initialSeason : targetSeason) ?? 1;
+    const resolvedInitialEpisode =
+      validPositiveInteger(resolution?.matched ? resolution.initialEpisode : 1) ?? 1;
+
+    // Si une progression sauvegardée pointe sur une saison qui n'existe pas dans la liste résolue
+    // (ex. ancienne sauvegarde S2E1 sur Jujutsu Kaisen alors que TMDB/HeiwaStream n'a que S1),
+    // on la recale proprement sur la saison/épisode valide résolu.
+    const availableSeasonNums =
+      resolution?.matched && Array.isArray(resolution.seasons) && resolution.seasons.length > 0
+        ? new Set(resolution.seasons.map((s) => s.season))
+        : null;
+    const savedIsValid = saved && (!availableSeasonNums || availableSeasonNums.has(saved.season));
+
+    const next: PlaybackProgress = savedIsValid
+      ? saved
+      : {
+          season: resolvedInitialSeason,
+          episode: resolvedInitialEpisode,
+          updatedAt: Date.now(),
+        };
+
+    const nextTarget = { season: next.season, episode: next.episode };
+    const initialDisplayMatch =
+      resolution?.matched && Array.isArray(resolution.displaySeasons)
+        ? findDisplayTargetForTmdb(resolution.displaySeasons, next.season, next.episode)
+        : null;
     progressRef.current = next;
     savedProgressRef.current = next;
-    setInitialProgress(next);
+    embedTargetRef.current = nextTarget;
+    heiwaReadyRef.current = false;
+    resumedOnFirstPlayRef.current = false;
+    setEmbedTarget(nextTarget);
     setCurrentProgress(next);
+    setSelectedSeasonView(initialDisplayMatch?.displaySeason ?? next.season);
+    setEpisodeChunkIndex(
+      Math.floor(((initialDisplayMatch?.displayEpisode ?? next.episode) - 1) / EPISODE_CHUNK_SIZE),
+    );
     setIsProgressReady(true);
-  }, [animeId, historyProgress, isProgressReady, isWatchHistoryReady, targetSeason]);
+  }, [
+    animeId,
+    historyProgress,
+    isLoading,
+    isProgressReady,
+    isWatchHistoryReady,
+    resolution,
+    targetSeason,
+  ]);
+
+  // Liste unifiée des saisons TMDB / HeiwaStream (inclut épisodes exacts API v1 + saison 0 spéciaux)
+  const resolvedSeasons = useMemo<ResolvedTmdbSeason[]>(() => {
+    const rawFromResolution =
+      resolution?.matched && Array.isArray(resolution.seasons) && resolution.seasons.length > 0
+        ? resolution.seasons
+        : null;
+
+    const base: ResolvedTmdbSeason[] = rawFromResolution
+      ? rawFromResolution.map((s) => ({
+          season: Math.max(0, Math.floor(Number.isFinite(s.season) ? s.season : 1)),
+          episodeCount: Math.max(1, Math.floor(s.episodeCount) || 1),
+          name: s.name ?? (s.season === 0 ? "Spéciaux" : `Saison ${s.season}`),
+          languages: s.languages,
+          year: s.year,
+          status: s.status,
+          expectedEpisodes: s.expectedEpisodes,
+          episodes: s.episodes,
+          anilistId: s.anilistId,
+        }))
+      : rootSeasons.length > 0
+        ? rootSeasons.map((s) => ({
+            season: Math.max(1, Math.floor(s.season) || 1),
+            episodeCount: Math.max(1, Math.floor(s.episodeCount) || 1),
+            name: s.name ?? `Saison ${s.season}`,
+            year: s.year,
+            status: s.status,
+            expectedEpisodes: s.expectedEpisodes,
+          }))
+        : [
+            {
+              season: Math.max(1, currentProgress?.season ?? targetSeason ?? 1),
+              episodeCount: Math.max(1, totalEpisodes || 1),
+              name: `Saison ${Math.max(1, currentProgress?.season ?? targetSeason ?? 1)}`,
+            },
+          ];
+
+    const bySeason = new Map<number, ResolvedTmdbSeason>();
+    for (const s of base) {
+      const existing = bySeason.get(s.season);
+      if (!existing) {
+        bySeason.set(s.season, { ...s });
+      } else {
+        existing.episodeCount = Math.max(existing.episodeCount, s.episodeCount);
+        if (!existing.episodes && s.episodes) existing.episodes = s.episodes;
+      }
+    }
+
+    const activeSeason = currentProgress?.season;
+    if (activeSeason !== undefined && !bySeason.has(activeSeason)) {
+      bySeason.set(activeSeason, {
+        season: activeSeason,
+        episodeCount: Math.max(1, currentProgress?.episode ?? 1, totalEpisodes || 1),
+        name: activeSeason === 0 ? "Spéciaux" : `Saison ${activeSeason}`,
+      });
+    }
+
+    return [...bySeason.values()].sort((a, b) => {
+      if (a.season === 0 && b.season !== 0) return 1;
+      if (b.season === 0 && a.season !== 0) return -1;
+      return a.season - b.season;
+    });
+  }, [
+    currentProgress?.episode,
+    currentProgress?.season,
+    resolution,
+    rootSeasons,
+    targetSeason,
+    totalEpisodes,
+  ]);
+
+  // Saisons d'affichage (vraies saisons Saison 1, Saison 2... avec miniatures 16:9, titres français, durées et cible TMDB exacte)
+  const displaySeasons = useMemo<DisplaySeason[]>(() => {
+    if (
+      resolution?.matched &&
+      Array.isArray(resolution.displaySeasons) &&
+      resolution.displaySeasons.length > 0
+    ) {
+      return resolution.displaySeasons;
+    }
+    return resolvedSeasons.map((s) => {
+      const nums = buildEpisodeNumbers(
+        s.episodeCount,
+        currentProgress?.season === s.season ? currentProgress.episode : 1,
+        s.episodes,
+      );
+      const detailMap = new Map((s.episodes ?? []).map((ep) => [ep.episode, ep]));
+      return {
+        displaySeason: s.season,
+        name: s.season === 0 ? "Spéciaux" : `Saison ${s.season}`,
+        ...(s.year ? { year: s.year } : {}),
+        episodeCount: nums.length,
+        thumbnail: null,
+        anilistId: s.anilistId ?? null,
+        episodes: nums.map((epNum, idx) => {
+          const detail = detailMap.get(epNum);
+          return {
+            displayEpisode: idx + 1,
+            tmdbSeason: s.season,
+            tmdbEpisode: epNum,
+            title: detail?.title ?? null,
+            thumbnail: null,
+            runtime: null,
+            airDate: detail?.airDate ?? null,
+            ...(detail?.languages?.length ? { languages: detail.languages } : {}),
+          };
+        }),
+      };
+    });
+  }, [currentProgress?.episode, currentProgress?.season, resolution, resolvedSeasons]);
+
+  const activeDisplayTarget = useMemo(() => {
+    if (!currentProgress) return null;
+    return findDisplayTargetForTmdb(
+      displaySeasons,
+      currentProgress.season,
+      currentProgress.episode,
+    );
+  }, [currentProgress, displaySeasons]);
+
+  const currentDisplaySeason = activeDisplayTarget?.displaySeason ?? currentProgress?.season ?? 1;
+  const currentDisplayEpisode =
+    activeDisplayTarget?.displayEpisode ?? currentProgress?.episode ?? 1;
+  const activeEpisodeMeta = activeDisplayTarget?.episode ?? null;
+
+  const activeDisplaySeasonMeta = useMemo<DisplaySeason>(() => {
+    return (
+      displaySeasons.find((s) => s.displaySeason === selectedSeasonView) ??
+      displaySeasons.find((s) => s.displaySeason === currentDisplaySeason) ??
+      displaySeasons[0] ?? {
+        displaySeason: 1,
+        name: "Saison 1",
+        episodeCount: Math.max(1, totalEpisodes || 1),
+        thumbnail: null,
+        episodes: Array.from({ length: Math.max(1, totalEpisodes || 1) }, (_, idx) => ({
+          displayEpisode: idx + 1,
+          tmdbSeason: 1,
+          tmdbEpisode: idx + 1,
+        })),
+      }
+    );
+  }, [currentDisplaySeason, displaySeasons, selectedSeasonView, totalEpisodes]);
 
   const syncHistory = useCallback(
     (progress: PlaybackProgress) => {
@@ -394,8 +641,8 @@ function AnimePlayer({
         const value = JSON.stringify(progress);
         window.localStorage.setItem(`nocturia_progress_${animeId}`, value);
         window.localStorage.setItem(`nocturia_watch_progress_${animeId}`, value);
-      } catch (error) {
-        console.error("[AnimePlayer] Impossible d'enregistrer la progression locale:", error);
+      } catch (err) {
+        console.error("[AnimePlayer] Impossible d'enregistrer la progression locale:", err);
       }
 
       if (immediate) {
@@ -415,11 +662,78 @@ function AnimePlayer({
     [animeId, syncHistory],
   );
 
-  const resumeSavedProgress = useCallback(() => {
+  // Sélection manuelle d'un épisode dans l'interface Nocturia :
+  // - Conforme à https://heiwastream.fr/docs/api-evenements : si le lecteur est déjà `ready`,
+  //   envoie `postMessage({ heiwa: "episode", season, episode })` sans recharger l'iframe.
+  // - Sinon met à jour l'URL de l'iframe directement (fonctionne même sur domaine non déclaré).
+  const handleSelectEpisode = useCallback(
+    (season: number, episode: number) => {
+      const safeSeason = Math.max(0, Math.floor(Number.isFinite(season) ? season : 1));
+      const safeEpisode = Math.max(1, Math.floor(Number.isFinite(episode) ? episode : 1));
+      const nextTarget = { season: safeSeason, episode: safeEpisode };
+      const savedPos = matched ? readEpisodePosition(matched.tmdb, safeSeason, safeEpisode) : 0;
+      const nextProgress: PlaybackProgress = {
+        season: safeSeason,
+        episode: safeEpisode,
+        updatedAt: Date.now(),
+        progressSeconds: savedPos,
+      };
+      setPlayerError(null);
+      resumedOnFirstPlayRef.current = false;
+
+      // Recale la saison d'affichage et la plage d'épisodes correspondantes
+      const displayMatch = findDisplayTargetForTmdb(displaySeasons, safeSeason, safeEpisode);
+      setSelectedSeasonView(displayMatch?.displaySeason ?? safeSeason);
+      const displayEpNum = displayMatch?.displayEpisode ?? safeEpisode;
+      setEpisodeChunkIndex(Math.floor((displayEpNum - 1) / EPISODE_CHUNK_SIZE));
+
+      if (heiwaReadyRef.current && iframeRef.current?.contentWindow) {
+        iframeRef.current.contentWindow.postMessage(
+          { heiwa: "episode", season: safeSeason, episode: safeEpisode },
+          HEIWA_ORIGIN,
+        );
+      } else {
+        embedTargetRef.current = nextTarget;
+        setEmbedTarget(nextTarget);
+      }
+
+      persistProgress(nextProgress, true);
+    },
+    [displaySeasons, matched, persistProgress],
+  );
+
+  // Navigation Épisode précédent / suivant (parcourt toutes les saisons d'affichage dans l'ordre)
+  const adjacentEpisodes = useMemo(() => {
+    if (!currentProgress || displaySeasons.length === 0) {
+      return {
+        prev: null as { season: number; episode: number } | null,
+        next: null as { season: number; episode: number } | null,
+      };
+    }
+    const flat = displaySeasons.flatMap((s) => s.episodes);
+    const currentIdx = flat.findIndex(
+      (ep) =>
+        ep.tmdbSeason === currentProgress.season && ep.tmdbEpisode === currentProgress.episode,
+    );
+    if (currentIdx < 0) {
+      return { prev: null, next: null };
+    }
+    const prevEp = currentIdx > 0 ? flat[currentIdx - 1] : null;
+    const nextEp = currentIdx < flat.length - 1 ? flat[currentIdx + 1] : null;
+    return {
+      prev: prevEp ? { season: prevEp.tmdbSeason, episode: prevEp.tmdbEpisode } : null,
+      next: nextEp ? { season: nextEp.tmdbSeason, episode: nextEp.tmdbEpisode } : null,
+    };
+  }, [currentProgress, displaySeasons]);
+
+  // N'envoie le postMessage de reprise QUE si la cible enregistrée diffère de l'URL de l'iframe
+  const syncIframeEpisodeIfNeeded = useCallback(() => {
     const saved = savedProgressRef.current;
-    if (!saved || (saved.season <= 1 && saved.episode <= 1)) return;
+    const loaded = embedTargetRef.current;
+    if (!saved || !loaded) return;
+    if (saved.season === loaded.season && saved.episode === loaded.episode) return;
     iframeRef.current?.contentWindow?.postMessage(
-      { heiwa: "episode", season: saved.season, episode: saved.episode },
+      { heiwa: "episode", season: Number(saved.season), episode: Number(saved.episode) },
       HEIWA_ORIGIN,
     );
   }, []);
@@ -437,6 +751,7 @@ function AnimePlayer({
     if (progress) syncHistory(progress);
   }, [activeProfileId, isProgressReady, matched, syncHistory]);
 
+  // Écoute officielle des événements HeiwaStream (https://heiwastream.fr/docs/api-evenements & /docs/api-ambiance)
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== HEIWA_ORIGIN || event.source !== iframeRef.current?.contentWindow)
@@ -447,20 +762,115 @@ function AnimePlayer({
       const nested = readMessage(data["data"]);
       const payload = nested ? { ...data, ...nested } : data;
       const eventName = String(
-        payload["event"] ?? payload["type"] ?? payload["heiwa"] ?? "",
+        payload["heiwa"] ?? payload["event"] ?? payload["type"] ?? "",
       ).toLowerCase();
-      if (eventName === "ready") resumeSavedProgress();
 
-      const season = validPositiveInteger(payload["season"] ?? payload["saison"] ?? payload["s"]);
+      // 1. Mode ambiant officiel (`colors=1`) : met à jour directement les variables CSS sans re-render React 4×/s
+      if (eventName === "colors") {
+        if (payload["available"] === true) {
+          const average = typeof payload["average"] === "string" ? payload["average"] : null;
+          const top = typeof payload["top"] === "string" ? payload["top"] : average;
+          const right = typeof payload["right"] === "string" ? payload["right"] : average;
+          const bottom = typeof payload["bottom"] === "string" ? payload["bottom"] : average;
+          const left = typeof payload["left"] === "string" ? payload["left"] : average;
+          if (average && top && right && bottom && left) {
+            const stageWrap = ambientStageRef.current;
+            if (stageWrap) {
+              stageWrap.style.setProperty("--amb-avg", average);
+              stageWrap.style.setProperty("--amb-top", top);
+              stageWrap.style.setProperty("--amb-right", right);
+              stageWrap.style.setProperty("--amb-bottom", bottom);
+              stageWrap.style.setProperty("--amb-left", left);
+            }
+            const frame = stageFrameRef.current;
+            if (frame) {
+              frame.style.boxShadow = `0 -40px 100px -16px ${top}, 44px 0 100px -16px ${right}, 0 40px 100px -16px ${bottom}, -44px 0 100px -16px ${left}`;
+              frame.style.transition = "box-shadow 0.6s linear";
+            }
+            setHasLiveAmbientColors(true);
+          }
+        } else if (payload["available"] === false) {
+          const frame = stageFrameRef.current;
+          if (frame) {
+            frame.style.boxShadow = "";
+          }
+          setHasLiveAmbientColors(false);
+        }
+        return;
+      }
+
+      // 2. Lecteur prêt : active le pilotage postMessage sans rechargement
+      if (eventName === "ready") {
+        heiwaReadyRef.current = true;
+        setPlayerError(null);
+        syncIframeEpisodeIfNeeded();
+        return;
+      }
+
+      // 3. Reprise à la seconde enregistrée au PREMIER `play` (cf. /docs/api-evenements : jamais sur `ready`)
+      if (eventName === "play") {
+        setPlayerError(null);
+        if (!resumedOnFirstPlayRef.current) {
+          resumedOnFirstPlayRef.current = true;
+          const cur = progressRef.current;
+          const resumeSec =
+            cur?.progressSeconds && cur.progressSeconds >= 5
+              ? Math.floor(cur.progressSeconds)
+              : cur && matched
+                ? readEpisodePosition(matched.tmdb, cur.season, cur.episode)
+                : 0;
+          if (resumeSec >= 5) {
+            iframeRef.current?.contentWindow?.postMessage(
+              { heiwa: "seek", position: resumeSec },
+              HEIWA_ORIGIN,
+            );
+          }
+        }
+        return;
+      }
+
+      // 4. Fin d'épisode : passage automatique à la saison suivante si dernier épisode de la saison
+      if (eventName === "ended") {
+        const cur = progressRef.current;
+        if (cur && adjacentEpisodes.next && adjacentEpisodes.next.season !== cur.season) {
+          handleSelectEpisode(adjacentEpisodes.next.season, adjacentEpisodes.next.episode);
+        }
+        return;
+      }
+
+      // 5. Événement `error` : auto-réparation si saison > 1 en mode estimé (ex. S2E1 -> S1E25)
+      if (eventName === "error") {
+        const cur = progressRef.current;
+        if (cur && seasonsSource !== "heiwa_api" && cur.season > 1) {
+          const healKey = `${cur.season}:${cur.episode}`;
+          if (!healedErrorKeysRef.current.has(healKey)) {
+            const fallbackEp = resolveCumulativeSeasonOneEpisode(
+              resolvedSeasons,
+              cur.season,
+              cur.episode,
+            );
+            if (fallbackEp) {
+              healedErrorKeysRef.current.add(healKey);
+              handleSelectEpisode(1, fallbackEp);
+              return;
+            }
+          }
+        }
+        setPlayerError("Cet épisode n’est pas disponible sur HeiwaStream pour le moment.");
+        return;
+      }
+
+      // 6. Progression (`time`) ou changement d'épisode (`episode`)
+      const season = validSeasonInteger(payload["season"] ?? payload["saison"] ?? payload["s"]);
       const episode = validPositiveInteger(payload["episode"] ?? payload["ep"] ?? payload["e"]);
       const previous = progressRef.current;
       const progressSeconds = validNonNegativeNumber(
-        payload["currentTime"] ?? payload["time"] ?? payload["position"],
+        payload["position"] ?? payload["currentTime"] ?? payload["time"],
       );
       const durationSeconds = validNonNegativeNumber(payload["duration"]);
-      if (!previous || (!season && !episode && progressSeconds === null)) return;
+      if (!previous || (season === null && !episode && progressSeconds === null)) return;
 
-      const next = {
+      const next: PlaybackProgress = {
         season: season ?? previous.season,
         episode: episode ?? previous.episode,
         progressSeconds: progressSeconds ?? previous.progressSeconds,
@@ -468,12 +878,31 @@ function AnimePlayer({
         updatedAt: Date.now(),
       };
       const episodeChanged = next.season !== previous.season || next.episode !== previous.episode;
+      if (episodeChanged) {
+        setPlayerError(null);
+        resumedOnFirstPlayRef.current = false;
+        const displayMatch = findDisplayTargetForTmdb(displaySeasons, next.season, next.episode);
+        setSelectedSeasonView(displayMatch?.displaySeason ?? next.season);
+        const displayEpNum = displayMatch?.displayEpisode ?? next.episode;
+        setEpisodeChunkIndex(Math.floor((displayEpNum - 1) / EPISODE_CHUNK_SIZE));
+      } else if (progressSeconds !== null && matched) {
+        writeEpisodePosition(matched.tmdb, next.season, next.episode, progressSeconds);
+      }
       persistProgress(next, episodeChanged);
     };
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [persistProgress, resumeSavedProgress]);
+  }, [
+    adjacentEpisodes.next,
+    displaySeasons,
+    handleSelectEpisode,
+    matched,
+    persistProgress,
+    resolvedSeasons,
+    seasonsSource,
+    syncIframeEpisodeIfNeeded,
+  ]);
 
   useEffect(
     () => () => {
@@ -481,6 +910,22 @@ function AnimePlayer({
     },
     [],
   );
+
+  // Garde l'épisode actif visible dans la grille (sans faire défiler toute la page)
+  useEffect(() => {
+    const container = episodeGridRef.current;
+    if (!container || !currentProgress) return;
+    const activeBtn = container.querySelector<HTMLElement>('button[aria-current="true"]');
+    if (!activeBtn) return;
+    const targetTop =
+      activeBtn.offsetTop -
+      container.offsetTop -
+      container.clientHeight / 2 +
+      activeBtn.clientHeight / 2;
+    if (Number.isFinite(targetTop)) {
+      container.scrollTop = Math.max(0, targetTop);
+    }
+  }, [currentProgress, selectedSeasonView, episodeChunkIndex]);
 
   // Chronomètre discret de la séance en cours
   useEffect(() => {
@@ -490,7 +935,7 @@ function AnimePlayer({
     return () => window.clearInterval(id);
   }, []);
 
-  // Raccourcis clavier lecteur : L (Lumières), G (Éclairage), F (Focus)
+  // Raccourcis clavier lecteur : L (Lumières), G (Éclairage), F (Focus), W (Cinéma)
   useEffect(() => {
     if (!preferences.keyboardShortcuts || !siteConfig.playerKeyboardShortcuts) return;
     const onKey = (e: KeyboardEvent) => {
@@ -524,12 +969,12 @@ function AnimePlayer({
     const existing = watchList.find((w) => w.animeId === animeId);
     const total = totalEpisodes > 0 ? totalEpisodes : (existing?.totalEpisodes ?? 12);
     const reachedEnd = total > 0 && ep >= total;
-    if (existing) {
+    if (existing && updateWatchEntry) {
       void updateWatchEntry(animeId, {
         episode: Math.max(existing.episode, ep),
         status: reachedEnd ? "Terminés" : "En cours",
       });
-    } else {
+    } else if (addToWatchList) {
       void addToWatchList({
         animeId,
         title: displayTitle,
@@ -584,7 +1029,19 @@ function AnimePlayer({
           : "opacity-70";
 
   const embedUrl =
-    matched && initialProgress ? getEmbedUrl(matched.tmdb, matched.type, initialProgress) : null;
+    matched && embedTarget
+      ? buildHeiwaEmbedUrl({
+          origin: HEIWA_ORIGIN,
+          siteKey: EMBED_SITE,
+          tmdbId: matched.tmdb,
+          type: matched.type,
+          season: embedTarget.season,
+          episode: embedTarget.episode,
+          lang: preferredLang === "auto" ? undefined : preferredLang,
+          colors: ambientGlow && glowPreset === "auto",
+          hideInternalEpisodes: seasonsSource === "heiwa_api",
+        })
+      : null;
 
   if (isLoading || !isProgressReady) {
     return (
@@ -598,7 +1055,9 @@ function AnimePlayer({
     return (
       <div className="mx-auto max-w-3xl px-5 py-16 text-center">
         <RefreshCw className="mx-auto mb-4 h-10 w-10 text-muted-foreground" />
-        <h2 className="text-xl font-semibold text-foreground">Erreur de résolution du lecteur</h2>
+        <h2 className="font-display text-xl font-semibold text-foreground">
+          Erreur de résolution du lecteur
+        </h2>
         <p className="mt-2 text-muted-foreground">
           {error instanceof Error ? error.message : "Impossible de résoudre cet animé."}
         </p>
@@ -610,22 +1069,24 @@ function AnimePlayer({
     return (
       <div className="mx-auto max-w-3xl px-5 py-16 text-center">
         <Tv className="mx-auto mb-4 h-10 w-10 text-muted-foreground" />
-        <h2 className="text-xl font-semibold text-foreground">Source vidéo introuvable</h2>
+        <h2 className="font-display text-xl font-semibold text-foreground">
+          Source vidéo introuvable
+        </h2>
         <p className="mt-2 text-muted-foreground">
-          Aucun identifiant TMDB Fribb n’a été trouvé pour « {displayTitle} ».
+          Aucun flux vidéo compatible n’a été trouvé pour « {displayTitle} ».
         </p>
       </div>
     );
   }
 
+  const showEpisodePanel = matched.type === "tv" && !focusMode;
+  const sideBySideEpisodes = showEpisodePanel && !wide;
+
   return (
     <div
       data-testid="anime-player-shell"
       data-player-width={wide ? "cinema" : "normal"}
-      className={cn(
-        "mx-auto w-full px-4 py-8 transition-all duration-300 sm:px-8",
-        wide ? "max-w-[1440px]" : "max-w-6xl",
-      )}
+      className="mx-auto w-full max-w-[1440px] py-2 transition-all duration-300"
     >
       {/* Voile Lumières Éteintes façon salle obscure */}
       {lightsOff ? (
@@ -639,15 +1100,22 @@ function AnimePlayer({
 
       <div className={cn("relative", lightsOff && "z-50")}>
         {/* Barre d'outils salle de projection */}
-        <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <div className="mb-3.5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {matched.type === "tv" ? (
-              <p className="font-mono tabular-nums" aria-live="polite">
-                En cours : Saison {currentProgress?.season} · Épisode {currentProgress?.episode}
+              <p className="font-mono text-foreground/90 tabular-nums" aria-live="polite">
+                En cours :{" "}
+                {currentDisplaySeason === 0 ? "Spéciaux" : `Saison ${currentDisplaySeason}`} ·
+                Épisode {currentDisplayEpisode}
               </p>
             ) : (
-              <p className="font-mono">Film · {displayTitle}</p>
+              <p className="font-mono text-foreground/90">Film · {displayTitle}</p>
             )}
+            {activeEpisodeMeta?.title ? (
+              <span className="max-w-[260px] truncate text-xs text-muted-foreground sm:max-w-[360px]">
+                {activeEpisodeMeta.title}
+              </span>
+            ) : null}
             {preferences.showPlayerSessionTimer ? (
               <span className="hidden items-center gap-1 font-mono text-[11px] text-muted-foreground/80 tabular-nums sm:inline-flex">
                 <Clock className="h-3 w-3 text-primary" />
@@ -655,7 +1123,8 @@ function AnimePlayer({
               </span>
             ) : null}
           </div>
-          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+
+          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {toolbarVisible ? (
               <>
                 <button
@@ -664,10 +1133,10 @@ function AnimePlayer({
                   aria-pressed={ambientGlow}
                   title="Éclairage cinéma (G)"
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
                     ambientGlow
-                      ? "border-primary/45 bg-primary/18 text-foreground"
-                      : "border-white/[0.11] bg-surface text-muted-foreground hover:border-white/25 hover:text-foreground",
+                      ? "border-primary/45 bg-primary/20 text-foreground"
+                      : "border-white/[0.1] bg-white/[0.05] text-muted-foreground hover:border-white/25 hover:text-foreground",
                   )}
                 >
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
@@ -679,10 +1148,10 @@ function AnimePlayer({
                   aria-pressed={lightsOff}
                   title="Tamiser les lumières (L)"
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
                     lightsOff
                       ? "border-primary/50 bg-primary text-primary-foreground"
-                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                      : "border-white/[0.1] bg-white/[0.05] text-foreground/90 hover:border-white/25 hover:bg-white/[0.09]",
                   )}
                 >
                   <Lightbulb className="h-3.5 w-3.5" />
@@ -694,10 +1163,10 @@ function AnimePlayer({
                   aria-pressed={focusMode}
                   title="Mode Focus (F)"
                   className={cn(
-                    "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:inline-flex",
+                    "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95 sm:inline-flex",
                     focusMode
-                      ? "border-primary/50 bg-primary/18 text-foreground"
-                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                      ? "border-primary/50 bg-primary/20 text-foreground"
+                      : "border-white/[0.1] bg-white/[0.05] text-foreground/90 hover:border-white/25 hover:bg-white/[0.09]",
                   )}
                 >
                   <Focus className="h-3.5 w-3.5 text-primary" />
@@ -708,10 +1177,10 @@ function AnimePlayer({
                   onClick={cycleSleepTimer}
                   title="Minuteur de sommeil"
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
                     sleepMinutes > 0
-                      ? "border-primary/50 bg-primary/18 text-foreground"
-                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                      ? "border-primary/50 bg-primary/20 text-foreground"
+                      : "border-white/[0.1] bg-white/[0.05] text-foreground/90 hover:border-white/25 hover:bg-white/[0.09]",
                   )}
                 >
                   <Timer className="h-3.5 w-3.5 text-primary" />
@@ -725,10 +1194,10 @@ function AnimePlayer({
                     onClick={() => setWide((v) => !v)}
                     aria-pressed={wide}
                     className={cn(
-                      "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 lg:inline-flex",
+                      "hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95 lg:inline-flex",
                       wide
-                        ? "border-primary/50 bg-primary/18 text-foreground"
-                        : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                        ? "border-primary/50 bg-primary/20 text-foreground"
+                        : "border-white/[0.1] bg-white/[0.05] text-foreground/90 hover:border-white/25 hover:bg-white/[0.09]",
                     )}
                   >
                     {wide ? (
@@ -743,10 +1212,10 @@ function AnimePlayer({
                   type="button"
                   onClick={handleMarkEpisodeWatched}
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
                     episodeMarked
                       ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-primary/45",
+                      : "border-white/[0.1] bg-white/[0.05] text-foreground/90 hover:border-primary/45 hover:bg-white/[0.09]",
                   )}
                 >
                   <Check className="h-3.5 w-3.5 text-primary" />
@@ -757,10 +1226,10 @@ function AnimePlayer({
                   onClick={() => setStudioOpen((v) => !v)}
                   aria-expanded={studioOpen}
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
                     studioOpen || videoFilter !== "standard" || glowPreset !== "auto"
-                      ? "border-primary/50 bg-primary/18 text-foreground"
-                      : "border-white/[0.11] bg-surface text-foreground/90 hover:border-white/25",
+                      ? "border-primary/50 bg-primary/20 text-foreground"
+                      : "border-white/[0.1] bg-white/[0.05] text-foreground/90 hover:border-white/25 hover:bg-white/[0.09]",
                   )}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
@@ -779,12 +1248,12 @@ function AnimePlayer({
                         : "Bouclier Anti-Pub désactivé — cliquer pour réactiver"
                   }
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 sm:h-9",
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
                     adShieldLevel === "strict"
                       ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
                       : adShieldLevel === "balanced"
                         ? "border-amber-400/45 bg-amber-500/15 text-amber-200"
-                        : "border-white/[0.11] bg-surface text-muted-foreground hover:border-white/25 hover:text-foreground",
+                        : "border-white/[0.1] bg-white/[0.05] text-muted-foreground hover:border-white/25 hover:text-foreground",
                   )}
                 >
                   {adShieldLevel === "off" ? (
@@ -809,7 +1278,7 @@ function AnimePlayer({
                   type="button"
                   onClick={() => setReloadNonce((n) => n + 1)}
                   aria-label="Recharger le lecteur"
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-surface px-3.5 text-xs font-semibold text-foreground/90 transition-colors hover:border-white/25 active:scale-95 sm:h-9"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 text-xs font-medium text-foreground/90 backdrop-blur-md transition-colors hover:border-white/25 hover:bg-white/[0.09] active:scale-95"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Recharger</span>
@@ -827,7 +1296,7 @@ function AnimePlayer({
               title={
                 toolbarVisible ? "Masquer les outils du lecteur" : "Afficher les outils du lecteur"
               }
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground active:scale-95 sm:h-9"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 text-xs font-medium text-muted-foreground backdrop-blur-md transition-colors hover:border-white/25 hover:bg-white/[0.09] hover:text-foreground active:scale-95"
             >
               {toolbarVisible ? (
                 <>
@@ -844,9 +1313,9 @@ function AnimePlayer({
           </div>
         </div>
 
-        {/* Panneau Studio Cinéma pliable : Filtres d'image, Halo ambiant, Marque-page, Raccourcis */}
+        {/* Panneau Studio Cinéma pliable */}
         {toolbarVisible && studioOpen ? (
-          <div className="mb-4 grid gap-4 rounded-2xl border border-white/[0.1] bg-surface/92 p-4 backdrop-blur-xl lg:grid-cols-3">
+          <div className="mb-4 grid gap-4 rounded-2xl border border-white/[0.11] bg-white/[0.05] p-4 shadow-[0_24px_64px_-28px_rgba(0,0,0,0.72)] backdrop-blur-2xl lg:grid-cols-3">
             <div>
               <p className="mb-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted-foreground">
                 Étalonnage image
@@ -861,7 +1330,7 @@ function AnimePlayer({
                       onClick={() => setVideoFilter(preset.id)}
                       title={preset.desc}
                       className={cn(
-                        "h-8 rounded-full px-3 text-xs font-medium transition-colors",
+                        "h-8 rounded-lg px-3 text-xs font-medium transition-colors",
                         active
                           ? "bg-primary text-primary-foreground"
                           : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
@@ -890,7 +1359,7 @@ function AnimePlayer({
                         if (!ambientGlow) setAmbientGlow(true);
                       }}
                       className={cn(
-                        "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+                        "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
                         active
                           ? "border-white/30 bg-white/[0.1] text-foreground"
                           : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
@@ -924,12 +1393,12 @@ function AnimePlayer({
                   placeholder="Ex. 14:20 combat final incroyable…"
                   aria-label="Note de moment culte"
                   maxLength={120}
-                  className="h-9 min-w-0 flex-1 rounded-full border border-white/[0.12] bg-background/80 px-3.5 text-xs text-foreground outline-hidden focus:border-primary"
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-white/[0.12] bg-background/80 px-3 text-xs text-foreground outline-hidden focus:border-primary"
                 />
                 <button
                   type="submit"
                   disabled={!momentDraft.trim()}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
                 >
                   {momentSaved ? (
                     <Check className="h-3.5 w-3.5" />
@@ -962,9 +1431,8 @@ function AnimePlayer({
                   Bouclier Anti-Pub HeiwaStream
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Isole le lecteur via sandbox natif (bloque 100 % des pop-ups, onglets pub et
-                  redirections forcées). Passe en « Off » uniquement si un serveur refuse la
-                  lecture.
+                  Isole le lecteur via sandbox natif (bloque pop-ups et redirections). Passe en «
+                  Désactivé » uniquement si un serveur refuse la lecture.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -980,11 +1448,11 @@ function AnimePlayer({
                     type="button"
                     onClick={() => updateAdShieldLevel(mode.id)}
                     className={cn(
-                      "h-8 rounded-full px-3 text-xs font-medium transition-colors",
+                      "h-8 rounded-lg px-3 text-xs font-medium transition-colors",
                       adShieldLevel === mode.id
                         ? mode.id === "off"
                           ? "bg-white/15 text-foreground"
-                          : "bg-emerald-500 text-black font-semibold"
+                          : "bg-emerald-500 font-semibold text-black"
                         : "border border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -996,93 +1464,173 @@ function AnimePlayer({
           </div>
         ) : null}
 
-        {/* Scène de projection avec éclairage cinéma (Ambilight) autour du lecteur */}
-        <div className="relative">
+        {/* Mise en page Cinéma : Lecteur + Sélecteur Saisons & Épisodes côte à côte */}
+        {/* Scène lecteur + panneau épisodes + grand fond cinéma ambiant dynamique */}
+        <div
+          ref={ambientStageRef}
+          data-testid="cinema-ambient-backdrop"
+          data-ambient-live={
+            hasLiveAmbientColors && ambientGlow && glowPreset === "auto" ? "true" : "false"
+          }
+          className={cn(
+            "relative isolate grid gap-5",
+            sideBySideEpisodes ? "lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start" : "",
+          )}
+        >
+          {/* Grand halo cinéma plein arrière-plan alimenté en direct par `colors=1` (top, right, bottom, left, average) */}
           {ambientGlow ? (
             <div
               aria-hidden="true"
               className={cn(
-                "pointer-events-none absolute -inset-4 -z-10 transform-gpu transition-opacity duration-500 sm:-inset-7",
+                "pointer-events-none absolute -inset-x-8 -inset-y-10 -z-10 overflow-visible transform-gpu transition-opacity duration-500 sm:-inset-x-14 sm:-inset-y-12",
                 ambientOpacityClass,
               )}
             >
-              {coverImage && glowPreset === "auto" ? (
+              {/* Couche live dynamique HeiwaStream (remplace le fond statique dès que les couleurs vidéo arrivent) */}
+              {glowPreset === "auto" ? (
+                <div
+                  className={cn(
+                    "absolute inset-0 transition-opacity duration-700",
+                    hasLiveAmbientColors ? "opacity-100" : "opacity-0",
+                  )}
+                  style={{
+                    background:
+                      "radial-gradient(62% 55% at 50% 0%, var(--amb-top, transparent), transparent 72%), radial-gradient(55% 65% at 100% 50%, var(--amb-right, transparent), transparent 72%), radial-gradient(62% 55% at 50% 100%, var(--amb-bottom, transparent), transparent 72%), radial-gradient(55% 65% at 0% 50%, var(--amb-left, transparent), transparent 72%), radial-gradient(75% 75% at 50% 50%, var(--amb-avg, transparent), transparent 78%)",
+                    filter: "blur(56px) saturate(1.35)",
+                    transition: "opacity 0.7s ease",
+                  }}
+                />
+              ) : null}
+
+              {/* Couche de repli cinéma (capture de l'épisode actif ou affiche) avant la lecture ou si available: false */}
+              {(activeEpisodeMeta?.thumbnail || coverImage) && glowPreset === "auto" ? (
                 <img
-                  src={coverImage}
+                  src={activeEpisodeMeta?.thumbnail || coverImage || ""}
                   alt=""
                   referrerPolicy="no-referrer"
                   loading="lazy"
                   decoding="async"
-                  className="h-full w-full scale-105 rounded-[2rem] object-cover opacity-55 blur-[42px] saturate-140"
+                  className={cn(
+                    "h-full w-full scale-105 rounded-[2.5rem] object-cover blur-[54px] saturate-140 transition-opacity duration-700",
+                    hasLiveAmbientColors ? "opacity-0" : "opacity-50",
+                  )}
                 />
-              ) : (
+              ) : glowPreset !== "auto" ? (
                 <div
-                  className="absolute inset-0 rounded-[2rem] opacity-50 blur-[44px]"
+                  className="absolute inset-0 rounded-[2.5rem] opacity-55 blur-[52px]"
                   style={{
                     background: customGlowHex
                       ? `radial-gradient(ellipse at 50% 50%, ${customGlowHex}99, transparent 72%)`
                       : "radial-gradient(ellipse at 50% 50%, color-mix(in oklab, var(--primary) 72%, transparent), transparent 72%)",
                   }}
                 />
-              )}
+              ) : null}
             </div>
           ) : null}
 
-          <div
-            data-testid="anime-player-stage"
-            className={cn(
-              "relative aspect-video w-full overflow-hidden rounded-2xl border bg-black transition-all duration-500",
-              ambientGlow
-                ? "border-white/[0.16] shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
-                : "border-white/[0.1] shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
-            )}
-            style={videoFilterCss !== "none" ? { filter: videoFilterCss } : undefined}
-          >
-            <iframe
-              ref={iframeRef}
-              key={`${embedUrl}#${reloadNonce}#${adShieldLevel}`}
-              src={embedUrl}
-              title={displayTitle}
-              scrolling="no"
-              sandbox={buildHeiwaIframeSandbox(adShieldLevel)}
-              referrerPolicy="origin"
-              allow="autoplay; fullscreen; picture-in-picture"
-              allowFullScreen
-              onLoad={resumeSavedProgress}
-              className="block h-full w-full border-0 bg-[#09090d]"
-              style={
-                gutterPx > 0 ? { width: `calc(100% + ${gutterPx}px)`, maxWidth: "none" } : undefined
-              }
-            />
+          {/* Colonne lecteur */}
+          <div className="min-w-0">
+            <div className="relative">
+              <div
+                ref={stageFrameRef}
+                data-testid="anime-player-stage"
+                className={cn(
+                  "relative aspect-video w-full overflow-hidden rounded-2xl border bg-black transition-all duration-500",
+                  ambientGlow
+                    ? "border-white/[0.16] shadow-[0_30px_90px_-18px_color-mix(in_oklab,var(--primary)_45%,rgba(0,0,0,0.95))]"
+                    : "border-white/[0.1] shadow-[0_28px_70px_-18px_rgba(0,0,0,0.85)]",
+                )}
+                style={videoFilterCss !== "none" ? { filter: videoFilterCss } : undefined}
+              >
+                <iframe
+                  ref={iframeRef}
+                  key={`${embedUrl}#${reloadNonce}#${adShieldLevel}`}
+                  src={embedUrl}
+                  title={displayTitle}
+                  scrolling="no"
+                  sandbox={buildHeiwaIframeSandbox(adShieldLevel)}
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="autoplay; fullscreen; picture-in-picture"
+                  onLoad={syncIframeEpisodeIfNeeded}
+                  className="block h-full w-full border-0 bg-[#09090d]"
+                  style={
+                    gutterPx > 0
+                      ? { width: `calc(100% + ${gutterPx}px)`, maxWidth: "none" }
+                      : undefined
+                  }
+                />
+              </div>
+            </div>
+
+            {playerError ? (
+              <p
+                role="status"
+                className="mt-2.5 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
+              >
+                {playerError}
+              </p>
+            ) : null}
+
+            {/* Barre rapide Épisode précédent / suivant */}
+            {matched.type === "tv" && !focusMode ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={!adjacentEpisodes.prev}
+                  onClick={() =>
+                    adjacentEpisodes.prev &&
+                    handleSelectEpisode(adjacentEpisodes.prev.season, adjacentEpisodes.prev.episode)
+                  }
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.11] bg-white/[0.05] px-3.5 text-xs font-medium text-foreground/90 backdrop-blur-md transition-colors hover:border-white/25 hover:bg-white/[0.1] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Épisode précédent</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!adjacentEpisodes.next}
+                  onClick={() =>
+                    adjacentEpisodes.next &&
+                    handleSelectEpisode(adjacentEpisodes.next.season, adjacentEpisodes.next.episode)
+                  }
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.16] bg-white/[0.09] px-3.5 text-xs font-semibold text-foreground backdrop-blur-md transition-colors hover:border-white/30 hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <span>Épisode suivant</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
           </div>
+
+          {/* Panneau Saisons & Épisodes enrichi (vraies saisons + miniatures 16:9 + titres français + durées) */}
+          {showEpisodePanel ? (
+            <EpisodeSelectorPanel
+              displaySeasons={displaySeasons}
+              activeSeasonMeta={activeDisplaySeasonMeta}
+              currentTmdbSeason={currentProgress?.season ?? 1}
+              currentTmdbEpisode={currentProgress?.episode ?? 1}
+              currentDisplaySeason={currentDisplaySeason}
+              currentDisplayEpisode={currentDisplayEpisode}
+              onSelectDisplaySeason={(seasonNum) => {
+                setSelectedSeasonView(seasonNum);
+                setEpisodeChunkIndex(0);
+              }}
+              onSelectEpisode={handleSelectEpisode}
+              preferredLang={preferredLang}
+              onSelectLang={(lang) => {
+                heiwaReadyRef.current = false;
+                setPreferredLang(lang);
+              }}
+              sideBySide={sideBySideEpisodes}
+              fallbackCover={coverImage}
+              episodeChunkIndex={episodeChunkIndex}
+              onSelectChunkIndex={setEpisodeChunkIndex}
+              episodeGridRef={episodeGridRef}
+            />
+          ) : null}
         </div>
       </div>
-
-      {!focusMode ? (
-        <section className="mt-5 rounded-2xl border border-line bg-surface/70 p-4 sm:p-5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Informations
-          </h2>
-          <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
-            <div>
-              <dt className="text-xs text-muted-foreground">Titre</dt>
-              <dd className="mt-1 truncate font-medium text-foreground">{displayTitle}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Format</dt>
-              <dd className="mt-1 font-medium text-foreground">
-                {matched.type === "tv" ? "Série TV" : "Film"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">TMDB</dt>
-              <dd className="mt-1 font-mono font-medium text-foreground tabular-nums">
-                {matched.tmdb}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      ) : null}
     </div>
   );
 }

@@ -47,6 +47,7 @@ export interface Media {
   catalogRelations?: {
     edges: { relationType: string; node: { id: number; format: string | null } }[];
   } | null;
+  streamingEpisodes?: { title: string | null; thumbnail: string | null }[] | null;
 }
 
 export interface MediaDetail extends Media {
@@ -69,6 +70,7 @@ export interface MediaDetail extends Media {
     year: number | null;
     targetSeason: number;
     seasons: {
+      anilistId?: number | undefined;
       season: number;
       episodeCount: number;
       name?: string | undefined;
@@ -92,9 +94,9 @@ export interface AniListRelationMedia {
   seasonYear: number | null;
   startDate: { year: number | null } | null;
   episodes: number | null;
-  status?: string | null;
-  nextAiringEpisode?: { episode: number } | null;
-  relations?: { edges: { relationType: string; node: AniListRelationMedia }[] };
+  status?: string | null | undefined;
+  nextAiringEpisode?: { episode: number } | null | undefined;
+  relations?: { edges: { relationType: string; node: AniListRelationMedia }[] } | undefined;
 }
 
 export interface AniListSeasonNode {
@@ -145,6 +147,11 @@ const CATALOG_MEDIA_FIELDS = `
   catalogRelations: relations { edges { relationType node { id format } } }
 `;
 
+const HOME_MEDIA_FIELDS = `
+  ${CATALOG_MEDIA_FIELDS}
+  streamingEpisodes { title thumbnail }
+`;
+
 function relationMediaFields(depth: number): string {
   const nestedRelations =
     depth > 1
@@ -168,7 +175,8 @@ export function getAniListSeriesRoot(
   media: Pick<
     MediaDetail,
     "id" | "title" | "seasonYear" | "startDate" | "synonyms" | "episodes" | "relations"
-  >,
+  > &
+    Partial<Pick<MediaDetail, "status" | "nextAiringEpisode">>,
 ): MediaDetail["seriesRoot"] {
   let currentRelations = media.relations;
   let rootId = media.id;
@@ -177,7 +185,7 @@ export function getAniListSeriesRoot(
   let rootSynonyms = media.synonyms ?? [];
   let rootYear = media.seasonYear ?? media.startDate?.year ?? null;
   let prequelCount = 0;
-  for (let depth = 0; depth < 5; depth += 1) {
+  for (let depth = 0; depth < 10; depth += 1) {
     const prequel = currentRelations.edges.find(
       (edge) =>
         edge.relationType === "PREQUEL" && ["TV", "TV_SHORT"].includes(edge.node.format ?? ""),
@@ -191,7 +199,8 @@ export function getAniListSeriesRoot(
     rootYear = prequel.seasonYear ?? prequel.startDate?.year ?? rootYear;
     currentRelations = prequel.relations ?? { edges: [] };
   }
-  const firstSeason: AniListRelationMedia = rootMedia ?? {
+  const targetSeason = prequelCount + 1;
+  const selfNode: AniListRelationMedia = {
     id: media.id,
     format: "TV",
     title: media.title,
@@ -199,28 +208,43 @@ export function getAniListSeriesRoot(
     seasonYear: media.seasonYear,
     startDate: media.startDate ?? null,
     episodes: media.episodes,
+    status: media.status,
+    nextAiringEpisode: media.nextAiringEpisode,
     relations: media.relations,
   };
   const seasonDepths = new Map<number, { media: AniListRelationMedia; season: number }>([
-    [firstSeason.id, { media: firstSeason, season: 1 }],
+    [selfNode.id, { media: selfNode, season: targetSeason }],
   ]);
-  const seasonQueue = [firstSeason];
+  const seasonQueue: AniListRelationMedia[] = [selfNode];
+  if (rootMedia && rootMedia.id !== selfNode.id) {
+    seasonDepths.set(rootMedia.id, { media: rootMedia, season: 1 });
+    seasonQueue.push(rootMedia);
+  }
   for (let index = 0; index < seasonQueue.length; index += 1) {
     const current = seasonQueue[index]!;
     const depth = seasonDepths.get(current.id)?.season ?? 1;
     for (const edge of current.relations?.edges ?? []) {
       if (!["TV", "TV_SHORT"].includes(edge.node.format ?? "")) continue;
-      const nextSeason =
-        depth + (edge.relationType === "SEQUEL" ? 1 : edge.relationType === "PREQUEL" ? -1 : 0);
-      if (nextSeason < 1 || nextSeason > 30 || edge.relationType === "ADAPTATION") continue;
       if (edge.relationType !== "SEQUEL" && edge.relationType !== "PREQUEL") continue;
-      if (seasonDepths.has(edge.node.id)) continue;
+      const nextSeason = depth + (edge.relationType === "SEQUEL" ? 1 : -1);
+      if (nextSeason < 1 || nextSeason > 30) continue;
+      const existing = seasonDepths.get(edge.node.id);
+      if (existing) {
+        if (!existing.media.status && edge.node.status) {
+          existing.media = { ...existing.media, status: edge.node.status };
+        }
+        if (!existing.media.nextAiringEpisode && edge.node.nextAiringEpisode) {
+          existing.media = { ...existing.media, nextAiringEpisode: edge.node.nextAiringEpisode };
+        }
+        continue;
+      }
       seasonDepths.set(edge.node.id, { media: edge.node, season: nextSeason });
       seasonQueue.push(edge.node);
     }
   }
   const seasons = [...seasonDepths.values()]
     .map(({ media: seasonMedia, season }) => ({
+      anilistId: seasonMedia.id,
       season,
       episodeCount: Math.max(0, Number(seasonMedia.episodes) || 0),
       name: seasonMedia.title.english ?? seasonMedia.title.romaji ?? undefined,
@@ -260,23 +284,14 @@ const SEASON_NODE_FIELDS = `
 `;
 
 async function fetchAniListSeasonNode(id: number): Promise<AniListSeasonNode> {
-  const response = await fetch(ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      query: `query ($id: Int) { Media(id: $id, type: ANIME) { ${SEASON_NODE_FIELDS} } }`,
-      variables: { id },
-    }),
-    signal: AbortSignal.timeout(6_000),
-  });
-  const json = (await response.json()) as {
-    data?: { Media?: AniListSeasonNode | null };
-    errors?: { message: string }[];
-  };
-  if (!response.ok || json.errors?.length || !json.data?.Media) {
-    throw new Error(json.errors?.[0]?.message ?? `AniList ${response.status}`);
+  const data = await anilist<{ Media?: AniListSeasonNode | null }>(
+    `query ($id: Int) { Media(id: $id, type: ANIME) { ${SEASON_NODE_FIELDS} } }`,
+    { id },
+  );
+  if (!data.Media) {
+    throw new Error("AniList Media introuvable");
   }
-  return json.data.Media;
+  return data.Media;
 }
 
 /** Resolves the TV/TV_SHORT prequel-sequel chain, capped at eight seasons. */
@@ -317,9 +332,11 @@ export async function fetchAniListSeasonChain(anilistId: number): Promise<AniLis
 
 const ANILIST_MEMORY_CACHE_TTL_MS = 5 * 60 * 1000;
 const ANILIST_MEMORY_CACHE_MAX = 200;
+const ANILIST_RATE_LIMIT_DEFAULT_MS = 30_000;
 
 const anilistMemoryCache = new Map<string, { expiresAt: number; data: unknown }>();
 const anilistInFlight = new Map<string, Promise<unknown>>();
+let anilistRateLimitedUntil = 0;
 
 function buildAniListCacheKey(query: string, variables: Record<string, unknown>): string {
   return `${query.replace(/\s+/g, " ").trim()}::${JSON.stringify(variables)}`;
@@ -339,6 +356,11 @@ export async function anilist<T>(
     return cached.data as T;
   }
 
+  if (now < anilistRateLimitedUntil) {
+    if (cached) return cached.data as T;
+    throw new Error("Trop de requêtes vers AniList. Réessaie dans quelques secondes.");
+  }
+
   const inflight = anilistInFlight.get(cacheKey);
   if (inflight) {
     return inflight as Promise<T>;
@@ -351,8 +373,19 @@ export async function anilist<T>(
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(10_000),
     });
+    if (res.status === 429) {
+      const retryAfterSec = Number(res.headers.get("Retry-After"));
+      const cooldownMs =
+        Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? retryAfterSec * 1000
+          : ANILIST_RATE_LIMIT_DEFAULT_MS;
+      anilistRateLimitedUntil = Date.now() + cooldownMs;
+      if (cached) return cached.data as T;
+      throw new Error("Trop de requêtes vers AniList. Réessaie dans quelques secondes.");
+    }
     const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
     if (!res.ok || json.errors?.length || !json.data) {
+      if (cached) return cached.data as T;
       throw new Error(json.errors?.[0]?.message ?? `AniList ${res.status}`);
     }
     if (anilistMemoryCache.size >= ANILIST_MEMORY_CACHE_MAX) {
@@ -572,25 +605,25 @@ export const homeQuery = (primarySource: string = "anilist") => {
       }
       const raw = await anilist<HomeData>(
         `query ($season: MediaSeason, $year: Int) {
-          trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
-          season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
-          popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
-          top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${CATALOG_MEDIA_FIELDS} } }
+          trending: Page(perPage: 44) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_MEDIA_FIELDS} } }
+          season: Page(perPage: 44) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_MEDIA_FIELDS} } }
+          popular: Page(perPage: 44) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_MEDIA_FIELDS} } }
+          top: Page(perPage: 44) { media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_MEDIA_FIELDS} } }
         }`,
         { season, year },
       );
       return {
         trending: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.trending.media), { limit: 14 }),
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.trending.media), { limit: 20 }),
         },
         season: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.season.media), { limit: 14 }),
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.season.media), { limit: 20 }),
         },
         popular: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.popular.media), { limit: 14 }),
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.popular.media), { limit: 20 }),
         },
         top: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.top.media), { limit: 14 }),
+          media: deduplicateOfficialCatalog(filterSafeAnimeList(raw.top.media), { limit: 20 }),
         },
       };
     },
@@ -627,7 +660,7 @@ export const browseQuery = (p: BrowseParams) =>
         };
       }
       const requestedPerPage = p.perPage ?? 24;
-      const fetchPerPage = Math.min(50, Math.max(36, Math.ceil(requestedPerPage * 1.85)));
+      const fetchPerPage = Math.min(50, Math.max(48, Math.ceil(requestedPerPage * 2.1)));
       const mergedGenreNotIn = Array.from(new Set(["Hentai", ...(p.genreNotIn ?? [])]));
       const data = await anilist<PageOf>(
         `query ($page: Int, $perPage: Int, $search: String, $genre: String, $year: Int, $season: MediaSeason, $format: MediaFormat, $sort: [MediaSort], $scoreGreater: Int, $genreNotIn: [String], $startDateGreater: FuzzyDateInt, $startDateLesser: FuzzyDateInt, $episodesLesser: Int) {
@@ -919,6 +952,12 @@ type DebounceSlot<T> = {
 const slots = new Map<string, DebounceSlot<unknown>>();
 
 function debounced<T>(key: string, query: string, variables: Record<string, unknown>): Promise<T> {
+  const previous = slots.get(key);
+  if (previous?.timer) {
+    clearTimeout(previous.timer);
+    previous.timer = null;
+  }
+
   return new Promise((resolve, reject) => {
     const slot: DebounceSlot<unknown> = {
       timer: null,
@@ -928,10 +967,9 @@ function debounced<T>(key: string, query: string, variables: Record<string, unkn
       reject,
     };
     slots.set(key, slot);
-    if (slot.timer) clearTimeout(slot.timer);
     slot.timer = setTimeout(async () => {
       const current = slots.get(key);
-      if (current !== slot) return; // une recherche plus récente a annulé celle-ci
+      if (current !== slot) return;
       slots.delete(key);
       try {
         slot.resolve(await anilist<T>(slot.query, slot.variables));

@@ -167,8 +167,9 @@ test("stable trailer URL builder & playback state parser prevent UI bleed", () =
     { muted: true, controls: false, origin: "http://localhost:3000" },
   );
   assert.ok(ytUrl);
-  assert.ok(ytUrl.includes("youtube-nocookie.com/embed/abc123XYZ"));
+  assert.ok(ytUrl.includes("youtube.com/embed/abc123XYZ"));
   assert.ok(ytUrl.includes("enablejsapi=1"));
+  assert.ok(ytUrl.includes("widgetid=1"));
   assert.ok(ytUrl.includes("controls=0"));
   assert.ok(ytUrl.includes("mute=1"));
 

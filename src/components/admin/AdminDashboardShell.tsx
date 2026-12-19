@@ -1618,7 +1618,8 @@ export function AdminDashboardShell({ defaultMode = "simple" }: AdminDashboardSh
           void navigate({ to: "/" });
           break;
         case "open_ia":
-          void navigate({ to: "/ia" });
+          persistUiMode("expert");
+          setWorkspace("agents");
           break;
         case "open_catalogue":
           void navigate({ to: "/catalogue" });

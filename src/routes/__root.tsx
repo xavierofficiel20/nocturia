@@ -16,6 +16,7 @@ const Analytics = () => null;
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { buildRootJsonLd } from "../lib/seo";
+import { buildRootBootScript } from "../lib/dyn-import-recovery";
 import { parseTimedSuspension } from "../lib/moderation-bot";
 import { useContentSuspension } from "../lib/content-suspension";
 import { ThemeProvider } from "../lib/theme";
@@ -24,16 +25,13 @@ import { Footer } from "../components/nocturia/Footer";
 import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
-import { CinemaIntro } from "../components/nocturia/CinemaMotion";
-import { GeminiSiteGlow } from "../components/nocturia/GeminiThemeVisuals";
-import { SiteAuroraBackground } from "../components/nocturia/SiteAuroraBackground";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
 import { TVProvider, useTV } from "../lib/tv-context";
 import { useDeferredMount, useIsDesktopViewport } from "../lib/performance";
 import { Tv, X } from "lucide-react";
 
 const GOOGLE_FONTS_HREF =
-  "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap";
+  "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap";
 
 const AccountSuspendedScreen = lazy(() =>
   import("../components/nocturia/AccountSuspendedScreen").then((m) => ({
@@ -49,16 +47,6 @@ const NotFound = lazy(() =>
 const MobileTabBar = lazy(() =>
   import("../components/nocturia/MobileTabBar").then((m) => ({ default: m.MobileTabBar })),
 );
-const GlobalAnnouncementBanner = lazy(() =>
-  import("../components/nocturia/GlobalAnnouncementBanner").then((m) => ({
-    default: m.GlobalAnnouncementBanner,
-  })),
-);
-const InfoBannerOverlay = lazy(() =>
-  import("../components/nocturia/InfoBannerOverlay").then((m) => ({
-    default: m.InfoBannerOverlay,
-  })),
-);
 const GlobalUtilities = lazy(() =>
   import("../components/nocturia/GlobalUtilities").then((m) => ({
     default: m.GlobalUtilities,
@@ -68,18 +56,6 @@ const OfflineIndicator = lazy(() =>
   import("../components/nocturia/PWAControls").then((m) => ({
     default: m.OfflineIndicator,
   })),
-);
-const ChristmasSnow = lazy(() =>
-  import("../components/nocturia/ChristmasSnow").then((m) => ({ default: m.ChristmasSnow })),
-);
-const EasterEggsStage = lazy(() =>
-  import("../components/nocturia/EasterEggsStage").then((m) => ({ default: m.EasterEggsStage })),
-);
-const AmbientMusic = lazy(() =>
-  import("../components/nocturia/AmbientMusic").then((m) => ({ default: m.AmbientMusic })),
-);
-const AiCompanion = lazy(() =>
-  import("../components/nocturia/AiCompanion").then((m) => ({ default: m.AiCompanion })),
 );
 
 function NotFoundComponent() {
@@ -151,7 +127,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "Nocturia : catalogue complet d'animés en streaming VOSTFR et VF, saison en cours, classements, mini-jeux et liste personnelle.",
+          "Nocturia : catalogue d'animés en streaming VOSTFR et VF, tendances, lecteur cinéma et liste personnelle.",
       },
       {
         name: "robots",
@@ -160,7 +136,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "Nocturia — Streaming d'animés VOSTFR & VF" },
       {
         property: "og:description",
-        content: "Tendances, saisons, catalogue complet et ta liste d'animés sur Nocturia.",
+        content: "Tendances, catalogue complet et ta liste d'animés sur Nocturia.",
       },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Nocturia" },
@@ -169,7 +145,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:title", content: "Nocturia — Streaming d'animés VOSTFR & VF" },
       {
         name: "twitter:description",
-        content: "Tendances, saisons, catalogue complet et ta liste d'animés sur Nocturia.",
+        content: "Tendances, catalogue complet et ta liste d'animés sur Nocturia.",
       },
     ],
     links: [
@@ -187,7 +163,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://graphql.anilist.co", crossOrigin: "anonymous" },
       { rel: "dns-prefetch", href: "https://s4.anilist.co" },
       { rel: "dns-prefetch", href: "https://heiwastream.fr" },
-      { rel: "dns-prefetch", href: "https://www.youtube-nocookie.com" },
+      { rel: "dns-prefetch", href: "https://www.youtube.com" },
       {
         id: "nx-gfonts-sheet",
         rel: "stylesheet",
@@ -198,7 +174,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     scripts: [
       buildRootJsonLd(),
       {
-        children: `(function(){var f=document.getElementById("nx-gfonts-sheet");if(f){var enable=function(){f.media="all";};if(f.sheet){enable();}else{f.addEventListener("load",enable,{once:true});setTimeout(enable,1500);}}var K="nocturia:dyn_import_reload";function recover(){try{var t=Number(sessionStorage.getItem(K)||"0");if(Date.now()-t<15000)return;sessionStorage.setItem(K,String(Date.now()));}catch(e){}location.reload();}function isDynErr(m){return m.indexOf("Failed to fetch dynamically imported module")!==-1||m.indexOf("Importing a module script failed")!==-1;}window.addEventListener("vite:preloadError",function(e){e.preventDefault();recover();});window.addEventListener("error",function(e){var m=String((e&&e.message)||(e&&e.error&&e.error.message)||"");if(isDynErr(m)){recover();}});window.addEventListener("unhandledrejection",function(e){var m=String((e&&e.reason&&e.reason.message)||e.reason||"");if(isDynErr(m)){e.preventDefault();recover();}});})();`,
+        children: buildRootBootScript(),
       },
     ],
   }),
@@ -268,7 +244,7 @@ function RootContent({ pathname }: { pathname: string }) {
     enableTVMode,
     updateSettings: updateTvSettings,
   } = useTV();
-  const deferredReady = useDeferredMount(180);
+  const deferredReady = useDeferredMount(900);
   const isDesktop = useIsDesktopViewport();
 
   useEffect(() => {
@@ -420,10 +396,6 @@ function RootContent({ pathname }: { pathname: string }) {
 
   return (
     <>
-      <CinemaIntro />
-      {isAdminRoute ? null : <SiteAuroraBackground />}
-      <GeminiSiteGlow />
-      <div aria-hidden="true" className="cinema-grain" />
       {showSmartTvBanner ? (
         <div
           role="region"
@@ -444,7 +416,7 @@ function RootContent({ pathname }: { pathname: string }) {
           <button
             type="button"
             onClick={enableTVMode}
-            className="shrink-0 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground"
+            className="shrink-0 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground"
           >
             Activer
           </button>
@@ -452,7 +424,7 @@ function RootContent({ pathname }: { pathname: string }) {
             type="button"
             onClick={() => updateTvSettings({ autoPromptDismissed: true })}
             aria-label="Ignorer"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
@@ -470,12 +442,7 @@ function RootContent({ pathname }: { pathname: string }) {
         </div>
       ) : null}
       {immersive ? null : <Navbar />}
-      {immersive || !deferredReady ? null : (
-        <Suspense fallback={null}>
-          <GlobalAnnouncementBanner />
-        </Suspense>
-      )}
-      <main className={immersive ? "relative z-[1]" : "relative z-[1] pb-24 lg:pb-0"}>
+      <main className={immersive ? "relative z-[1]" : "relative z-[1] min-h-screen pb-20 lg:pb-0"}>
         <Outlet />
       </main>
       {immersive ? null : (
@@ -491,15 +458,6 @@ function RootContent({ pathname }: { pathname: string }) {
       <CloudExtrasSync />
       {deferredReady ? (
         <Suspense fallback={null}>
-          {isAdminRoute || !siteConfig.enableAmbientMusic ? null : (
-            <AmbientMusic pathname={pathname} />
-          )}
-          {isAdminRoute || !siteConfig.aiEnabled || !siteConfig.aiCompanionEnabled ? null : (
-            <AiCompanion pathname={pathname} />
-          )}
-          {immersive ? null : <EasterEggsStage />}
-          {immersive ? null : <ChristmasSnow />}
-          {isAdminRoute || !siteConfig.enableInfoBanner ? null : <InfoBannerOverlay />}
           {immersive ? null : <GlobalUtilities />}
           <OfflineIndicator />
         </Suspense>

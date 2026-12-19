@@ -6,8 +6,9 @@
 
 @theme inline {
   --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
-  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-display: "Plus Jakarta Sans", "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Plus Jakarta Sans", "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-logo: "Fraunces", Georgia, ui-serif, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -63,7 +64,7 @@
    ========================================================================== */
 :root {
   color-scheme: dark;
-  --radius: 1rem;
+  --radius: 0.625rem;
   --glass-blur: 14px;
   --custom-accent: #8b5cf6;
   --anime-grid-columns-sm: 3;
@@ -73,16 +74,16 @@
   --anime-grid-columns-2xl: 6;
   --anime-grid-gap: 1.75rem 1.125rem;
   --anime-row-card-width: 15.2%;
-  --background: #08080b;
-  --surface: #111116;
-  --glass: rgba(17, 17, 22, 0.74);
-  --glass-strong: rgba(13, 13, 18, 0.86);
-  --line: rgba(244, 241, 234, 0.095);
-  --foreground: #f4f2f8;
-  --card: #121218;
-  --card-foreground: #f4f2f8;
-  --popover: #14141b;
-  --popover-foreground: #f4f2f8;
+  --background: #07070a;
+  --surface: #101015;
+  --glass: rgba(12, 12, 17, 0.72);
+  --glass-strong: rgba(9, 9, 13, 0.88);
+  --line: rgba(255, 255, 255, 0.075);
+  --foreground: #f5f5f7;
+  --card: #111117;
+  --card-foreground: #f5f5f7;
+  --popover: #13131a;
+  --popover-foreground: #f5f5f7;
   --secondary: rgba(244, 242, 248, 0.07);
   --secondary-foreground: #f4f2f8;
   --muted: rgba(244, 242, 248, 0.055);
@@ -453,15 +454,8 @@ html[data-aurora="true"][data-theme="kaze"] .nx-hero-stage .nx-hero-scrim-bottom
   }
 }
 
-.anime-grid > * {
-  content-visibility: auto;
-  contain-intrinsic-size: 200px 330px;
-}
-
 .anime-row > * {
   width: var(--anime-row-card-width);
-  content-visibility: auto;
-  contain-intrinsic-size: 200px 330px;
 }
 @media (max-width: 639px) {
   .anime-row > * {
@@ -1517,6 +1511,47 @@ html[data-theme="kaze"] .nx-ai-living-inner {
   animation: nx-gemini-reveal-kf 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes nx-poster-enter-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.nx-poster-pending {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0) scale(0.96);
+}
+
+.nx-poster-enter {
+  animation: nx-poster-enter-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+html[data-reduced-motion="true"] .nx-poster-pending,
+html[data-reduced-motion="true"] .nx-poster-enter,
+html[data-hw-accel="off"] .nx-poster-pending,
+html[data-hw-accel="off"] .nx-poster-enter {
+  opacity: 1 !important;
+  transform: none !important;
+  animation: none !important;
+  will-change: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-poster-pending,
+  .nx-poster-enter {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    will-change: auto !important;
+  }
+}
+
 @keyframes nx-intro-shutter-top-kf {
   0%,
   22% {
@@ -1577,8 +1612,7 @@ html[data-theme="kaze"] .nx-ai-living-inner {
 }
 
 .nx-cv-section {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 420px;
+  overflow: visible;
 }
 
 html[data-hw-accel="off"] .cinema-grain {

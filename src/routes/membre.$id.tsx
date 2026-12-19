@@ -12,7 +12,6 @@ import {
   Pin,
   Play,
   Share2,
-  Swords,
 } from "lucide-react";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
 import { TasteCompatibilityCard } from "@/components/nocturia/TasteCompatibilityCard";
@@ -57,7 +56,6 @@ function MembrePublicPage() {
 
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [clonedCollectionIds, setClonedCollectionIds] = useState<Record<string, boolean>>({});
-  const [copiedChallenge, setCopiedChallenge] = useState(false);
 
   const isLocalOwner = Boolean(
     (activeProfile && activeProfile.id === id) || (user && user.discordId === id),
@@ -235,23 +233,6 @@ function MembrePublicPage() {
     }
   };
 
-  const handleCopyChallenge = async () => {
-    if (typeof window === "undefined" || !profile) return;
-    const bestBlur = profile.bestScores["blur"] ?? 450;
-    const params = new URLSearchParams({
-      challenge: "blur",
-      target: String(bestBlur),
-      challenger: profile.displayName,
-    });
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/jeux?${params.toString()}`);
-      setCopiedChallenge(true);
-      window.setTimeout(() => setCopiedChallenge(false), 2000);
-    } catch {
-      // ignore
-    }
-  };
-
   const handleCloneCollection = (col: { id: string; name: string; animeIds: number[] }) => {
     const created = createCollection(col.name, col.animeIds);
     if (created) {
@@ -281,11 +262,11 @@ function MembrePublicPage() {
           </p>
           <div className="mt-6 flex justify-center gap-3">
             <Link
-              to="/jeux"
+              to="/catalogue"
               className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Classement Arcade
+              Découvrir le catalogue
             </Link>
           </div>
         </div>
@@ -312,11 +293,11 @@ function MembrePublicPage() {
       <div className="mx-auto w-full max-w-[1140px] px-4 pb-20 pt-24 sm:px-8 lg:pt-28">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <Link
-            to="/jeux"
+            to="/catalogue"
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-surface px-4 text-xs font-semibold text-foreground hover:bg-white/[0.08]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Retour au classement
+            Retour au catalogue
           </Link>
           {isLocalOwner ? (
             <Link
@@ -401,18 +382,6 @@ function MembrePublicPage() {
                       <Share2 className="h-3.5 w-3.5 text-primary" />
                     )}
                     {copiedUrl ? "Lien copié" : "Partager profil"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyChallenge()}
-                    className="nx-gradient-btn inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
-                  >
-                    {copiedChallenge ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Swords className="h-3.5 w-3.5" />
-                    )}
-                    {copiedChallenge ? "Défi copié" : "Défier en Arcade"}
                   </button>
                 </div>
               </div>

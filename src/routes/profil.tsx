@@ -628,16 +628,16 @@ function ProfilPage() {
                     </Link>
                   </div>
                 ) : (
-                  <div className="anime-row no-scrollbar -mx-2 flex snap-x snap-mandatory gap-4 overflow-x-auto px-2 pb-2 pt-1 [&>*]:shrink-0 [&>*]:snap-start">
-                    {history.map((item) => {
+                  <div className="anime-row no-scrollbar -mx-3 -mt-3 -mb-5 flex snap-x snap-mandatory gap-4 overflow-x-auto px-3 pb-7 pt-3 [&>*]:shrink-0 [&>*]:snap-start">
+                    {history.map((item, idx) => {
                       const total = item.totalEpisodes > 0 ? item.totalEpisodes : 12;
                       const pct = total > 0 ? Math.round((item.episode / total) * 100) : 0;
                       return (
                         <div key={item.animeId} className="group relative">
                           <AnimeCard
                             media={mediaFromEntry(item)}
-                            resumeSeason={item.season}
-                            resumeEpisode={item.episode}
+                            staggerIndex={idx}
+                            staggerMode="rail"
                             progress={{
                               label: `Ép. ${item.episode}`,
                               sub: `Épisode ${item.episode} / ${total}`,
@@ -677,13 +677,15 @@ function ProfilPage() {
                   </div>
                 ) : (
                   <div className="anime-grid">
-                    {watchList.slice(0, 8).map((entry) => {
+                    {watchList.slice(0, 8).map((entry, idx) => {
                       const total = entry.totalEpisodes > 0 ? entry.totalEpisodes : 12;
                       const pct = total > 0 ? Math.round((entry.episode / total) * 100) : 0;
                       return (
                         <div key={entry.animeId} className="group relative">
                           <AnimeCard
                             media={mediaFromEntry(entry)}
+                            staggerIndex={idx}
+                            staggerMode="grid"
                             {...(entry.status === "En cours"
                               ? {
                                   progress: {
@@ -912,22 +914,6 @@ function ProfilPage() {
                       )}
                       {backupDownloaded ? "Sauvegarde exportée" : "Exporter sauvegarde JSON"}
                     </button>
-                    <Link
-                      to="/outils"
-                      search={{ tab: "roue" }}
-                      className="hidden h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1] lg:inline-flex"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-primary" />
-                      Carte Wrapped PNG
-                    </Link>
-                    <Link
-                      to="/outils"
-                      search={{ tab: "jukebox" }}
-                      className="hidden h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1] lg:inline-flex"
-                    >
-                      <Disc3 className="h-3.5 w-3.5 text-primary" />
-                      Jukebox OP/ED
-                    </Link>
                   </div>
                 </section>
               </div>
@@ -962,13 +948,15 @@ function ProfilPage() {
                 </div>
               ) : (
                 <div className="anime-grid">
-                  {watchList.map((entry) => {
+                  {watchList.map((entry, idx) => {
                     const total = entry.totalEpisodes > 0 ? entry.totalEpisodes : 12;
                     const pct = total > 0 ? Math.round((entry.episode / total) * 100) : 0;
                     return (
                       <div key={entry.animeId} className="group relative">
                         <AnimeCard
                           media={mediaFromEntry(entry)}
+                          staggerIndex={idx}
+                          staggerMode="grid"
                           {...(entry.status === "En cours"
                             ? {
                                 progress: {
@@ -1009,10 +997,10 @@ function ProfilPage() {
                     </div>
                   </div>
                   <Link
-                    to="/jeux"
-                    className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+                    to="/catalogue"
+                    className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-lg px-5 text-xs font-semibold"
                   >
-                    Jouer aux Mini-Jeux
+                    Explorer le catalogue
                   </Link>
                 </div>
 

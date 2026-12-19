@@ -198,6 +198,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [isProfilesLoading, setIsProfilesLoading] = useState(false);
   const [isCloudReady, setIsCloudReady] = useState(false);
   const lastSilentResyncRef = useRef(0);
+  const syncedActiveProfileIdRef = useRef<string | null>(null);
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) ?? null,
     [profiles, activeProfileId],
@@ -270,18 +271,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       // 3. profiles[0]
       if (cloudActiveProfileId && normalized.some((p) => p.id === cloudActiveProfileId)) {
         nextActiveId = cloudActiveProfileId;
-        console.log("[Profiles] ✅ Profil actif restauré depuis /api/settings", {
-          activeId: nextActiveId,
-        });
       } else if (primary) {
         nextActiveId = primary.id;
-        console.log("[Profiles] ✅ Profil principal sélectionné automatiquement", {
-          activeId: primary.id,
-        });
       } else if (normalized.length > 0) {
         nextActiveId = normalized[0]!.id;
-        console.log("[Profiles] ✅ Premier profil sélectionné", { activeId: nextActiveId });
       }
+
+      // Évite un PUT /api/settings redondant si l'ID actif correspond déjà à la valeur cloud
+      syncedActiveProfileIdRef.current =
+        nextActiveId && nextActiveId === cloudActiveProfileId ? nextActiveId : null;
 
       setActiveProfileId(nextActiveId);
       setIsProfilesLoading(false);
@@ -302,6 +300,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (!user) {
+      syncedActiveProfileIdRef.current = null;
       setProfiles([]);
       setActiveProfileId(null);
       setWatchList([]);
@@ -315,9 +314,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     void loadProfilesFromCloud();
   }, [isAuthLoading, user, loadProfilesFromCloud]);
 
-  // Synchroniser activeProfileId dans /api/settings quand l'utilisateur est connecté
+  // Synchroniser activeProfileId dans /api/settings uniquement lorsqu'il diffère de la valeur cloud connue
   useEffect(() => {
     if (!user || !activeProfileId) return;
+    if (syncedActiveProfileIdRef.current === activeProfileId) return;
 
     const syncActiveProfile = async () => {
       try {
@@ -327,15 +327,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ activeProfileId }),
         });
-        if (!res.ok) {
-          console.error("[Profiles] Erreur synchronisation active_profile_id:", res.status);
+        if (res.ok) {
+          syncedActiveProfileIdRef.current = activeProfileId;
         }
       } catch (err) {
         console.error("[Profiles] Erreur synchronisation active_profile_id:", err);
       }
     };
 
-    syncActiveProfile();
+    void syncActiveProfile();
   }, [user, activeProfileId]);
 
   useEffect(() => {
@@ -349,21 +349,16 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user || !activeProfileId) return;
-    const resync = () => {
+    const handleVisibility = () => {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
-      if (now - lastSilentResyncRef.current < 15_000) return;
+      if (now - lastSilentResyncRef.current < 60_000) return;
       lastSilentResyncRef.current = now;
       void loadWatchDataForProfile(activeProfileId);
     };
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") resync();
-    };
     document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("focus", resync);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("focus", resync);
     };
   }, [user, activeProfileId, loadWatchDataForProfile]);
 

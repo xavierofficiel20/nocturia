@@ -36,9 +36,6 @@ const SHORTCUTS = [
   { keys: ["⌘ / Ctrl", "K"], label: "Recherche rapide et commandes (/)" },
   { keys: ["Shift", "R"], label: "Lancer un animé surprise" },
   { keys: ["Shift", "A"], label: "Ouvrir le catalogue" },
-  { keys: ["Shift", "V"], label: "Ouvrir la saison en cours" },
-  { keys: ["Shift", "J"], label: "Ouvrir les mini-jeux" },
-  { keys: ["Shift", "O"], label: "Ouvrir l'Atelier" },
   { keys: ["Shift", "L"], label: "Ouvrir Ma Liste" },
   { keys: ["Shift", "D"], label: "Comparer deux animés" },
   { keys: ["Shift", "T"], label: "Objectif de la séance" },
@@ -73,7 +70,6 @@ export function GlobalUtilities() {
   const queryClient = useQueryClient();
 
   const [showTop, setShowTop] = useState(false);
-  const progressBarRef = useRef<HTMLDivElement>(null);
   const lastShowTopRef = useRef(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -168,23 +164,15 @@ export function GlobalUtilities() {
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // Bouton retour en haut + barre de progression de lecture (GPU scaleX, zéro re-render)
+  // Bouton retour en haut (zéro re-render inutile au défilement)
   useEffect(() => {
     let rafId: number | null = null;
     const updateScroll = () => {
       rafId = null;
-      const y = window.scrollY;
-      const shouldShowTop = y > 560;
+      const shouldShowTop = window.scrollY > 560;
       if (shouldShowTop !== lastShowTopRef.current) {
         lastShowTopRef.current = shouldShowTop;
         setShowTop(shouldShowTop);
-      }
-      const bar = progressBarRef.current;
-      if (bar) {
-        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-        const ratio = maxScroll > 40 ? Math.min(1, Math.max(0, y / maxScroll)) : 0;
-        bar.style.transform = `scaleX(${ratio})`;
-        bar.style.opacity = ratio > 0.01 ? "1" : "0";
       }
     };
     const onScroll = () => {
@@ -194,13 +182,11 @@ export function GlobalUtilities() {
     };
     updateScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [preferences.scrollProgressBar]);
+  }, []);
 
   // Minuteur de pause (confort de séance)
   useEffect(() => {
@@ -285,15 +271,6 @@ export function GlobalUtilities() {
         } else if (key === "a") {
           e.preventDefault();
           void navigate({ to: "/catalogue" });
-        } else if (key === "v") {
-          e.preventDefault();
-          void navigate({ to: "/saison" });
-        } else if (key === "j") {
-          e.preventDefault();
-          void navigate({ to: "/jeux" });
-        } else if (key === "o") {
-          e.preventDefault();
-          void navigate({ to: "/outils", search: { tab: undefined } });
         } else if (key === "l") {
           e.preventDefault();
           void navigate({ to: "/ma-liste" });
@@ -331,20 +308,6 @@ export function GlobalUtilities() {
 
   return (
     <>
-      {/* Fine barre de progression de lecture en haut d'écran (GPU-only) */}
-      {preferences.scrollProgressBar ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed left-0 right-0 top-0 z-[96] h-[2px] bg-transparent"
-        >
-          <div
-            ref={progressBarRef}
-            className="h-full w-full origin-left bg-primary opacity-0 transition-opacity duration-150 will-change-transform"
-            style={{ transform: "scaleX(0)" }}
-          />
-        </div>
-      ) : null}
-
       {/* Filtre lumière bleue / nuit chaude subtil */}
       {preferences.warmFilter ? (
         <div
@@ -363,7 +326,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 12, scale: 0.94 }}
             transition={{ duration: 0.22, ease: CINEMA_EASE }}
             onClick={() => setCompareOpen(true)}
-            className="fixed bottom-6 left-6 z-40 hidden h-10 items-center gap-2 rounded-full border border-primary/40 bg-[#12121a]/94 px-4 text-xs font-semibold text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:bg-primary/20 active:scale-95 lg:inline-flex"
+            className="fixed bottom-6 left-6 z-40 hidden h-10 items-center gap-2 rounded-xl border border-primary/40 bg-[#12121a]/94 px-4 text-xs font-semibold text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:bg-primary/20 active:scale-95 lg:inline-flex"
           >
             <Scale className="h-3.5 w-3.5 text-primary" />
             <span>Comparer ({extras.compareItems.length}/2)</span>
@@ -481,7 +444,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.28, ease: CINEMA_EASE }}
             aria-label="Rappel de pause"
-            className="fixed bottom-6 left-6 z-[65] hidden w-full max-w-sm rounded-3xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:block"
+            className="fixed bottom-6 left-6 z-[65] hidden w-full max-w-sm rounded-2xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:block"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -537,7 +500,7 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 14, scale: 0.96 }}
             transition={{ duration: 0.24, ease: CINEMA_EASE }}
             aria-label="Objectif de séance"
-            className="fixed bottom-6 left-6 z-[66] hidden w-full max-w-sm rounded-3xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:block"
+            className="fixed bottom-6 left-6 z-[66] hidden w-full max-w-sm rounded-2xl border border-white/[0.12] bg-[#12121a]/96 p-5 shadow-[0_28px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md lg:block"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">

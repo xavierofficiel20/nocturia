@@ -7,6 +7,8 @@ export interface CatalogDedupOptions {
   limit?: number;
   /** Keep original ranking order (true for search/trending/popular) instead of resorting. */
   preserveOrder?: boolean;
+  /** Exclude follow-up seasons (Season 2, Season 3, Part 2, etc.) even when Season 1 is absent from the slice. Defaults to true. */
+  excludeSequelSeasons?: boolean;
 }
 
 export interface CatalogDedupStats {
@@ -201,10 +203,24 @@ function looksLikeSequelTitle(media: Media): boolean {
     (t): t is string => Boolean(t),
   );
   return titles.some((t) =>
-    /(?:\b(?:season\s*[2-9]|saison\s*[2-9]|[2-9](?:nd|rd|th)\s*season|part\s*[2-9]|cour\s*[2-9]|final\s+season|second\s+season|third\s+season)\b|\s+(?:ii|iii|iv|v|[2-9])\s*$)/i.test(
+    /(?:\b(?:season\s*[2-9]|saison\s*[2-9]|[2-9](?:nd|rd|th)\s*season|part\s*[2-9]|partie\s*[2-9]|cour\s*[2-9]|[2-9](?:nd|rd|th)\s*cour|final\s+season|the\s+final\s+chapters?|second\s+season|third\s+season|fourth\s+season|fifth\s+season|s[2-9]\b)|\s+(?:ii|iii|iv|v|vi|[2-9])\s*$)/i.test(
       t,
     ),
   );
+}
+
+/**
+ * Returns true when a TV / TV_SHORT / ONA entry is a follow-up season or split cour
+ * (Season 2, Season 3, Part 2, Final Season, etc.) rather than a root series, Movie, or OVA.
+ * Because Nocturia lets users switch seasons directly inside the main anime's detail page,
+ * sequel seasons should never appear as duplicate cards on Home or in the Catalogue.
+ */
+export function isSequelSeasonEntry(media: Media): boolean {
+  const format = (media.format ?? "TV").toUpperCase();
+  if (format === "MOVIE" || format === "OVA" || format === "SPECIAL" || format === "MUSIC") {
+    return false;
+  }
+  return hasTvPrequel(media) || looksLikeSequelTitle(media);
 }
 
 /**
@@ -272,7 +288,21 @@ export function deduplicateOfficialCatalogWithStats(
     official.push(media);
   }
 
+  const excludeSequelSeasons = options.excludeSequelSeasons !== false;
+
   if (official.length <= 1) {
+    const single = official[0];
+    if (single && excludeSequelSeasons && isSequelSeasonEntry(single)) {
+      return {
+        items: [],
+        stats: {
+          rawCount,
+          filteredNonOfficialCount,
+          collapsedDuplicateCount: 1,
+          finalCount: 0,
+        },
+      };
+    }
     const sliced = options.limit ? official.slice(0, options.limit) : official;
     return {
       items: sliced,
@@ -363,6 +393,10 @@ export function deduplicateOfficialCatalogWithStats(
         best = candidate;
         bestScore = candidateScore;
       }
+    }
+    if (excludeSequelSeasons && isSequelSeasonEntry(best)) {
+      collapsedDuplicateCount += 1;
+      continue;
     }
     winners.push({ pos: cluster.firstPos, media: best });
   }

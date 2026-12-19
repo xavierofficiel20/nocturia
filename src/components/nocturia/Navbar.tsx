@@ -1,96 +1,41 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   Bookmark,
   ChevronDown,
-  Compass,
-  Gamepad2,
   LogIn,
   LogOut,
   Search,
   Settings,
   Shield,
-  Sparkles,
   User,
   Users,
 } from "lucide-react";
-import { DiscordIcon } from "./DiscordIcon";
 import { Logo } from "./Logo";
-import { PWAInstallButton } from "./PWAControls";
-import { useProfile } from "@/lib/profiles";
-
-const NotificationCenter = lazy(() =>
-  import("./NotificationCenter").then((m) => ({ default: m.NotificationCenter })),
-);
-const SearchModal = lazy(() => import("./SearchModal").then((m) => ({ default: m.SearchModal })));
+import { SearchModal } from "./SearchModal";
 import { useAuth } from "@/lib/auth";
+import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
-import { resolveNavbarLinks } from "@/lib/navbar-preferences";
-import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
-import { advanceLogoClickWindow, dispatchEasterEggTrigger } from "@/lib/easter-eggs";
+import { CORE_PRIMARY_NAV } from "@/lib/nocturia-simplified";
 import { cn } from "@/lib/utils";
 
-const linkCls =
-  "flex h-9 items-center whitespace-nowrap shrink-0 rounded-full px-3.5 text-[13.5px] font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground";
-const activeCls = "nx-nav-active";
+const SPRING_PILL = { type: "spring", stiffness: 420, damping: 32, mass: 0.8 } as const;
+const SPRING_SOFT = { type: "spring", stiffness: 320, damping: 28 } as const;
 
 export function Navbar() {
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [devOpen, setDevOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const { activeProfile } = useProfile();
+  const [hoveredTab, setHoveredTab] = useState<string | null>(null);
+  const [dockSpot, setDockSpot] = useState<{ x: number; y: number } | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { user, signOut } = useAuth();
+  const { activeProfile } = useProfile();
   const { preferences } = useThemePreferences();
-  const floatingNav = preferences.navbarStyle === "flottante";
-  const navLinks = resolveNavbarLinks(preferences.navbarItems);
-  const devRef = useRef<HTMLDivElement>(null);
-  const logoClicksRef = useRef<number[]>([]);
-  const logoChargeTimerRef = useRef<number | null>(null);
-  const [logoCharge, setLogoCharge] = useState(0);
-  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
-  const handleLogoClick = useCallback((e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (e.shiftKey) {
-      e.preventDefault();
-      e.currentTarget.blur();
-      setLogoCharge(0);
-      logoClicksRef.current = [];
-      dispatchEasterEggTrigger("torii", "navbar-logo-shift");
-      return;
-    }
-
-    const res = advanceLogoClickWindow(logoClicksRef.current, Date.now());
-    logoClicksRef.current = res.nextTimestamps;
-
-    if (logoChargeTimerRef.current) {
-      window.clearTimeout(logoChargeTimerRef.current);
-      logoChargeTimerRef.current = null;
-    }
-
-    if (res.triggered) {
-      e.preventDefault();
-      setLogoCharge(0);
-      dispatchEasterEggTrigger("eclipse", "navbar-logo");
-      return;
-    }
-
-    if (res.count >= 2) {
-      if (window.location.pathname === "/") {
-        e.preventDefault();
-      }
-      setLogoCharge(res.count);
-      logoChargeTimerRef.current = window.setTimeout(() => {
-        setLogoCharge(0);
-        logoClicksRef.current = [];
-      }, 2800);
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (logoChargeTimerRef.current) window.clearTimeout(logoChargeTimerRef.current);
-    };
-  }, []);
+  const isAdminUser = user?.role === "founder" || user?.role === "staff";
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -101,12 +46,18 @@ export function Navbar() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inField =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (e.target as HTMLElement | null)?.isContentEditable;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setSearchOpen((o) => !o);
-      }
-      if (e.key === "Escape") {
-        setDevOpen(false);
+        setSearchOpen((v) => !v);
+      } else if (e.key === "/" && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setSearchOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -114,291 +65,333 @@ export function Navbar() {
   }, []);
 
   useEffect(() => {
-    if (!devOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (devRef.current && !devRef.current.contains(e.target as Node)) setDevOpen(false);
+    setProfileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!profileMenuRef.current?.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [devOpen]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileMenuOpen]);
+
+  const avatarSrc = activeProfile?.avatarUrl || user?.avatar || null;
+  const displayName = activeProfile?.name || user?.username || null;
+
+  const glassPillBase =
+    "pointer-events-auto border border-white/18 bg-white/[0.08] text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-300";
+  const glassPillInteractive = "hover:border-white/34 hover:bg-white/[0.16] hover:text-white";
 
   return (
-    <>
+    <MotionConfig reducedMotion={preferences.reducedMotion ? "always" : "user"}>
       <header
-        className={cn(
-          "fixed inset-x-0 top-0 z-50 transition-colors duration-200",
-          floatingNav
-            ? "lg:px-6 lg:pt-3"
-            : scrolled
-              ? "bg-background/85 backdrop-blur-md"
-              : "bg-gradient-to-b from-background/75 via-background/25 to-transparent",
-          floatingNav &&
-            scrolled &&
-            "bg-background/85 backdrop-blur-md lg:bg-transparent lg:backdrop-blur-none",
-        )}
+        data-testid="site-navbar-header"
+        data-scrolled={scrolled ? "true" : "false"}
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-18 bg-transparent"
       >
         <nav
           aria-label="Navigation principale"
-          className={cn(
-            "mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-6 px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:px-10 transition-colors duration-200",
-            floatingNav &&
-              "lg:h-12 lg:w-fit lg:max-w-[1120px] lg:gap-5 lg:rounded-full lg:border lg:border-white/[0.11] lg:bg-surface/88 lg:pl-5 lg:pr-1.5 lg:pt-0 lg:shadow-[0_16px_42px_-16px_rgba(0,0,0,0.85)] lg:backdrop-blur-md",
-          )}
+          className="pointer-events-none mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10"
         >
-          {/* Zone 1 : Marque Nocturia */}
-          <Link
-            to="/"
-            onClick={handleLogoClick}
+          {/* Espaceur gauche desktop pour centrer parfaitement la hotbar */}
+          <div className="hidden lg:block" aria-hidden="true" />
+
+          {/* Hotbar dynamique centrée : Logo Nocturia (Syne) + Onglets à pastille glissante + reflet dynamique */}
+          <motion.div
+            data-testid="navbar-center-dock"
+            data-scrolled={scrolled ? "true" : "false"}
+            initial={false}
+            animate={{
+              opacity: 1,
+              y: 0,
+              scale: 1,
+            }}
+            transition={SPRING_SOFT}
+            onMouseMove={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setDockSpot({
+                x: event.clientX - rect.left,
+                y: event.clientY - rect.top,
+              });
+            }}
+            onMouseLeave={() => {
+              setDockSpot(null);
+              setHoveredTab(null);
+            }}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-xl transition-transform duration-150",
-              logoCharge >= 3 && "drop-shadow-[0_0_14px_rgba(220,38,38,0.65)]",
-              logoCharge >= 5 && "scale-[1.03] drop-shadow-[0_0_22px_rgba(239,68,68,0.85)]",
+              "relative inline-flex h-11 min-w-0 items-center gap-1 overflow-hidden rounded-full pl-3.5 pr-1.5 lg:justify-self-center",
+              glassPillBase,
             )}
-            aria-label="Nocturia, accueil"
           >
-            <Logo className={floatingNav ? "lg:gap-2 lg:text-[17.5px]" : ""} />
-          </Link>
+            {/* Reflet spéculaire dynamique qui suit le curseur sur le verre dépoli */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full transition-opacity duration-300"
+              style={{
+                opacity: dockSpot ? 1 : 0,
+                background: dockSpot
+                  ? `radial-gradient(150px circle at ${dockSpot.x}px ${dockSpot.y}px, rgba(255,255,255,0.18), transparent 72%)`
+                  : undefined,
+              }}
+            />
 
-          {/* Zone 2 : Navigation Desktop personnalisable */}
-          <div className="hidden items-center gap-1 lg:flex">
-            {navLinks.map((l) =>
-              "tab" in l ? (
-                <Link
-                  key={l.id}
-                  to="/outils"
-                  search={{ tab: l.tab }}
-                  className={cn(linkCls, floatingNav && "lg:h-9 lg:px-3 lg:text-[13px]")}
-                  activeProps={{ className: activeCls }}
-                >
-                  {l.label}
-                </Link>
-              ) : (
-                <Link
-                  key={l.id}
-                  to={l.to}
-                  className={cn(linkCls, floatingNav && "lg:h-9 lg:px-3 lg:text-[13px]")}
-                  activeProps={{ className: activeCls }}
-                  activeOptions={{ exact: l.exact }}
-                >
-                  {l.label}
-                </Link>
-              ),
-            )}
-          </div>
-
-          {/* Zone 3 : Recherche + Profil (tailles harmonisées et boutons arrondis) */}
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label="Rechercher un animé"
-              className={cn(
-                "flex h-10 w-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-white/[0.11] bg-white/[0.04] text-[13px] text-muted-foreground backdrop-blur-md transition-colors duration-150 hover:border-white/25 hover:bg-white/[0.08] hover:text-foreground active:scale-95 lg:w-auto lg:px-4",
-                floatingNav && "lg:h-9 lg:gap-2 lg:px-3.5 lg:text-[12.5px]",
-              )}
+            <motion.div
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_PILL}
+              className="relative z-10 flex shrink-0 items-center"
             >
-              <Search
-                className={cn("shrink-0", floatingNav ? "h-4 w-4 lg:h-3.5 lg:w-3.5" : "h-4 w-4")}
-              />
-              <span className="hidden lg:inline">Rechercher</span>
-              <kbd className="hidden whitespace-nowrap font-mono text-[10px] text-muted-foreground/80 lg:inline">
-                ⌘K
-              </kbd>
-            </button>
-
-            <Suspense
-              fallback={
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "inline-block h-10 w-10 shrink-0 rounded-full border border-white/[0.11] bg-white/[0.04]",
-                    floatingNav && "lg:h-9 lg:w-9",
-                  )}
-                />
-              }
-            >
-              <NotificationCenter floatingNav={floatingNav} />
-            </Suspense>
-
-            <div ref={devRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setDevOpen((o) => !o)}
-                aria-label="Menu du profil"
-                aria-expanded={devOpen}
-                className={cn(
-                  "flex h-10 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] p-[3px] pr-2.5 backdrop-blur-md transition-colors duration-150 hover:border-white/25 hover:bg-white/[0.08] active:scale-95",
-                  floatingNav && "lg:h-9 lg:gap-1.5 lg:p-[3px] lg:pr-2.5",
-                )}
+              <Link
+                to="/"
+                aria-label="Nocturia, accueil"
+                className="group flex shrink-0 items-center pr-1 outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-white/35 rounded-full"
               >
-                {activeProfile ? (
-                  <>
-                    {activeProfile.avatarSource === "anilist" && activeProfile.avatarUrl ? (
-                      <img
-                        src={activeProfile.avatarUrl}
-                        alt={activeProfile.name}
-                        className={cn(
-                          "h-8 w-8 shrink-0 rounded-full object-cover",
-                          floatingNav && "lg:h-7 lg:w-7",
-                        )}
+                <Logo size="md" className="text-[20px] leading-none text-white" />
+              </Link>
+            </motion.div>
+
+            <span
+              aria-hidden="true"
+              className="relative z-10 mx-1.5 hidden h-4 w-px shrink-0 bg-white/20 md:block"
+            />
+
+            <div className="relative z-10 hidden items-center gap-1 md:flex">
+              {CORE_PRIMARY_NAV.map((item) => {
+                const active = item.exact
+                  ? pathname === item.to
+                  : pathname === item.to || pathname.startsWith(`${item.to}/`);
+                const isHovered = hoveredTab === item.id;
+                return (
+                  <motion.div
+                    key={item.id}
+                    whileTap={{ scale: 0.95 }}
+                    transition={SPRING_PILL}
+                    onMouseEnter={() => setHoveredTab(item.id)}
+                    className="relative"
+                  >
+                    {isHovered && !active ? (
+                      <motion.span
+                        layoutId="navbar-hover-pill"
+                        aria-hidden="true"
+                        transition={SPRING_PILL}
+                        className="absolute inset-0 rounded-full bg-white/[0.11]"
                       />
-                    ) : activeProfile.avatarSource === "discord" && user?.discordAvatarUrl ? (
-                      <img
-                        src={
-                          buildDiscordAvatarUrl(user.discordId, user.discordAvatarUrl, 128) ??
-                          user.discordAvatarUrl
-                        }
-                        alt={user.discordUsername ?? activeProfile.name}
-                        referrerPolicy="no-referrer"
-                        onError={(event) => {
-                          event.currentTarget.src =
-                            "https://cdn.discordapp.com/embed/avatars/0.png";
-                        }}
-                        className={cn(
-                          "h-8 w-8 shrink-0 rounded-full object-cover",
-                          floatingNav && "lg:h-7 lg:w-7",
-                        )}
+                    ) : null}
+                    {active ? (
+                      <motion.span
+                        layoutId="navbar-active-pill"
+                        aria-hidden="true"
+                        transition={SPRING_PILL}
+                        className="absolute inset-0 rounded-full border border-white/22 bg-white/[0.16]"
                       />
-                    ) : activeProfile.avatarSource === "discord" ? (
-                      <div
-                        className={cn(
-                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-discord/25 text-discord",
-                          floatingNav && "lg:h-7 lg:w-7",
-                        )}
-                      >
-                        <DiscordIcon
-                          className={cn("h-4 w-4", floatingNav && "lg:h-3.5 lg:w-3.5")}
-                        />
-                      </div>
-                    ) : (
-                      <div
-                        className={cn(
-                          `flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold leading-none ${activeProfile.accentGradient}`,
-                          floatingNav && "lg:h-7 lg:w-7 lg:text-[11px]",
-                        )}
-                      >
-                        {activeProfile.name.trim().charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  </>
-                ) : (
-                  <>
-                    <div
+                    ) : null}
+                    <Link
+                      to={item.to}
+                      {...(item.exact ? { activeOptions: { exact: true } } : {})}
+                      aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-foreground/90",
-                        floatingNav && "lg:h-7 lg:w-7",
+                        "relative z-10 inline-flex h-8.5 items-center rounded-full px-3.5 text-[13.5px] font-medium whitespace-nowrap outline-none transition-colors duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
+                        active ? "text-white" : "text-white/78 hover:text-white",
                       )}
                     >
-                      <User className={cn("h-4 w-4", floatingNav && "lg:h-3.5 lg:w-3.5")} />
-                    </div>
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  </>
-                )}
-              </button>
-
-              {devOpen ? (
-                <div className="absolute right-0 top-12 w-60 rounded-2xl border border-white/[0.1] bg-[#111118]/98 p-2 shadow-[0_24px_56px_-16px_rgba(0,0,0,0.85)] backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
-                  <p className="px-3 pb-1.5 pt-1.5 font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
-                    Mon espace
-                  </p>
-                  <Link
-                    to="/profil"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <User className="h-4 w-4 text-muted-foreground" /> Mon Profil
-                  </Link>
-                  <Link
-                    to="/ma-liste"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Bookmark className="h-4 w-4 text-muted-foreground" /> Ma Liste
-                  </Link>
-                  <Link
-                    to="/parametres"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Settings className="h-4 w-4 text-muted-foreground" /> Paramètres
-                  </Link>
-
-                  <div className="my-1.5 h-px bg-white/[0.08]" />
-                  <p className="px-3 pb-1 pt-1 font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
-                    Plus
-                  </p>
-                  <Link
-                    to="/jeux"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Gamepad2 className="h-4 w-4 text-muted-foreground" /> Mini-Jeux
-                  </Link>
-                  <Link
-                    to="/outils"
-                    search={{ tab: undefined }}
-                    onClick={() => setDevOpen(false)}
-                    className="hidden min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground lg:flex"
-                  >
-                    <Sparkles className="h-4 w-4 text-muted-foreground" /> Atelier &amp; Outils
-                  </Link>
-                  <Link
-                    to="/ia"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Compass className="h-4 w-4 text-primary" /> Assistant
-                  </Link>
-                  <PWAInstallButton onClickAfter={() => setDevOpen(false)} />
-                  {user?.canAccessAdmin ? (
-                    <a
-                      href="/admin"
-                      onClick={() => setDevOpen(false)}
-                      className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-amber-300 transition-colors hover:bg-white/[0.07]"
-                    >
-                      <Shield className="h-4 w-4 text-amber-400" /> Panel Admin
-                    </a>
-                  ) : null}
-                  <div className="my-1.5 h-px bg-white/[0.08]" />
-                  <Link
-                    to="/profils"
-                    onClick={() => setDevOpen(false)}
-                    className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                  >
-                    <Users className="h-4 w-4 text-muted-foreground" /> Qui regarde ?
-                  </Link>
-                  {user ? (
-                    <button
-                      onClick={() => {
-                        signOut();
-                        setDevOpen(false);
-                      }}
-                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                    >
-                      <LogOut className="h-4 w-4 text-muted-foreground" /> Déconnexion
-                    </button>
-                  ) : (
-                    <Link
-                      to="/connexion"
-                      onClick={() => setDevOpen(false)}
-                      className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-white/[0.07] hover:text-foreground"
-                    >
-                      <LogIn className="h-4 w-4 text-muted-foreground" /> Connexion
+                      {item.label}
                     </Link>
-                  )}
-                </div>
-              ) : null}
+                  </motion.div>
+                );
+              })}
             </div>
-          </div>
+          </motion.div>
+
+          {/* Droite : Recherche dynamique + Profil animé (hors de la hotbar, même verre dépoli) */}
+          <motion.div
+            initial={false}
+            animate={{
+              opacity: 1,
+              y: 0,
+              scale: 1,
+            }}
+            transition={SPRING_SOFT}
+            className="pointer-events-auto flex shrink-0 items-center justify-self-end gap-2.5"
+          >
+            <motion.button
+              type="button"
+              data-testid="navbar-search-trigger"
+              onClick={() => setSearchOpen(true)}
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_PILL}
+              aria-label="Rechercher un animé"
+              className={cn(
+                "group flex h-11 w-11 items-center justify-center gap-2 rounded-full text-sm outline-none transition-[width,background-color,border-color,box-shadow] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40 sm:w-44 sm:justify-start sm:pl-4 sm:pr-2.5 md:w-44 lg:w-44 xl:w-60 xl:hover:w-64",
+                glassPillBase,
+                glassPillInteractive,
+              )}
+            >
+              <Search className="h-4 w-4 shrink-0 text-white/78 transition-transform duration-200 group-hover:scale-110 group-hover:text-white" />
+              <span className="hidden truncate text-[13px] text-white/82 group-hover:text-white sm:inline xl:hidden">
+                Rechercher…
+              </span>
+              <span className="hidden truncate text-[13px] text-white/82 group-hover:text-white xl:inline">
+                Rechercher un animé…
+              </span>
+              <kbd className="ml-auto hidden h-6 min-w-6 items-center justify-center rounded-full border border-white/18 bg-white/[0.08] px-1.5 font-mono text-[10.5px] text-white/75 transition-transform duration-200 group-hover:scale-105 sm:inline-flex">
+                /
+              </kbd>
+            </motion.button>
+
+            <div ref={profileMenuRef} className="relative">
+              <motion.button
+                type="button"
+                onClick={() => setProfileMenuOpen((open) => !open)}
+                whileHover={{ scale: 1.025 }}
+                whileTap={{ scale: 0.96 }}
+                transition={SPRING_PILL}
+                aria-expanded={profileMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Menu du profil"
+                className={cn(
+                  "flex h-11 items-center gap-2 rounded-full pl-1.5 pr-3 text-xs font-medium outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
+                  glassPillBase,
+                  profileMenuOpen
+                    ? "border-white/36 bg-white/[0.18] text-white"
+                    : glassPillInteractive,
+                )}
+              >
+                {avatarSrc ? (
+                  <img
+                    src={avatarSrc}
+                    alt={displayName ?? "Profil"}
+                    className="h-8 w-8 rounded-full object-cover ring-1 ring-white/22"
+                  />
+                ) : (
+                  <span className="grid h-8 w-8 place-items-center rounded-full border border-white/14 bg-white/[0.08] text-white/90">
+                    <User className="h-4 w-4" />
+                  </span>
+                )}
+                {displayName ? (
+                  <span className="hidden max-w-[96px] truncate xl:inline">{displayName}</span>
+                ) : null}
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 text-white/70 transition-transform duration-200",
+                    profileMenuOpen && "rotate-180 text-white",
+                  )}
+                />
+              </motion.button>
+
+              <AnimatePresence>
+                {profileMenuOpen ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                    transition={SPRING_PILL}
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-56 origin-top-right rounded-2xl border border-white/18 bg-[#10121b]/88 p-1.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+                  >
+                    <header className="border-b border-white/[0.07] px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">Mon espace</p>
+                      {displayName ? (
+                        <p className="mt-0.5 truncate text-xs font-semibold text-foreground">
+                          {displayName}
+                        </p>
+                      ) : null}
+                    </header>
+
+                    <div className="mt-1 space-y-0.5">
+                      <Link
+                        to="/profil"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                      >
+                        <User className="h-4 w-4 text-muted-foreground" />
+                        Mon Profil
+                      </Link>
+                      <Link
+                        to="/ma-liste"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                      >
+                        <Bookmark className="h-4 w-4 text-muted-foreground" />
+                        Ma Liste
+                      </Link>
+                      <Link
+                        to="/parametres"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                      >
+                        <Settings className="h-4 w-4 text-muted-foreground" />
+                        Paramètres
+                      </Link>
+                      {user ? (
+                        <Link
+                          to="/profils"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                        >
+                          <Users className="h-4 w-4 text-muted-foreground" />
+                          Changer de profil
+                        </Link>
+                      ) : null}
+                      {isAdminUser ? (
+                        <Link
+                          to="/admin"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-primary transition-all hover:translate-x-0.5 hover:bg-primary/10"
+                        >
+                          <Shield className="h-4 w-4" />
+                          Administration
+                        </Link>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-1 border-t border-white/[0.07] pt-1">
+                      {user ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            void signOut();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-rose-300 transition-colors hover:bg-rose-500/10"
+                        >
+                          <LogOut className="h-4 w-4" />
+                          Se déconnecter
+                        </button>
+                      ) : (
+                        <Link
+                          to="/connexion"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-semibold text-primary transition-colors hover:bg-primary/10"
+                        >
+                          <LogIn className="h-4 w-4" />
+                          Connexion
+                        </Link>
+                      )}
+                    </div>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          </motion.div>
         </nav>
       </header>
 
-      {searchOpen ? (
-        <Suspense fallback={null}>
-          <SearchModal open={searchOpen} onClose={closeSearch} />
-        </Suspense>
-      ) : null}
-    </>
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+    </MotionConfig>
   );
 }

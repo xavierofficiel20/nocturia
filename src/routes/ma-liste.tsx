@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   BellRing,
-  CalendarDays,
   Check,
   Clock,
   Folder,
@@ -317,7 +316,7 @@ function MaListe() {
           className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-surface p-8 text-center"
         >
           <p className="nx-eyebrow text-primary">Espace personnel</p>
-          <h2 className="mt-2 font-serif text-2xl font-medium tracking-tight text-balance text-foreground">
+          <h2 className="mt-2 font-display text-2xl font-bold tracking-[-0.02em] text-balance text-foreground">
             Créez un profil pour commencer
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
@@ -326,7 +325,7 @@ function MaListe() {
           <div className="mt-7">
             <Link
               to="/profils"
-              className="nx-gradient-btn inline-flex h-12 w-full items-center justify-center rounded-full px-6 text-sm font-semibold sm:w-auto"
+              className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-white px-6 text-sm font-semibold text-black transition-colors hover:bg-white/90 sm:w-auto"
             >
               Créer mon premier profil
             </Link>
@@ -395,7 +394,7 @@ function MaListe() {
               <button
                 type="button"
                 onClick={handlePickForMe}
-                className="nx-gradient-btn inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-black transition-colors hover:bg-white/90"
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 Choisis pour moi
@@ -405,7 +404,7 @@ function MaListe() {
               type="button"
               onClick={() => setImportExportOpen(true)}
               data-testid="open-import-export"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-white/[0.08]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-white/[0.08]"
             >
               <ArrowUpDown className="h-3.5 w-3.5 text-primary" />
               Importer / Exporter
@@ -551,7 +550,7 @@ function MaListe() {
                       aria-selected={active}
                       onClick={() => setTab(t)}
                       className={cn(
-                        "h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors",
+                        "h-9 shrink-0 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors",
                         active
                           ? "bg-primary text-primary-foreground"
                           : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
@@ -588,7 +587,7 @@ function MaListe() {
               type="button"
               onClick={() => setShowCollectionsBar((v) => !v)}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
+                "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors",
                 showCollectionsBar || selectedCollectionId || selectedTag
                   ? "bg-primary/15 text-foreground"
                   : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
@@ -613,10 +612,10 @@ function MaListe() {
                   onChange={(e) => setFilterText(e.target.value)}
                   placeholder="Filtrer ma liste…"
                   aria-label="Filtrer ma liste"
-                  className="h-9 w-full rounded-full border border-white/[0.1] bg-surface pl-9 pr-3 text-xs text-foreground outline-hidden placeholder:text-muted-foreground/75 focus:border-primary/50"
+                  className="h-9 w-full rounded-lg border border-white/[0.1] bg-surface pl-9 pr-3 text-xs text-foreground outline-hidden placeholder:text-muted-foreground/75 focus:border-primary/50"
                 />
               </div>
-              <div className="inline-flex rounded-full bg-white/[0.04] p-0.5">
+              <div className="inline-flex rounded-lg bg-white/[0.04] p-0.5">
                 {(
                   [
                     ["recent", "Récents"],
@@ -629,7 +628,7 @@ function MaListe() {
                     type="button"
                     onClick={() => setSortBy(mode)}
                     className={cn(
-                      "h-8 rounded-full px-2.5 text-xs font-medium transition-colors",
+                      "h-8 rounded-md px-2.5 text-xs font-medium transition-colors",
                       sortBy === mode
                         ? "bg-white/[0.12] text-foreground"
                         : "text-muted-foreground hover:text-foreground",
@@ -643,7 +642,7 @@ function MaListe() {
                 type="button"
                 onClick={() => setViewMode((v) => (v === "grid" ? "list" : "grid"))}
                 aria-label={viewMode === "grid" ? "Passer en vue liste" : "Passer en vue grille"}
-                className="grid h-9 w-9 place-items-center rounded-full border border-white/[0.1] bg-surface text-muted-foreground transition-colors hover:text-foreground"
+                className="grid h-9 w-9 place-items-center rounded-lg border border-white/[0.1] bg-surface text-muted-foreground transition-colors hover:text-foreground"
               >
                 {viewMode === "grid" ? (
                   <List className="h-3.5 w-3.5" />
@@ -819,14 +818,6 @@ function MaListe() {
                 </Link>
               ))}
             </div>
-            <Link
-              to="/saison"
-              search={{ mode: "personal" }}
-              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-            >
-              <CalendarDays className="h-3.5 w-3.5" />
-              Mon Planning
-            </Link>
           </div>
         ) : null}
 
@@ -848,14 +839,14 @@ function MaListe() {
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link
                 to="/catalogue"
-                className="nx-gradient-btn inline-flex h-10 items-center justify-center rounded-full px-5 text-xs font-semibold"
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-white px-5 text-xs font-semibold text-black transition-colors hover:bg-white/90"
               >
                 Parcourir le catalogue
               </Link>
               <button
                 type="button"
                 onClick={() => setImportExportOpen(true)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.08]"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-5 text-xs font-semibold text-foreground hover:bg-white/[0.08]"
               >
                 Importer depuis AniList / MAL
               </button>
@@ -889,7 +880,7 @@ function MaListe() {
                     ) : null}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate font-serif text-base font-medium text-foreground hover:text-primary">
+                        <p className="truncate font-display text-sm font-semibold tracking-tight text-foreground hover:text-primary">
                           {entry.title}
                         </p>
                         {note?.rating ? (
@@ -945,7 +936,7 @@ function MaListe() {
           </div>
         ) : (
           <div className="anime-grid">
-            {items.map((entry) => {
+            {items.map((entry, idx) => {
               const total = entry.totalEpisodes > 0 ? entry.totalEpisodes : 12;
               const pct = total > 0 ? Math.min(100, Math.round((entry.episode / total) * 100)) : 0;
               const isBusy = busyAnimeId === entry.animeId;
@@ -953,6 +944,8 @@ function MaListe() {
                 <div key={entry.animeId} className="flex flex-col gap-1.5">
                   <AnimeCard
                     media={entryToMedia(entry)}
+                    staggerIndex={idx}
+                    staggerMode="grid"
                     {...(tab === "En cours" || activeCollection
                       ? {
                           progress: {

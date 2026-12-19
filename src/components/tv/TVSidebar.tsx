@@ -2,14 +2,12 @@ import { useEffect, useRef } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Bookmark,
-  CalendarDays,
   Compass,
   Home,
   LogOut,
   Search,
   Settings,
   SlidersHorizontal,
-  Trophy,
   User,
   type LucideIcon,
 } from "lucide-react";
@@ -30,8 +28,6 @@ const PRIMARY_ITEMS: SidebarNavItem[] = [
   { id: "tv-nav-home", label: "Accueil", icon: Home, to: "/" },
   { id: "tv-nav-search", label: "Recherche", icon: Search, action: "search" },
   { id: "tv-nav-catalogue", label: "Catalogue", icon: Compass, to: "/catalogue" },
-  { id: "tv-nav-saison", label: "Saison", icon: CalendarDays, to: "/saison" },
-  { id: "tv-nav-populaires", label: "Classements", icon: Trophy, to: "/populaires" },
   { id: "tv-nav-maliste", label: "Ma Liste", icon: Bookmark, to: "/ma-liste" },
   { id: "tv-nav-profil", label: "Profil", icon: User, to: "/profil" },
 ];

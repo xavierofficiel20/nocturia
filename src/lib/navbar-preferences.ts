@@ -2,7 +2,7 @@ export const NAVBAR_CATALOG = [
   {
     id: "accueil",
     label: "Accueil",
-    description: "Page d'accueil et nouveautés",
+    description: "Page d'accueil et tendances",
     to: "/",
     exact: true,
     group: "pages",
@@ -14,54 +14,6 @@ export const NAVBAR_CATALOG = [
     to: "/catalogue",
     exact: false,
     group: "pages",
-  },
-  {
-    id: "saison",
-    label: "Saison",
-    description: "Calendrier des sorties de la saison",
-    to: "/saison",
-    exact: false,
-    group: "pages",
-  },
-  {
-    id: "populaires",
-    label: "Populaires",
-    description: "Classements et séries les plus suivies",
-    to: "/populaires",
-    exact: false,
-    group: "pages",
-  },
-  {
-    id: "jeux",
-    label: "Jeux",
-    description: "Quiz, blind test et défi du jour",
-    to: "/jeux",
-    exact: false,
-    group: "pages",
-  },
-  {
-    id: "outils",
-    label: "Outils",
-    description: "Atelier complet d'outils animé",
-    to: "/outils",
-    exact: false,
-    group: "pages",
-  },
-  {
-    id: "communaute",
-    label: "Communauté",
-    description: "Discussions et actualités",
-    to: "/communaute",
-    exact: false,
-    group: "pages",
-  },
-  {
-    id: "assistant",
-    label: "Assistant",
-    description: "Conseiller animé interactif",
-    to: "/ia",
-    exact: false,
-    group: "perso",
   },
   {
     id: "ma-liste",
@@ -87,65 +39,14 @@ export const NAVBAR_CATALOG = [
     exact: false,
     group: "perso",
   },
-  {
-    id: "scene",
-    label: "Scène",
-    description: "Retrouver un animé à partir d'une image",
-    to: "/outils",
-    tab: "scene",
-    exact: false,
-    group: "atelier",
-  },
-  {
-    id: "jukebox",
-    label: "Musiques",
-    description: "Écouter les génériques et OST",
-    to: "/outils",
-    tab: "jukebox",
-    exact: false,
-    group: "atelier",
-  },
-  {
-    id: "encyclopedie",
-    label: "Dossiers",
-    description: "Personnages, studios et actualités",
-    to: "/outils",
-    tab: "encyclopedie",
-    exact: false,
-    group: "atelier",
-  },
-  {
-    id: "tierlist",
-    label: "Tier List",
-    description: "Classer vos animés de S à D",
-    to: "/outils",
-    tab: "tierlist",
-    exact: false,
-    group: "atelier",
-  },
-  {
-    id: "roue",
-    label: "Roue",
-    description: "Tirage au sort et calculateur de marathon",
-    to: "/outils",
-    tab: "roue",
-    exact: false,
-    group: "atelier",
-  },
 ] as const;
 
 export type NavbarItemId = (typeof NAVBAR_CATALOG)[number]["id"];
 export type NavbarCatalogItem = (typeof NAVBAR_CATALOG)[number];
 
-export const DEFAULT_NAVBAR_ITEMS: readonly NavbarItemId[] = [
-  "accueil",
-  "catalogue",
-  "saison",
-  "populaires",
-  "communaute",
-];
+export const DEFAULT_NAVBAR_ITEMS: readonly NavbarItemId[] = ["accueil", "catalogue", "ma-liste"];
 
-export const MAX_NAVBAR_ITEMS = 9;
+export const MAX_NAVBAR_ITEMS = 5;
 
 const NAVBAR_MAP = new Map<string, NavbarCatalogItem>(
   NAVBAR_CATALOG.map((item) => [item.id, item]),

@@ -378,7 +378,7 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   privacyMode: false,
   playerLightsOff: false,
   playerWidth: "normal",
-  scrollProgressBar: true,
+  scrollProgressBar: false,
   showBackToTop: true,
   playerAmbientGlow: true,
   ambientIntensity: "normal",
@@ -590,9 +590,9 @@ const GLASS_BLUR_VALUES: Record<GlassBlur, string> = {
 };
 
 const RADIUS_VALUES: Record<CornerRadius, string> = {
-  square: "0.375rem",
-  rounded: "1rem",
-  "very-rounded": "1.35rem",
+  square: "0.3rem",
+  rounded: "0.55rem",
+  "very-rounded": "0.875rem",
 };
 
 const TEXT_SCALE_VALUES: Record<TextScale, string> = {
@@ -836,6 +836,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }));
   const [ready, setReady] = useState(false);
   const saveSettingsRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedPayloadRef = useRef<string | null>(null);
+
+  const buildSettingsPayload = useCallback(
+    (prefs: ThemePreferences) =>
+      JSON.stringify({
+        preferredLanguage: prefs.defaultLanguage,
+        muted_by_default: prefs.mutedByDefault,
+        background_trailers: prefs.backgroundTrailers,
+        theme: prefs.theme,
+        preferences: prefs,
+      }),
+    [],
+  );
 
   useEffect(() => {
     const local = readLocalPreferences();
@@ -849,7 +862,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      lastSyncedPayloadRef.current = null;
+      return;
+    }
     const loadSettings = async () => {
       try {
         const res = await fetch("/api/settings", { credentials: "include" });
@@ -865,6 +881,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
               cloudPrefs.defaultLanguage,
             theme: (data.settings.theme as ThemePreferences["theme"]) ?? cloudPrefs.theme,
           };
+          lastSyncedPayloadRef.current = buildSettingsPayload(merged);
           setPreferences(merged);
         }
       } catch (err) {
@@ -872,7 +889,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       }
     };
     void loadSettings();
-  }, [user]);
+  }, [user, buildSettingsPayload]);
 
   useEffect(() => {
     if (!ready) return;
@@ -886,6 +903,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready || !user) return;
+    const serialized = buildSettingsPayload(preferences);
+    if (serialized === lastSyncedPayloadRef.current) return;
     if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     saveSettingsRef.current = setTimeout(async () => {
       try {
@@ -893,25 +912,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           method: "PUT",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            preferredLanguage: preferences.defaultLanguage,
-            muted_by_default: preferences.mutedByDefault,
-            background_trailers: preferences.backgroundTrailers,
-            theme: preferences.theme,
-            preferences,
-          }),
+          body: serialized,
         });
-        if (!res.ok) {
+        if (res.ok) {
+          lastSyncedPayloadRef.current = serialized;
+        } else if (res.status !== 429) {
           console.error("[Theme] Erreur sauvegarde paramètres API:", res.status);
         }
       } catch (err) {
         console.error("[Theme] Erreur sauvegarde paramètres API:", err);
       }
-    }, 500);
+    }, 650);
     return () => {
       if (saveSettingsRef.current) clearTimeout(saveSettingsRef.current);
     };
-  }, [preferences, ready, user]);
+  }, [preferences, ready, user, buildSettingsPayload]);
 
   const setTheme = useCallback((theme: ThemeSelection) => {
     setPreferences((current) => ({ ...current, theme }));

@@ -1,29 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, Mail, RefreshCw } from "lucide-react";
+import { Mail, ShieldAlert } from "lucide-react";
 import { GeminiLogoMark } from "./GeminiThemeVisuals";
 import { Logo } from "./Logo";
 import {
-  ANIME_QUOTES,
   FOOTER_GEMINI_SECRET_ID,
-  hasUnlockedEclipseTheme,
-  hasUnlockedGeminiTheme,
-  hasUnlockedUniverseTheme,
   unlockGeminiThemeSecret,
   unlockSecretBadge,
-  useNocturiaExtras,
 } from "@/lib/nocturia-extras";
-import {
-  FOOTER_KAZE_TARGET_CLICKS,
-  FOOTER_KAZE_WINDOW_MS,
-  advanceLogoClickWindow,
-  dispatchEasterEggTrigger,
-  getNightOwlQuote,
-  isNightOwlWindow,
-} from "@/lib/easter-eggs";
-import { THEMES, UNIVERSE_THEMES_META, useThemePreferences } from "@/lib/theme";
+import { useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
-import { cn } from "@/lib/utils";
 
 function FooterBrandGeminiLockup() {
   const { setTheme, setGeminiGlow } = useThemePreferences();
@@ -79,7 +65,7 @@ function FooterBrandGeminiLockup() {
               <GeminiLogoMark />
             </span>
             <span
-              className="nx-gemini-text-shimmer bg-clip-text font-sans text-[16px] font-semibold tracking-[-0.02em] text-transparent"
+              className="nx-gemini-text-shimmer bg-clip-text font-sans text-[15px] font-semibold tracking-[-0.02em] text-transparent"
               style={{
                 backgroundImage: "linear-gradient(90deg, #8AB4F8 0%, #C58AF9 50%, #F28B82 100%)",
                 backgroundSize: "200% 100%",
@@ -94,349 +80,144 @@ function FooterBrandGeminiLockup() {
   );
 }
 
+const DISCOVER_LINKS: Array<{
+  to: "/" | "/catalogue";
+  search?: { sort: string };
+  label: string;
+}> = [
+  { to: "/", label: "Accueil" },
+  { to: "/catalogue", label: "Catalogue" },
+  { to: "/catalogue", search: { sort: "TRENDING_DESC" }, label: "En saison" },
+  { to: "/catalogue", search: { sort: "SCORE_DESC" }, label: "Mieux classés" },
+];
+
+const SPACE_LINKS = [
+  { to: "/ma-liste" as const, label: "Ma Liste" },
+  { to: "/profil" as const, label: "Mon profil" },
+  { to: "/parametres" as const, label: "Paramètres" },
+];
+
 export function Footer() {
   const year = new Date().getUTCFullYear();
-  const { preferences, setTheme } = useThemePreferences();
   const { siteConfig } = useSiteConfig();
-  const extras = useNocturiaExtras();
-  const geminiUnlocked = hasUnlockedGeminiTheme(extras);
-  const eclipseUnlocked = hasUnlockedEclipseTheme(extras);
-  const unlockedUniverses = UNIVERSE_THEMES_META.filter((u) =>
-    hasUnlockedUniverseTheme(extras, u.id),
-  );
-  const [quoteIndex, setQuoteIndex] = useState(0);
-  const [nightOwlMode, setNightOwlMode] = useState(false);
-  const [hasCycledQuote, setHasCycledQuote] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const quoteClicksRef = useRef<number[]>([]);
-
-  useEffect(() => {
-    const now = new Date();
-    setQuoteIndex(now.getDate() % ANIME_QUOTES.length);
-    setNightOwlMode(isNightOwlWindow(now));
-  }, []);
-
-  const quote =
-    nightOwlMode && !hasCycledQuote
-      ? getNightOwlQuote()
-      : ANIME_QUOTES[quoteIndex % ANIME_QUOTES.length]!;
-
-  const handleQuoteSecretClick = () => {
-    const res = advanceLogoClickWindow(
-      quoteClicksRef.current,
-      Date.now(),
-      FOOTER_KAZE_WINDOW_MS,
-      FOOTER_KAZE_TARGET_CLICKS,
-    );
-    quoteClicksRef.current = res.nextTimestamps;
-    if (res.triggered) {
-      dispatchEasterEggTrigger("kaze", "footer-quote");
-    }
-  };
-
-  const handleCopyQuote = async () => {
-    try {
-      await navigator.clipboard.writeText(`« ${quote.text} » — ${quote.author} (${quote.anime})`);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore
-    }
-  };
+  const rawStatusNote = siteConfig.footerStatusNote?.trim();
+  const footerNote =
+    rawStatusNote && rawStatusNote !== "Projet indépendant, gratuit et sans publicité intrusive."
+      ? rawStatusNote
+      : "Espace communautaire indépendant · Aucune vidéo hébergée";
 
   return (
-    <footer className="nx-cv-section relative z-20 mt-20 border-t border-white/[0.08] bg-[#070709] pb-28 pt-12 lg:mt-28 lg:pb-14 lg:pt-16">
-      <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-        {/* Bandeau Citation discrète (PC) */}
-        {preferences.showFooterQuotes ? (
-          <div className="nx-liquid-glass-subtle mb-10 hidden flex-col justify-between gap-3 rounded-3xl px-5 py-4 sm:flex-row sm:items-center lg:flex">
-            <button
-              type="button"
-              onClick={handleQuoteSecretClick}
-              aria-label="Citation animée du jour"
-              className="min-w-0 cursor-pointer text-left focus-visible:outline-none"
-            >
-              <p className="font-serif text-sm italic text-foreground/90 sm:text-base">
-                « {quote.text} »
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                — {quote.author}, <span className="text-foreground/70">{quote.anime}</span>
-              </p>
-            </button>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setHasCycledQuote(true);
-                  setQuoteIndex((i) => (i + 1) % ANIME_QUOTES.length);
-                }}
-                aria-label="Citation suivante"
-                className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyQuote()}
-                aria-label="Copier la citation"
-                className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 text-primary" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Desktop Editorial Colophon */}
-        <div className="hidden grid-cols-[1.4fr_1fr_1fr] gap-12 lg:grid">
-          <div>
+    <footer
+      data-testid="site-footer"
+      className="relative z-20 mt-20 overflow-hidden bg-background pb-24 pt-14 lg:mt-24 lg:pb-12 lg:pt-16"
+    >
+      <div className="relative z-10 mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
+        <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,0.65fr))] lg:gap-12">
+          {/* Identité Nocturia */}
+          <div className="col-span-2 max-w-md sm:col-span-3 lg:col-span-1">
             <FooterBrandGeminiLockup />
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Salle de projection dédiée à l'animation japonaise — tendances, calendrier de saison,
-              mini-jeux et suivi personnel.
+            <p className="mt-4 text-sm leading-relaxed text-white/80 drop-shadow-[0_1px_8px_rgba(0,0,0,0.5)]">
+              Ton espace Nocturia pour découvrir des animés, suivre tes sorties de saison et
+              organiser ta liste dans une ambiance pensée pour la nuit.
             </p>
-            <div className="mt-5 flex items-center gap-2" aria-label="Couleur du thème rapide">
-              {THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  title={t.label}
-                  aria-label={`Thème ${t.label}`}
-                  onClick={() => setTheme(t.id)}
-                  className={cn(
-                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
-                    preferences.theme === t.id &&
-                      "ring-2 ring-white ring-offset-2 ring-offset-[#070709]",
-                  )}
-                  style={{ backgroundColor: t.hex }}
-                />
-              ))}
-              {geminiUnlocked ? (
-                <button
-                  type="button"
-                  title="Thème spécial Gemini"
-                  aria-label="Thème Gemini"
-                  onClick={() => setTheme("gemini")}
-                  className={cn(
-                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
-                    preferences.theme === "gemini" &&
-                      "ring-2 ring-white ring-offset-2 ring-offset-[#070709]",
-                  )}
-                  style={{
-                    background: "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
-                  }}
-                />
-              ) : null}
-              {eclipseUnlocked ? (
-                <button
-                  type="button"
-                  title="Thème secret Lune de Sang"
-                  aria-label="Thème Lune de Sang"
-                  onClick={() => setTheme("eclipse")}
-                  className={cn(
-                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
-                    preferences.theme === "eclipse" &&
-                      "ring-2 ring-red-300 ring-offset-2 ring-offset-[#070709]",
-                  )}
-                  style={{
-                    background: "linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #f97316 100%)",
-                  }}
-                />
-              ) : null}
-              {unlockedUniverses.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  title={`Univers Ultra Mythique · ${u.label}`}
-                  aria-label={`Thème ${u.label}`}
-                  onClick={() => setTheme(u.id)}
-                  className={cn(
-                    "h-5 w-5 rounded-full transition-transform hover:scale-115",
-                    preferences.theme === u.id &&
-                      "ring-2 ring-amber-300 ring-offset-2 ring-offset-[#070709]",
-                  )}
-                  style={{ background: u.swatchGradient }}
-                />
-              ))}
-            </div>
-            <p className="mt-6 font-mono text-xs text-muted-foreground/75 tabular-nums">
-              Données AniList · © {year} Nocturia
-            </p>
-            {siteConfig.footerStatusNote ? (
-              <p className="mt-1.5 text-[11px] text-muted-foreground/70">
-                {siteConfig.footerStatusNote}
-              </p>
-            ) : null}
           </div>
 
+          {/* Colonne 1 : Découvrir */}
           <div>
-            <p className="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">
-              Programme
-            </p>
-            <ul className="mt-4 space-y-2.5 text-sm text-foreground/80">
-              <li>
-                <Link to="/catalogue" className="transition-colors hover:text-foreground">
-                  Catalogue complet
-                </Link>
-              </li>
-              <li>
-                <Link to="/saison" className="transition-colors hover:text-foreground">
-                  Calendrier & Saison
-                </Link>
-              </li>
-              <li>
-                <Link to="/populaires" className="transition-colors hover:text-foreground">
-                  Classement populaire
-                </Link>
-              </li>
-              <li>
-                <Link to="/jeux" className="transition-colors hover:text-foreground">
-                  Arcade Mini-Jeux
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/outils"
-                  search={{ tab: undefined }}
-                  className="transition-colors hover:text-foreground"
-                >
-                  Atelier & Outils
-                </Link>
-              </li>
-              <li>
-                <Link to="/communaute" className="transition-colors hover:text-foreground">
-                  Communauté & Actus
-                </Link>
-              </li>
+            <h2
+              className="text-xs font-semibold tracking-[0.06em] text-white"
+              style={{ textShadow: "0 1px 10px rgba(0,0,0,0.55)" }}
+            >
+              Découvrir
+            </h2>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              {DISCOVER_LINKS.map((item) => (
+                <li key={item.label}>
+                  <Link
+                    to={item.to}
+                    {...(item.search ? { search: item.search } : {})}
+                    className="inline-block text-white/75 transition-colors duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 
+          {/* Colonne 2 : Espace */}
           <div>
-            <p className="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">
+            <h2
+              className="text-xs font-semibold tracking-[0.06em] text-white"
+              style={{ textShadow: "0 1px 10px rgba(0,0,0,0.55)" }}
+            >
+              Espace
+            </h2>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              {SPACE_LINKS.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    className="inline-block text-white/75 transition-colors duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Colonne 3 : Informations & contact */}
+          <div className="col-span-2 sm:col-span-1">
+            <h2
+              className="text-xs font-semibold tracking-[0.06em] text-white"
+              style={{ textShadow: "0 1px 10px rgba(0,0,0,0.55)" }}
+            >
               Informations
-            </p>
-            <ul className="mt-4 space-y-2.5 text-sm text-foreground/80">
+            </h2>
+            <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/parametres" className="transition-colors hover:text-foreground">
-                  Paramètres & thèmes
-                </Link>
-              </li>
-              <li>
-                <Link to="/mentions-legales" className="transition-colors hover:text-foreground">
+                <Link
+                  to="/mentions-legales"
+                  className="inline-block text-white/75 transition-colors duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
                   Mentions légales
                 </Link>
               </li>
               <li>
-                <Link to="/cgu" className="transition-colors hover:text-foreground">
-                  Conditions d'utilisation
+                <Link
+                  to="/cgu"
+                  className="inline-block text-white/75 transition-colors duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
+                  Conditions d&apos;utilisation
                 </Link>
               </li>
               <li>
                 <a
                   href="mailto:nocturia.contact.professionel@gmail.com"
-                  className="inline-flex items-center gap-2 transition-colors hover:text-foreground"
+                  className="inline-flex items-center gap-1.5 text-white/75 transition-colors duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
-                  <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                  Contact
+                  <Mail className="h-3.5 w-3.5 shrink-0" />
+                  <span>Nous contacter</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="mailto:nocturia.contact.professionel@gmail.com?subject=Signalement%20DMCA%20Nocturia"
+                  className="inline-flex items-center gap-1.5 text-white/75 transition-colors duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                  <span>Signaler un contenu</span>
                 </a>
               </li>
             </ul>
           </div>
         </div>
 
-        {/* Mobile Compact Colophon */}
-        <div className="flex flex-col items-center gap-4 text-center lg:hidden">
-          <FooterBrandGeminiLockup />
-          <div className="flex items-center gap-2" aria-label="Couleur du thème rapide">
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                aria-label={`Thème ${t.label}`}
-                onClick={() => setTheme(t.id)}
-                className={cn(
-                  "h-5 w-5 rounded-full transition-transform active:scale-95",
-                  preferences.theme === t.id &&
-                    "ring-2 ring-white ring-offset-2 ring-offset-[#070709]",
-                )}
-                style={{ backgroundColor: t.hex }}
-              />
-            ))}
-            {geminiUnlocked ? (
-              <button
-                type="button"
-                aria-label="Thème Gemini"
-                onClick={() => setTheme("gemini")}
-                className={cn(
-                  "h-5 w-5 rounded-full transition-transform active:scale-95",
-                  preferences.theme === "gemini" &&
-                    "ring-2 ring-white ring-offset-2 ring-offset-[#070709]",
-                )}
-                style={{
-                  background: "linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%)",
-                }}
-              />
-            ) : null}
-            {eclipseUnlocked ? (
-              <button
-                type="button"
-                aria-label="Thème Lune de Sang"
-                onClick={() => setTheme("eclipse")}
-                className={cn(
-                  "h-5 w-5 rounded-full transition-transform active:scale-95",
-                  preferences.theme === "eclipse" &&
-                    "ring-2 ring-red-300 ring-offset-2 ring-offset-[#070709]",
-                )}
-                style={{
-                  background: "linear-gradient(135deg, #7f1d1d 0%, #dc2626 55%, #f97316 100%)",
-                }}
-              />
-            ) : null}
-            {unlockedUniverses.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                aria-label={`Thème ${u.label}`}
-                onClick={() => setTheme(u.id)}
-                className={cn(
-                  "h-5 w-5 rounded-full transition-transform active:scale-95",
-                  preferences.theme === u.id &&
-                    "ring-2 ring-amber-300 ring-offset-2 ring-offset-[#070709]",
-                )}
-                style={{ background: u.swatchGradient }}
-              />
-            ))}
-          </div>
-          <nav
-            aria-label="Liens rapides"
-            className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground"
-          >
-            <Link to="/jeux" className="py-1 transition-colors hover:text-foreground">
-              Mini-Jeux
-            </Link>
-            <Link to="/communaute" className="py-1 transition-colors hover:text-foreground">
-              Communauté
-            </Link>
-            <Link to="/mentions-legales" className="py-1 transition-colors hover:text-foreground">
-              Mentions légales
-            </Link>
-            <Link to="/cgu" className="py-1 transition-colors hover:text-foreground">
-              CGU
-            </Link>
-            <a
-              href="mailto:nocturia.contact.professionel@gmail.com"
-              className="py-1 transition-colors hover:text-foreground"
-            >
-              Contact
-            </a>
-          </nav>
-          <p className="font-mono text-[11px] text-muted-foreground/70 tabular-nums">
-            Données AniList · © {year} Nocturia
-          </p>
+        {/* Barre légale inférieure */}
+        <div className="mt-10 flex flex-col gap-2 border-t border-white/[0.08] pr-14 pt-6 text-[11px] text-white/60 sm:mt-12 sm:flex-row sm:items-center sm:justify-between sm:text-xs">
+          <p className="font-mono tabular-nums">© {year} Nocturia</p>
+          <p>{footerNote}</p>
         </div>
       </div>
     </footer>

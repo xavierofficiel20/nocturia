@@ -193,16 +193,20 @@ const HOME_SSR_MEDIA_FIELDS = `
   source
   duration
   catalogRelations: relations { edges { relationType node { id format } } }
+  streamingEpisodes { title thumbnail }
 `;
 
 const HOME_SSR_QUERY = `
 query ($season: MediaSeason, $year: Int) {
-  trending: Page(perPage: 28) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
-  season: Page(perPage: 28) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
-  popular: Page(perPage: 28) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
-  top: Page(perPage: 28) { media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  trending: Page(perPage: 44) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  season: Page(perPage: 44) { media(type: ANIME, season: $season, seasonYear: $year, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  popular: Page(perPage: 44) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
+  top: Page(perPage: 44) { media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_not_in: ["Hentai"]) { ${HOME_SSR_MEDIA_FIELDS} } }
 }
 `;
+
+let homeSsrInFlight: Promise<HomeData | null> | null = null;
+let homeSsrRateLimitedUntil = 0;
 
 export async function fetchSsrHomeData(): Promise<HomeData | null> {
   const { season, year } = currentSeason();
@@ -217,52 +221,71 @@ export async function fetchSsrHomeData(): Promise<HomeData | null> {
     return homeSsrCache.data;
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3500);
-
-  try {
-    const res = await fetch(ANILIST_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: JSON.stringify({ query: HOME_SSR_QUERY, variables: { season, year } }),
-      signal: controller.signal,
-    });
-    if (!res.ok) return homeSsrCache?.data ?? null;
-
-    const json = (await res.json()) as { data?: HomeData };
-    if (json.data?.trending?.media?.length) {
-      const cleaned: HomeData = {
-        trending: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.trending.media), {
-            limit: 14,
-          }),
-        },
-        season: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.season.media), {
-            limit: 14,
-          }),
-        },
-        popular: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.popular.media), {
-            limit: 14,
-          }),
-        },
-        top: {
-          media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.top.media), {
-            limit: 14,
-          }),
-        },
-      };
-      homeSsrCache = { key, data: cleaned, fetchedAt: now };
-      return cleaned;
-    }
+  if (now < homeSsrRateLimitedUntil) {
     return homeSsrCache?.data ?? null;
-  } catch {
-    return homeSsrCache?.data ?? null;
-  } finally {
-    clearTimeout(timeout);
   }
+
+  if (homeSsrInFlight) {
+    return homeSsrInFlight;
+  }
+
+  homeSsrInFlight = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+
+    try {
+      const res = await fetch(ANILIST_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({ query: HOME_SSR_QUERY, variables: { season, year } }),
+        signal: controller.signal,
+      });
+      if (res.status === 429) {
+        const retrySec = Number(res.headers.get("Retry-After"));
+        homeSsrRateLimitedUntil =
+          Date.now() + (Number.isFinite(retrySec) && retrySec > 0 ? retrySec * 1000 : 30_000);
+        return homeSsrCache?.data ?? null;
+      }
+      if (!res.ok) return homeSsrCache?.data ?? null;
+
+      const json = (await res.json()) as { data?: HomeData };
+      if (json.data?.trending?.media?.length) {
+        const cleaned: HomeData = {
+          trending: {
+            media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.trending.media), {
+              limit: 20,
+            }),
+          },
+          season: {
+            media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.season.media), {
+              limit: 20,
+            }),
+          },
+          popular: {
+            media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.popular.media), {
+              limit: 20,
+            }),
+          },
+          top: {
+            media: deduplicateOfficialCatalog(filterSafeAnimeList(json.data.top.media), {
+              limit: 20,
+            }),
+          },
+        };
+        homeSsrCache = { key, data: cleaned, fetchedAt: Date.now() };
+        return cleaned;
+      }
+      return homeSsrCache?.data ?? null;
+    } catch {
+      return homeSsrCache?.data ?? null;
+    } finally {
+      clearTimeout(timeout);
+      homeSsrInFlight = null;
+    }
+  })();
+
+  return homeSsrInFlight;
 }

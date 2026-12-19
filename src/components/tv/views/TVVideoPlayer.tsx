@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Tv } from "lucide-react";
 import { findHeiwaAnimeFromAniList } from "@/lib/heiwa.server.fn";
+import { buildHeiwaEmbedUrl } from "@/lib/heiwa-seasons";
 import { useProfile } from "@/lib/profiles";
 
-const EMBED_SITE = "pk_ugCpAa3QbiMFjy7x";
+const EMBED_SITE =
+  (import.meta.env["VITE_HEIWA_SITE_ID"] as string | undefined)?.trim() || "pk_ugCpAa3QbiMFjy7x";
 const HEIWA_ORIGIN = "https://heiwastream.fr";
 
 interface TVVideoPlayerProps {
@@ -20,7 +22,12 @@ interface TVVideoPlayerProps {
   startYear: number | null;
   synonyms: string[] | null;
   rootAniListId: number;
-  rootSeasons: { season: number; episodeCount: number; name?: string | undefined }[];
+  rootSeasons: {
+    anilistId?: number | undefined;
+    season: number;
+    episodeCount: number;
+    name?: string | undefined;
+  }[];
   rootTitle: { romaji: string | null; english: string | null; native: string | null };
   rootSynonyms: string[];
   rootYear: number | null;
@@ -116,9 +123,15 @@ export function TVVideoPlayer({
 
   const matched = resolution?.matched ? resolution.anime : null;
   const embedUrl = matched
-    ? matched.type === "movie"
-      ? `${HEIWA_ORIGIN}/embed/movie/${matched.tmdb}?site=${EMBED_SITE}`
-      : `${HEIWA_ORIGIN}/embed/tv/${matched.tmdb}/${String(season).padStart(2, "0")}/${String(episode).padStart(2, "0")}?site=${EMBED_SITE}`
+    ? buildHeiwaEmbedUrl({
+        origin: HEIWA_ORIGIN,
+        siteKey: EMBED_SITE,
+        tmdbId: matched.tmdb,
+        type: matched.type,
+        season,
+        episode,
+        lang: language.toLowerCase() as "vostfr" | "vf" | "vo",
+      })
     : null;
 
   // Record initial watch history and keep syncing whenever HeiwaStream changes episode
@@ -185,6 +198,7 @@ export function TVVideoPlayer({
             src={embedUrl}
             title={`${displayTitle} S${season}E${episode}`}
             scrolling="no"
+            referrerPolicy="strict-origin-when-cross-origin"
             allow="autoplay; fullscreen; picture-in-picture"
             style={gutterPx > 0 ? { width: `calc(100% + ${gutterPx}px)` } : undefined}
             className="h-full w-full border-0 bg-[#09090d]"

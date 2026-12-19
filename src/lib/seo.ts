@@ -16,12 +16,6 @@ export interface StaticSitemapRoute {
 export const PUBLIC_STATIC_ROUTES: readonly StaticSitemapRoute[] = [
   { path: "/", changefreq: "daily", priority: "1.0" },
   { path: "/catalogue", changefreq: "daily", priority: "0.95" },
-  { path: "/saison", changefreq: "daily", priority: "0.95" },
-  { path: "/populaires", changefreq: "daily", priority: "0.9" },
-  { path: "/jeux", changefreq: "weekly", priority: "0.8" },
-  { path: "/outils", changefreq: "weekly", priority: "0.8" },
-  { path: "/communaute", changefreq: "daily", priority: "0.8" },
-  { path: "/ia", changefreq: "weekly", priority: "0.75" },
   { path: "/mentions-legales", changefreq: "yearly", priority: "0.3" },
   { path: "/cgu", changefreq: "yearly", priority: "0.3" },
 ] as const;

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { CinemaReveal } from "./CinemaMotion";
 
 export function PageHeader({
   eyebrow,
@@ -14,60 +13,52 @@ export function PageHeader({
 }) {
   if (artwork) {
     return (
-      <header className="relative mx-auto max-w-[1440px] px-4 pb-6 pt-20 sm:px-8 sm:pb-7 sm:pt-24 lg:px-10 lg:pt-28">
-        <CinemaReveal immediate y={12}>
-          <div className="nx-liquid-glass relative overflow-hidden rounded-[26px] px-6 py-7 sm:px-9 sm:py-9 lg:px-11 lg:py-10">
-            <img
-              src={artwork}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080910]/92 via-[#080910]/76 to-[#080910]/38"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080910]/70 via-transparent to-transparent"
-            />
-            <div className="relative z-10 max-w-2xl">
-              <p className="nx-eyebrow text-primary">{eyebrow}</p>
-              <h1 className="nx-title-rule mt-2 text-3xl font-medium tracking-tight text-balance text-white sm:text-4xl lg:text-[46px] lg:leading-[1.06]">
-                {title}
-              </h1>
-              {children ? (
-                <div className="mt-3 max-w-xl text-sm leading-relaxed text-white/80 sm:text-[15px]">
-                  {children}
-                </div>
-              ) : null}
-            </div>
+      <header className="relative mx-auto max-w-[1440px] px-4 pb-5 pt-24 sm:px-6 sm:pb-6 sm:pt-28 lg:px-10">
+        <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-surface px-6 py-7 sm:px-8 sm:py-8">
+          <img
+            src={artwork}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#07070a]/95 via-[#07070a]/80 to-[#07070a]/45"
+          />
+          <div className="relative z-10 max-w-2xl">
+            <p className="nx-eyebrow text-primary">{eyebrow}</p>
+            <h1 className="mt-2 font-display text-balance text-3xl font-bold tracking-[-0.025em] text-white sm:text-4xl lg:text-[42px] lg:leading-[1.08]">
+              {title}
+            </h1>
+            {children ? (
+              <div className="mt-2.5 max-w-xl text-sm leading-relaxed text-white/75">
+                {children}
+              </div>
+            ) : null}
           </div>
-        </CinemaReveal>
+        </div>
       </header>
     );
   }
 
   return (
-    <header className="relative mx-auto max-w-[1440px] px-4 pb-6 pt-20 sm:px-8 sm:pb-7 sm:pt-24 lg:px-10 lg:pt-28">
-      <CinemaReveal immediate y={12}>
-        <p className="nx-eyebrow text-primary">{eyebrow}</p>
-        <h1 className="nx-title-rule mt-2 text-3xl font-medium tracking-tight text-balance sm:text-4xl lg:text-[46px] lg:leading-[1.06]">
-          {title}
-        </h1>
-        {children ? (
-          <div className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-            {children}
-          </div>
-        ) : null}
-      </CinemaReveal>
+    <header className="relative mx-auto max-w-[1440px] px-4 pb-5 pt-24 sm:px-6 sm:pb-6 sm:pt-28 lg:px-10">
+      <p className="nx-eyebrow text-primary">{eyebrow}</p>
+      <h1 className="mt-2 font-display text-balance text-3xl font-bold tracking-[-0.025em] text-foreground sm:text-4xl lg:text-[42px] lg:leading-[1.08]">
+        {title}
+      </h1>
+      {children ? (
+        <div className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+          {children}
+        </div>
+      ) : null}
     </header>
   );
 }
 
 export function ErrorNote({ message }: { message?: string }) {
   return (
-    <div className="nx-liquid-glass-subtle rounded-2xl p-6 text-center text-sm text-muted-foreground sm:p-8">
+    <div className="rounded-xl border border-white/[0.08] bg-surface p-6 text-center text-sm text-muted-foreground sm:p-8">
       Impossible de charger les données AniList pour le moment{message ? ` (${message})` : ""}.
       Réessayez dans un instant.
     </div>

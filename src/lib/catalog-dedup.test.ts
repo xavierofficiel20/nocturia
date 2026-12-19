@@ -283,3 +283,82 @@ test("rejects non-official recaps, PVs, CMs, specials, and unlicensed shorts whi
     "frieren beyond journeys end",
   );
 });
+
+test("excludes standalone Season 2 / Season 3 / Part 2 entries even when Season 1 is absent, while keeping Movies and OVAs", () => {
+  const rampartsS2 = makeMedia({
+    id: 201001,
+    title: {
+      romaji: "Koori no Jouheki 2nd Season",
+      english: "The Ramparts of Ice Season 2",
+      native: null,
+      userPreferred: "The Ramparts of Ice Season 2",
+    },
+    format: "TV",
+    catalogRelations: {
+      edges: [{ relationType: "PREQUEL", node: { id: 199001, format: "TV" } }],
+    },
+  });
+
+  const titledSequelWithoutEdges = makeMedia({
+    id: 201002,
+    title: {
+      romaji: "My Hero Academia Part 2",
+      english: "My Hero Academia Season 3",
+      native: null,
+      userPreferred: "My Hero Academia Season 3",
+    },
+    format: "TV",
+    catalogRelations: { edges: [] },
+  });
+
+  const rootTv = makeMedia({
+    id: 201003,
+    title: {
+      romaji: "Dandadan",
+      english: "DAN DA DAN",
+      native: null,
+      userPreferred: "DAN DA DAN",
+    },
+    format: "TV",
+    catalogRelations: { edges: [] },
+  });
+
+  const standaloneMovie = makeMedia({
+    id: 201004,
+    title: {
+      romaji: "Suzume no Tojimari",
+      english: "Suzume",
+      native: null,
+      userPreferred: "Suzume",
+    },
+    format: "MOVIE",
+    catalogRelations: { edges: [] },
+  });
+
+  const standaloneOva = makeMedia({
+    id: 201005,
+    title: {
+      romaji: "Hellsing Ultimate",
+      english: "Hellsing Ultimate",
+      native: null,
+      userPreferred: "Hellsing Ultimate",
+    },
+    format: "OVA",
+    duration: 45,
+    popularity: 95_000,
+    catalogRelations: { edges: [] },
+  });
+
+  const result = deduplicateOfficialCatalog([
+    rampartsS2,
+    titledSequelWithoutEdges,
+    rootTv,
+    standaloneMovie,
+    standaloneOva,
+  ]);
+
+  assert.deepEqual(
+    result.map((m) => m.id),
+    [201003, 201004, 201005],
+  );
+});
