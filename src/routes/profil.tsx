@@ -8,7 +8,7 @@ import { ProfileMediaPicker, type PickerResult } from "@/components/profiles/Pro
 import { useProfile, type WatchListEntry, type WatchStatus } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
-import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "@/lib/discord-avatar";
 import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
 import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
 import { buildNoIndexHead } from "@/lib/seo";
@@ -151,11 +151,24 @@ function ProfilPage() {
     activeProfile?.avatarSource === "anilist"
       ? activeProfile.avatarUrl
       : activeProfile?.avatarSource === "discord"
-        ? (buildDiscordAvatarUrl(user?.discordId, activeProfile.avatarUrl ?? user?.avatar, 256) ??
+        ? (activeProfile.avatarUrl ??
           user?.discordAvatarUrl ??
+          buildDiscordAvatarUrl(user?.discordId, user?.avatar, 256) ??
           null)
         : null;
-  const bannerUrl = activeProfile?.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
+  const bannerUrl =
+    activeProfile?.bannerSource === "anilist"
+      ? activeProfile.bannerUrl
+      : activeProfile?.bannerSource === "discord"
+        ? (activeProfile.bannerUrl ??
+          user?.discordBannerUrl ??
+          buildDiscordBannerUrl(user?.discordId, user?.banner, 1024) ??
+          null)
+        : null;
+  const isDiscordBannerColor =
+    activeProfile?.bannerSource === "discord" && !bannerUrl && Boolean(user?.discordBannerColor);
+  const isDiscordBannerFallback =
+    activeProfile?.bannerSource === "discord" && !bannerUrl && !user?.discordBannerColor;
   const initials = activeProfile?.name.trim().charAt(0).toUpperCase() || "?";
   const preferredLanguage = preferences.defaultLanguage ?? "VOSTFR";
 
@@ -246,6 +259,13 @@ function ProfilPage() {
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
+              ) : isDiscordBannerColor ? (
+                <div
+                  className="h-full w-full"
+                  style={{ backgroundColor: user?.discordBannerColor ?? "#5865F2" }}
+                />
+              ) : isDiscordBannerFallback ? (
+                <div className="h-full w-full bg-gradient-to-br from-[#5865F2] via-[#4752C4] to-[#23272A]" />
               ) : (
                 <div
                   className={cn(
@@ -273,7 +293,7 @@ function ProfilPage() {
                     type="button"
                     onClick={() => setAvatarPickerOpen(true)}
                     aria-label="Changer l'avatar"
-                    className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-[22px] border-2 border-white/25 bg-[#111524] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] transition-transform active:scale-[0.97] sm:h-28 sm:w-28"
+                    className="group relative isolate h-24 w-24 shrink-0 overflow-hidden rounded-[22px] border-2 border-white/25 bg-[#111524] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] transition-transform [transform:translateZ(0)] active:scale-[0.97] sm:h-28 sm:w-28"
                   >
                     {avatarUrl ? (
                       <img
@@ -283,23 +303,23 @@ function ProfilPage() {
                         onError={(e) => {
                           e.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
                         }}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        className="h-full w-full rounded-[20px] object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : activeProfile.avatarSource === "discord" ? (
-                      <div className="flex h-full w-full items-center justify-center bg-discord/25 text-white">
+                      <div className="flex h-full w-full items-center justify-center rounded-[20px] bg-discord/25 text-white">
                         <DiscordIcon className="h-10 w-10" />
                       </div>
                     ) : (
                       <div
                         className={cn(
-                          "flex h-full w-full items-center justify-center font-display text-4xl font-bold text-white",
+                          "flex h-full w-full items-center justify-center rounded-[20px] font-display text-4xl font-bold text-white",
                           activeProfile.accentGradient || DEFAULT_GRADIENT,
                         )}
                       >
                         {initials}
                       </div>
                     )}
-                    <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+                    <span className="absolute inset-0 flex items-center justify-center rounded-[20px] bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
                       <Camera className="h-5 w-5 text-white" />
                     </span>
                   </button>
@@ -781,12 +801,24 @@ function ProfilPage() {
           <ProfileMediaPicker
             open={avatarPickerOpen}
             mode="avatar"
+            current={{
+              avatarSource: activeProfile.avatarSource,
+              avatarUrl: activeProfile.avatarUrl,
+              avatarCharacterName: activeProfile.avatarCharacterName,
+              accentGradient: activeProfile.accentGradient,
+            }}
             onClose={() => setAvatarPickerOpen(false)}
             onSelect={handleAvatarSelect}
           />
           <ProfileMediaPicker
             open={bannerPickerOpen}
             mode="banner"
+            current={{
+              bannerSource: activeProfile.bannerSource,
+              bannerUrl: activeProfile.bannerUrl,
+              bannerAnimeTitle: activeProfile.bannerAnimeTitle,
+              accentGradient: activeProfile.accentGradient,
+            }}
             onClose={() => setBannerPickerOpen(false)}
             onSelect={handleBannerSelect}
           />

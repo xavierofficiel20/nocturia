@@ -15,6 +15,7 @@ import {
 import { Logo } from "./Logo";
 import { SearchModal } from "./SearchModal";
 import { useAuth } from "@/lib/auth";
+import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { CORE_PRIMARY_NAV } from "@/lib/nocturia-simplified";
@@ -86,7 +87,18 @@ export function Navbar() {
     };
   }, [profileMenuOpen]);
 
-  const avatarSrc = activeProfile?.avatarUrl || user?.avatar || null;
+  const avatarSrc =
+    activeProfile?.avatarSource === "anilist"
+      ? activeProfile.avatarUrl
+      : activeProfile?.avatarSource === "discord"
+        ? (activeProfile.avatarUrl ??
+          user?.discordAvatarUrl ??
+          buildDiscordAvatarUrl(user?.discordId, user?.avatar, 128) ??
+          null)
+        : (activeProfile?.avatarUrl ??
+          user?.discordAvatarUrl ??
+          buildDiscordAvatarUrl(user?.discordId, user?.avatar, 128) ??
+          null);
   const displayName = activeProfile?.name || user?.username || null;
 
   const glassPillBase =
@@ -297,12 +309,12 @@ export function Navbar() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -6, scale: 0.96 }}
                     transition={SPRING_PILL}
-                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-56 origin-top-right rounded-2xl border border-white/18 bg-[#10121b]/88 p-1.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-58 origin-top-right rounded-[22px] border border-white/20 bg-[#121624]/60 p-1.5 text-white shadow-[0_24px_60px_-14px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl"
                   >
-                    <header className="border-b border-white/[0.07] px-3 py-2">
-                      <p className="text-[11px] font-medium text-muted-foreground">Mon espace</p>
+                    <header className="border-b border-white/[0.1] px-3 py-2">
+                      <p className="text-[11px] font-medium text-white/55">Mon espace</p>
                       {displayName ? (
-                        <p className="mt-0.5 truncate text-xs font-semibold text-foreground">
+                        <p className="mt-0.5 truncate text-xs font-semibold text-white">
                           {displayName}
                         </p>
                       ) : null}
@@ -312,25 +324,25 @@ export function Navbar() {
                       <Link
                         to="/profil"
                         onClick={() => setProfileMenuOpen(false)}
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-white/86 transition-all hover:translate-x-0.5 hover:bg-white/[0.12] hover:text-white"
                       >
-                        <User className="h-4 w-4 text-muted-foreground" />
+                        <User className="h-4 w-4 text-white/60" />
                         Mon Profil
                       </Link>
                       <Link
                         to="/ma-liste"
                         onClick={() => setProfileMenuOpen(false)}
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-white/86 transition-all hover:translate-x-0.5 hover:bg-white/[0.12] hover:text-white"
                       >
-                        <Bookmark className="h-4 w-4 text-muted-foreground" />
+                        <Bookmark className="h-4 w-4 text-white/60" />
                         Ma Liste
                       </Link>
                       <Link
                         to="/parametres"
                         onClick={() => setProfileMenuOpen(false)}
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-white/86 transition-all hover:translate-x-0.5 hover:bg-white/[0.12] hover:text-white"
                       >
-                        <Settings className="h-4 w-4 text-muted-foreground" />
+                        <Settings className="h-4 w-4 text-white/60" />
                         Paramètres
                       </Link>
                       {user ? (
@@ -338,9 +350,9 @@ export function Navbar() {
                           to="/profils"
                           role="menuitem"
                           onClick={() => setProfileMenuOpen(false)}
-                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground/85 transition-all hover:translate-x-0.5 hover:bg-white/[0.07] hover:text-foreground"
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-white/86 transition-all hover:translate-x-0.5 hover:bg-white/[0.12] hover:text-white"
                         >
-                          <Users className="h-4 w-4 text-muted-foreground" />
+                          <Users className="h-4 w-4 text-white/60" />
                           Changer de profil
                         </Link>
                       ) : null}
@@ -349,15 +361,15 @@ export function Navbar() {
                           to="/admin"
                           role="menuitem"
                           onClick={() => setProfileMenuOpen(false)}
-                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-primary transition-all hover:translate-x-0.5 hover:bg-primary/10"
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#f5f0e6] transition-all hover:translate-x-0.5 hover:bg-white/[0.14] hover:text-white"
                         >
-                          <Shield className="h-4 w-4" />
+                          <Shield className="h-4 w-4 text-[#f5f0e6]/85" />
                           Administration
                         </Link>
                       ) : null}
                     </div>
 
-                    <div className="mt-1 border-t border-white/[0.07] pt-1">
+                    <div className="mt-1 border-t border-white/[0.1] pt-1">
                       {user ? (
                         <button
                           type="button"
@@ -366,7 +378,7 @@ export function Navbar() {
                             setProfileMenuOpen(false);
                             void signOut();
                           }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-rose-300 transition-colors hover:bg-rose-500/10"
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15 hover:text-rose-200"
                         >
                           <LogOut className="h-4 w-4" />
                           Se déconnecter
@@ -376,7 +388,7 @@ export function Navbar() {
                           to="/connexion"
                           role="menuitem"
                           onClick={() => setProfileMenuOpen(false)}
-                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-semibold text-primary transition-colors hover:bg-primary/10"
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-semibold text-[#f5f0e6] transition-colors hover:bg-white/[0.12]"
                         >
                           <LogIn className="h-4 w-4" />
                           Connexion

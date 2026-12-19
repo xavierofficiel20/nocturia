@@ -69,10 +69,10 @@ describe("AdminDashboardPage", () => {
               topWatchedAnime: [
                 { animeId: "1", title: "Solo Leveling", views: 412, uniqueProfiles: 118 },
               ],
-              topListedAnime: [],
+              topListedAnime: [{ animeId: "2", title: "Frieren", total: 96, favorites: 41 }],
               watchListByStatus: [],
-              languageBreakdown: [],
-              themeBreakdown: [],
+              languageBreakdown: [{ language: "VOSTFR", count: 80 }],
+              themeBreakdown: [{ theme: "velours", count: 60 }],
               roleBreakdown: [],
               accountHealth: {
                 total: 420,
@@ -128,6 +128,22 @@ describe("AdminDashboardPage", () => {
             }),
           );
         }
+        if (url.includes("/api/admin/bans")) {
+          return new Response(JSON.stringify({ ok: true, records: [] }));
+        }
+        if (url.includes("/api/admin/config")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              totalFeatures: 300,
+              values: { catalog_enable_vf: true },
+              modifiedCount: 0,
+              preset: "production",
+              updatedAt: null,
+              updatedBy: null,
+            }),
+          );
+        }
         if (url.includes("/api/admin/logs")) {
           return new Response(
             JSON.stringify({
@@ -148,6 +164,27 @@ describe("AdminDashboardPage", () => {
                   statusCode: 302,
                   details: "Connexion Discord réussie pour KiritoTest",
                   metadata: {},
+                },
+              ],
+            }),
+          );
+        }
+        if (url.includes("/api/admin/audit")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              total: 1,
+              entries: [
+                {
+                  id: "aud_1",
+                  at: "2026-12-13T12:10:00.000Z",
+                  actorId: "1409981197043372164",
+                  actorName: "FondateurNocturia",
+                  actorRole: "founder",
+                  action: "config:update",
+                  target: "catalog_enable_vf",
+                  details: "1 paramètre mis à jour",
+                  severity: "info",
                 },
               ],
             }),
@@ -201,47 +238,6 @@ describe("AdminDashboardPage", () => {
             }),
           );
         }
-        if (url.includes("/api/admin/moderation")) {
-          return new Response(
-            JSON.stringify({
-              ok: true,
-              config: {
-                enabled: true,
-                autoSuspend: true,
-                sensitivity: "balanced",
-                whitelistUserIds: [],
-              },
-              alerts: [],
-              evaluations: [],
-              activeSuspensions: [],
-              aiIncidents: [],
-              aiSuspensions: [],
-              stats: {
-                unreadAlerts: 0,
-                activeAlerts: 0,
-                activeSuspensions: 0,
-                flaggedAccounts: 0,
-                aiIncidentsTotal: 0,
-                aiDangerousCount: 0,
-                aiWarningCount: 0,
-                aiAttentionCount: 0,
-                activeAiSuspensions: 0,
-              },
-              lastScanAt: null,
-              storage: "memory",
-            }),
-          );
-        }
-        if (url.includes("/api/admin/bots")) {
-          return new Response(
-            JSON.stringify({
-              ok: true,
-              reports: {},
-              totals: { okCount: 7, warningCount: 0, criticalCount: 0, totalFindings: 0 },
-              lastFullRunAt: null,
-            }),
-          );
-        }
         if (url.includes("/api/admin/site-status") && init?.method === "PUT") {
           const parsed = JSON.parse(String(init.body ?? "{}"));
           return new Response(JSON.stringify({ ok: true, siteStatus: parsed }));
@@ -275,7 +271,7 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByText("Accès réservé")).toBeInTheDocument();
   });
 
-  it("renders the single ultra-simplified admin dashboard with overview, members, security, and logs tabs", async () => {
+  it("renders simplified admin dashboard with back link and all non-bot/non-AI features", async () => {
     render(
       <AuthContext.Provider
         value={{
@@ -299,14 +295,19 @@ describe("AdminDashboardPage", () => {
     );
 
     expect(screen.getByTestId("admin-simple-view")).toBeInTheDocument();
-    expect(screen.queryByTestId("admin-mode-toggle")).not.toBeInTheDocument();
+    expect(screen.getByTestId("admin-back-link")).toHaveAttribute("href", "/");
 
     await waitFor(() => {
       expect(screen.getAllByText("420").length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText("Tout fonctionne")).toBeInTheDocument();
     expect(screen.getByText("Solo Leveling")).toBeInTheDocument();
+    expect(screen.getByText("Frieren")).toBeInTheDocument();
     expect(screen.getByText("AniList GraphQL")).toBeInTheDocument();
+
+    // Ensure no bots / AI orchestrator UI exists
+    expect(screen.queryByText(/Orchestrateur/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/7 Bots/i)).not.toBeInTheDocument();
 
     // Site lock toggle
     fireEvent.click(screen.getByTestId("admin-site-lock-btn"));
@@ -314,17 +315,20 @@ describe("AdminDashboardPage", () => {
       expect(screen.getByText("Rouvrir le site")).toBeInTheDocument();
     });
 
-    // Members tab
+    // Members + Ban Shield tab
     fireEvent.click(screen.getByTestId("admin-tab-members"));
     expect(screen.getByText("KiritoTest")).toBeInTheDocument();
+    expect(screen.getByText(/Bouclier IP/i)).toBeInTheDocument();
 
-    // Security tab
-    fireEvent.click(screen.getByTestId("admin-tab-security"));
-    expect(screen.getByText("Modération automatique")).toBeInTheDocument();
-    expect(screen.getByText("Vérifications automatiques")).toBeInTheDocument();
+    // Site & Réglages tab
+    fireEvent.click(screen.getByTestId("admin-tab-settings"));
+    expect(screen.getByText("Réglages de la plateforme")).toBeInTheDocument();
+    expect(screen.getByText("Activer les versions VF")).toBeInTheDocument();
 
-    // Logs tab
+    // Logs & Audit tab
     fireEvent.click(screen.getByTestId("admin-tab-logs"));
     expect(screen.getByText("Connexion Discord réussie pour KiritoTest")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Audit admin/i));
+    expect(screen.getByText(/1 paramètre mis à jour/i)).toBeInTheDocument();
   });
 });

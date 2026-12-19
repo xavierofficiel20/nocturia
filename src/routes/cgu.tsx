@@ -1,7 +1,11 @@
+import { useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Flag, Mail, Scale, ShieldCheck, Users } from "lucide-react";
-import { PageHeader } from "@/components/nocturia/PageHeader";
+import { Mail } from "lucide-react";
+import { useThemePreferences } from "@/lib/theme";
+import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
+import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
 import { buildPublicPageHead } from "@/lib/seo";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cgu")({
   head: () =>
@@ -18,142 +22,154 @@ export const Route = createFileRoute("/cgu")({
   component: Cgu,
 });
 
-const sections = [
+const SECTIONS = [
   {
-    icon: Scale,
     title: "1. Objet du service",
     paragraphs: [
       "Les présentes conditions générales d'utilisation définissent les règles d'accès et d'utilisation du site communautaire Nocturia. En consultant ou en utilisant Nocturia, tu acceptes ces règles ainsi que les mentions légales du service.",
-      "Nocturia est un projet indépendant, gratuit et non commercial. Il permet de consulter des informations sur des animés, d'organiser une page d'accueil et de gérer des préférences d'affichage. Il ne propose ni la vente d'accès à du contenu, ni la diffusion commerciale d'animés.",
+      "Nocturia est un projet indépendant, gratuit et non commercial. Il permet de consulter des informations sur des animés, d'organiser une liste personnelle et de gérer des préférences d'affichage.",
     ],
   },
   {
-    icon: ShieldCheck,
     title: "2. Accès et utilisation",
     paragraphs: [
-      "L'accès au site peut être libre, sans création de compte, ou conditionné aux modes de connexion proposés par l'interface. Tu dois utiliser un navigateur et un équipement compatibles avec les fonctions disponibles.",
-      "Tu t'interdis toute tentative d'entraver le fonctionnement du service, de sonder l'infrastructure, d'automatiser des requêtes à grande échelle ou de masquer l'origine du trafic. Les préférences sont enregistrées localement dans ton navigateur et ne doivent pas être modifiées dans l'intention de nuire à l'expérience des autres utilisateurs.",
-      "Les données catalogue sont récupérées auprès de services publics comme AniList. Leur disponibilité et leurs caractéristiques techniques peuvent évoluer indépendamment de Nocturia.",
+      "L'accès au site peut être libre, sans création de compte, ou synchronisé via Discord. Tu t'interdis toute tentative d'entraver le fonctionnement du service, de sonder l'infrastructure ou d'automatiser des requêtes à grande échelle.",
+      "Les données catalogue sont récupérées auprès de services publics comme AniList. Leur disponibilité peut évoluer indépendamment de Nocturia.",
     ],
   },
   {
-    icon: Users,
     title: "3. Comportement communautaire",
     paragraphs: [
-      "Nocturia accueille les échanges, mais la réputation du projet repose sur le respect. Lors de tes interactions avec le projet, ses espaces ou ses contributeurs, tu ne dois pas commettre de harcèlement, de menaces, de discrimination, d'incitation à la violence, d'exploitation sexuelle ou de promotion de comportements illicites.",
-      "Il est également interdit de tenter de porter atteinte aux droits d'autrui, de diffuser des contenus illicites, de usurper l'identité de Nocturia ou de ses membres, ou de perturber la discussion par des injections de spam.",
-      "L'équipe de maintenance peut moderer ou supprimer toute contribution ou tout signalement contraire à ces règles, sans que cela puisse donner lieu à une indemnisation.",
+      "Nocturia repose sur le respect mutuel. Tout harcèlement, menace, discrimination, usurpation d'identité ou spam est interdit. L'équipe peut modérer ou suspendre tout compte contraire à ces règles.",
     ],
   },
   {
-    icon: AlertTriangle,
     title: "4. Limitation de responsabilité",
     paragraphs: [
-      "Nocturia est fourni « en l'état », sans garantie de disponibilité, d'exactitude, de continuité ou d'adéquation à un usage particulier. Les informations, liens, visuels et notes sont communiqués à titre informatif et peuvent être incomplets ou temporairement indisponibles.",
-      "Les bandes-annonces intégrées sont hébergées et contrôlées par YouTube ou Dailymotion. Nocturia ne contrôle pas ces services et ne peut être tenu responsable de leur disponibilité, de leur contenu, de leurs règles techniques ou de l'utilisation de données par ces plateformes.",
-      "Dans la limite permise par la loi applicable, l'équipe du projet ne saurait être tenue responsable des préjudices directs ou indirects résultant de l'utilisation du site, de l'indisponibilité d'une API externe ou d'un lien vers un service tiers.",
+      "Nocturia est fourni « en l'état », sans garantie de disponibilité continue ou d'exactitude absolue. Les bandes-annonces et contenus tiers restent sous la responsabilité exclusive de leurs plateformes respectives.",
+    ],
+  },
+  {
+    title: "5. Signalement et procédure DMCA",
+    paragraphs: [
+      "Toute demande relative à un droit d'auteur, à un contenu tiers ou à un problème de sécurité doit être adressée par e-mail avec l'URL concernée et la nature précise de la demande. L'équipe examine chaque signalement complet dans les meilleurs délais.",
     ],
   },
 ];
 
 function Cgu() {
+  const { preferences } = useThemePreferences();
+  const isLightTheme = preferences.theme === "kaze";
+  const accentHex = resolveSettingsAccentHex(preferences.theme, preferences.customAccent);
+  const atmospheric = useMemo(() => buildAnimeAtmosphericPalette(accentHex), [accentHex]);
+
   return (
-    <div className="pb-10">
-      <PageHeader eyebrow="Cadre d'utilisation" title="Conditions d'utilisation">
-        Les règles qui permettent à Nocturia de rester un espace communautaire fiable, respectueux
-        et non commercial.
-      </PageHeader>
+    <div
+      data-testid="cgu-page"
+      className="relative isolate min-h-screen overflow-x-clip pb-28"
+      style={isLightTheme ? undefined : { background: atmospheric.pageGradient }}
+    >
+      {!isLightTheme ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        >
+          <div
+            className="absolute -top-32 left-[-8%] h-[580px] w-[720px] rounded-full blur-[140px]"
+            style={{ background: atmospheric.topGlowRgba }}
+          />
+          <div
+            className="absolute bottom-[-8%] right-[-6%] h-[500px] w-[660px] rounded-full blur-[150px]"
+            style={{ background: atmospheric.bottomGlowRgba }}
+          />
+          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-background via-background/70 to-transparent" />
+        </div>
+      ) : null}
 
-      <div className="mx-auto max-w-4xl space-y-5 px-5 sm:px-10">
-        <section className="glass rounded-3xl p-6 sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Nocturia</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Conditions générales d'utilisation
-              </p>
-            </div>
-            <p className="text-xs text-muted-foreground">Version du 29 novembre 2026</p>
-          </div>
-          <p className="mt-5 text-sm leading-7 text-muted-foreground">
-            Ces conditions s'appliquent à toutes les personnes qui consultent Nocturia. Elles
-            peuvent être ajustées afin de tenir compte de l'évolution du projet ou des obligations
-            applicables.
+      <div className="mx-auto w-full max-w-4xl px-4 pt-28 sm:px-8 sm:pt-32">
+        <header className="pb-8">
+          <h1
+            className={cn(
+              "font-display text-4xl font-bold leading-[1.04] tracking-[-0.03em] sm:text-5xl",
+              isLightTheme ? "text-foreground" : "text-white",
+            )}
+          >
+            Conditions d&apos;utilisation
+          </h1>
+          <p
+            className={cn(
+              "mt-3 font-mono text-xs",
+              isLightTheme ? "text-muted-foreground" : "text-white/58",
+            )}
+          >
+            Nocturia · Dernière mise à jour le 29 novembre 2026
           </p>
-        </section>
+        </header>
 
-        {sections.map(({ icon: Icon, title, paragraphs }) => (
-          <section key={title} className="glass rounded-3xl p-6 sm:p-8">
-            <div className="flex items-start gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
-                <Icon className="h-5 w-5" />
-              </span>
-              <h2 className="pt-1.5 text-xl font-bold tracking-tight">{title}</h2>
-            </div>
-            <div className="mt-5 space-y-4 text-sm leading-7 text-muted-foreground">
-              {paragraphs.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
-          </section>
-        ))}
-
-        <section className="glass rounded-3xl p-6 sm:p-8">
-          <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
-              <Flag className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-xl font-bold tracking-tight">5. Signalement et procédure DMCA</h2>
-              <div className="mt-4 space-y-4 text-sm leading-7 text-muted-foreground">
-                <p>
-                  Toute demande relative à une infringement de droit d'auteur, à un contenu tiers, à
-                  une menace pour la sécurité ou à une autre violation doit être adressée à :
-                </p>
-                <a
-                  href="mailto:nocturia.contact.professionel@gmail.com?subject=Signalement%20DMCA%20Nocturia"
-                  className="inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
-                >
-                  nocturia.contact.professionel@gmail.com
-                </a>
-                <p>
-                  Pour permettre l'examen de la demande, celle-ci doit dans la mesure du possible
-                  indiquer l'URL concernée, la nature précise de la demande, les éléments justifiant
-                  ton autorisation ou ton intérêt à agir, ainsi que l'adresse de contact du
-                  requérant. Un signalement complet peut être traité plus rapidement.
-                </p>
-                <p>
-                  L'équipe examine les signalements, demande des précisions lorsque cela est
-                  nécessaire et prend, dans les limites de ses moyens, les mesures appropriées. Les
-                  demandes abusives, manifestement frauduleuses ou hors sujet ne peuvent donner lieu
-                  à une intervention.
-                </p>
+        <article
+          className={cn(
+            "overflow-hidden rounded-[26px] border backdrop-blur-xl divide-y",
+            isLightTheme
+              ? "border-black/10 bg-white/80 divide-black/[0.07]"
+              : "border-white/11 bg-white/[0.045] divide-white/[0.08] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.72)]",
+          )}
+        >
+          {SECTIONS.map((section) => (
+            <section key={section.title} className="p-6 sm:p-8">
+              <h2
+                className={cn(
+                  "font-display text-xl font-bold tracking-[-0.02em]",
+                  isLightTheme ? "text-foreground" : "text-white",
+                )}
+              >
+                {section.title}
+              </h2>
+              <div
+                className={cn(
+                  "mt-3.5 space-y-3 text-sm leading-7",
+                  isLightTheme ? "text-muted-foreground" : "text-white/70",
+                )}
+              >
+                {section.paragraphs.map((p) => (
+                  <p key={p}>{p}</p>
+                ))}
               </div>
-            </div>
-          </div>
-        </section>
+            </section>
+          ))}
 
-        <section className="glass rounded-3xl p-6 sm:p-8">
-          <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
-              <Mail className="h-5 w-5" />
-            </span>
+          <section className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
             <div>
-              <h2 className="text-xl font-bold tracking-tight">6. Contact et droit applicable</h2>
-              <p className="mt-4 text-sm leading-7 text-muted-foreground">
-                Pour toute question relative aux présentes conditions, utilise l'adresse{" "}
-                <a
-                  href="mailto:nocturia.contact.professionel@gmail.com"
-                  className="font-semibold text-primary hover:text-foreground"
-                >
-                  nocturia.contact.professionel@gmail.com
-                </a>
-                . Les règles applicables sont celles du pays dans lequel l'équipe du projet est
-                établie, sous réserve des droits impératifs prévus par la loi.
+              <h2
+                className={cn(
+                  "font-display text-xl font-bold tracking-[-0.02em]",
+                  isLightTheme ? "text-foreground" : "text-white",
+                )}
+              >
+                Contact &amp; signalement
+              </h2>
+              <p
+                className={cn(
+                  "mt-1 text-sm",
+                  isLightTheme ? "text-muted-foreground" : "text-white/65",
+                )}
+              >
+                Pour toute question ou demande DMCA.
               </p>
             </div>
-          </div>
-        </section>
+            <a
+              href="mailto:nocturia.contact.professionel@gmail.com?subject=Signalement%20Nocturia"
+              className={cn(
+                "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full px-5 text-xs font-semibold transition-all active:scale-[0.97]",
+                isLightTheme
+                  ? "bg-foreground text-background hover:bg-foreground/90"
+                  : "bg-[#f5f0e6] text-[#111318] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.55)] hover:bg-white",
+              )}
+            >
+              <Mail className="h-3.5 w-3.5" />
+              <span>nocturia.contact.professionel@gmail.com</span>
+            </a>
+          </section>
+        </article>
       </div>
     </div>
   );

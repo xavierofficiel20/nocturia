@@ -69,8 +69,12 @@ function Profils() {
     }
     if (profile.avatarSource === "discord") {
       return (
-        buildDiscordAvatarUrl(user?.discordId, profile.avatarUrl ?? user?.avatar, 256) ??
         user?.discordAvatarUrl ??
+        buildDiscordAvatarUrl(
+          user?.discordId ?? user?.id,
+          profile.avatarUrl ?? user?.avatar,
+          256,
+        ) ??
         null
       );
     }
@@ -156,7 +160,7 @@ function Profils() {
                         }}
                         aria-label={manageMode ? `Modifier ${p.name}` : `Choisir ${p.name}`}
                         className={cn(
-                          "relative aspect-square w-full overflow-hidden rounded-[22px] border bg-white/[0.06] shadow-[0_18px_40px_-16px_rgba(0,0,0,0.75)] transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.97]",
+                          "relative isolate aspect-square w-full overflow-hidden rounded-[22px] border bg-white/[0.06] shadow-[0_18px_40px_-16px_rgba(0,0,0,0.75)] transition-all duration-300 ease-out [transform:translateZ(0)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.97]",
                           isActive && !manageMode
                             ? "border-[#f5f0e6]/80 ring-2 ring-[#f5f0e6]/40"
                             : "border-white/18 group-hover:-translate-y-1 group-hover:border-white/50",
@@ -171,16 +175,16 @@ function Profils() {
                               e.currentTarget.src =
                                 "https://cdn.discordapp.com/embed/avatars/0.png";
                             }}
-                            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                            className="h-full w-full rounded-[20px] object-cover transition-transform duration-500 ease-out group-hover:scale-105"
                           />
                         ) : p.avatarSource === "discord" ? (
-                          <div className="flex h-full w-full items-center justify-center bg-discord/25 text-white">
+                          <div className="flex h-full w-full items-center justify-center rounded-[20px] bg-discord/25 text-white">
                             <DiscordIcon className="h-11 w-11" />
                           </div>
                         ) : (
                           <div
                             className={cn(
-                              "flex h-full w-full items-center justify-center font-display text-4xl font-bold text-white",
+                              "flex h-full w-full items-center justify-center rounded-[20px] font-display text-4xl font-bold text-white",
                               p.accentGradient || DEFAULT_GRADIENT,
                             )}
                           >
@@ -189,8 +193,8 @@ function Profils() {
                         )}
 
                         {manageMode ? (
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-[2px] transition-colors group-hover:bg-black/40">
-                            <span className="grid h-11 w-11 place-items-center rounded-full border border-white/25 bg-black/45 text-white">
+                          <span className="absolute inset-0 flex items-center justify-center rounded-[20px] bg-[#0b0d14]/55 transition-colors group-hover:bg-[#0b0d14]/42">
+                            <span className="grid h-11 w-11 place-items-center rounded-full border border-white/25 bg-black/50 text-white shadow-md">
                               <Pencil className="h-4 w-4" />
                             </span>
                           </span>

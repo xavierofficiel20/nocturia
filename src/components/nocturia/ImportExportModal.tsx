@@ -242,18 +242,18 @@ export function ImportExportModal({
       role="dialog"
       aria-modal="true"
       aria-label="Importer, exporter ou synchroniser Ma Liste"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/58 p-4 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-white/[0.12] bg-[#0e0e13] p-6 shadow-2xl">
+      <div className="w-full max-w-lg rounded-[28px] border border-white/20 bg-[#121624]/72 p-6 text-white shadow-[0_32px_90px_-18px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-primary">
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/55">
               Bibliothèque &amp; Synchro
             </p>
-            <h2 className="mt-1 font-serif text-2xl font-medium text-foreground">
+            <h2 className="mt-1 font-display text-2xl font-bold tracking-[-0.02em] text-white">
               Importer / Exporter
             </h2>
           </div>
@@ -261,13 +261,13 @@ export function ImportExportModal({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="grid h-9 w-9 place-items-center rounded-full border border-white/[0.1] text-muted-foreground hover:text-foreground"
+            className="grid h-9 w-9 place-items-center rounded-full border border-white/16 bg-white/[0.08] text-white/75 transition-all hover:border-white/30 hover:bg-white/[0.16] hover:text-white active:scale-95"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-5 flex gap-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-1">
+        <div className="mt-5 flex gap-1.5 rounded-full border border-white/14 bg-white/[0.06] p-1">
           {(
             [
               { id: "anilist", label: "Synchro AniList" },
@@ -280,10 +280,10 @@ export function ImportExportModal({
               type="button"
               onClick={() => setTab(t.id)}
               className={cn(
-                "h-9 flex-1 rounded-lg text-xs font-semibold transition-colors",
+                "h-9 flex-1 rounded-full text-xs transition-all",
                 tab === t.id
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "bg-[#f5f0e6] font-semibold text-[#111318] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.55)]"
+                  : "font-medium text-white/72 hover:text-white",
               )}
             >
               {t.label}
@@ -293,7 +293,7 @@ export function ImportExportModal({
 
         {tab === "anilist" ? (
           <div className="mt-5 space-y-4">
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            <p className="text-xs leading-relaxed text-white/65">
               Importe automatiquement toute ta liste AniList (statuts, épisodes vus et affiches) en
               saisissant ton pseudo public AniList.
               {connectedName ? ` Dernier compte synchronisé : ${connectedName}.` : ""}
@@ -305,12 +305,12 @@ export function ImportExportModal({
                 placeholder="Pseudo AniList (ex. MonPseudo)"
                 aria-label="Pseudo AniList"
                 maxLength={60}
-                className="h-10 min-w-0 flex-1 rounded-xl border border-white/[0.12] bg-background/70 px-3.5 text-xs text-foreground outline-hidden focus:border-primary"
+                className="h-11 min-w-0 flex-1 rounded-full border border-white/16 bg-white/[0.07] px-4 text-xs text-white placeholder:text-white/42 outline-hidden transition-colors focus:border-white/38"
               />
               <button
                 type="submit"
                 disabled={syncLoading || !anilistUser.trim()}
-                className="nx-gradient-btn inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold disabled:opacity-45"
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#f5f0e6] px-5 text-xs font-semibold text-[#111318] shadow-[0_12px_28px_-10px_rgba(0,0,0,0.55)] transition-all hover:bg-white active:scale-[0.98] disabled:opacity-45"
               >
                 {syncLoading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -324,21 +324,21 @@ export function ImportExportModal({
             {oauthConfigured ? (
               <a
                 href="/api/anilist-sync/oauth/start"
-                className="flex items-center justify-between rounded-xl border border-white/[0.1] bg-white/[0.03] px-4 py-3 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
+                className="flex items-center justify-between rounded-2xl border border-white/14 bg-white/[0.06] px-4 py-3 text-xs font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.11]"
               >
                 <span>Connecter via AniList OAuth (synchro comptes privés)</span>
-                <ExternalLink className="h-3.5 w-3.5 text-primary" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#f5f0e6]" />
               </a>
             ) : null}
 
-            {syncError ? <p className="text-xs text-destructive">{syncError}</p> : null}
+            {syncError ? <p className="text-xs text-rose-300">{syncError}</p> : null}
             {syncMessage ? <p className="text-xs text-emerald-300">{syncMessage}</p> : null}
           </div>
         ) : null}
 
         {tab === "import" ? (
           <div className="mt-5 space-y-4">
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            <p className="text-xs leading-relaxed text-white/65">
               Charge un export JSON Nocturia, AniList MediaListCollection ou un export XML
               MyAnimeList pour fusionner tes animés dans ton profil actif.
             </p>
@@ -352,33 +352,33 @@ export function ImportExportModal({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.18] bg-white/[0.02] px-4 py-8 text-center transition-colors hover:border-primary/45 hover:bg-white/[0.04]"
+              className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/22 bg-white/[0.04] px-4 py-8 text-center transition-colors hover:border-white/45 hover:bg-white/[0.09]"
             >
-              <FileUp className="h-6 w-6 text-primary" />
-              <span className="text-sm font-medium text-foreground">
+              <FileUp className="h-6 w-6 text-[#f5f0e6]" />
+              <span className="text-sm font-medium text-white">
                 Choisir un fichier .json ou .xml
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-white/55">
                 Nocturia JSON · AniList JSON · MyAnimeList XML
               </span>
             </button>
-            {importStatus ? <p className="text-xs text-foreground/90">{importStatus}</p> : null}
+            {importStatus ? <p className="text-xs text-white/90">{importStatus}</p> : null}
           </div>
         ) : null}
 
         {tab === "export" ? (
           <div className="mt-5 space-y-3">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-white/65">
               Sauvegarde ou partage ta liste actuelle ({watchList.length} animés).
             </p>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => void handleCopyText()}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] text-xs font-semibold text-foreground hover:bg-white/[0.08]"
+                className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/16 bg-white/[0.07] text-xs font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.14] hover:text-white"
               >
                 {copiedText ? (
-                  <Check className="h-4 w-4 text-primary" />
+                  <Check className="h-4 w-4 text-emerald-300" />
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
@@ -393,7 +393,7 @@ export function ImportExportModal({
                     "nocturia-ma-liste.json",
                   )
                 }
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] text-xs font-semibold text-foreground hover:bg-white/[0.08]"
+                className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/16 bg-white/[0.07] text-xs font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.14] hover:text-white"
               >
                 <Download className="h-4 w-4" />
                 Télécharger JSON
@@ -407,7 +407,7 @@ export function ImportExportModal({
                     "nocturia-ma-liste.csv",
                   )
                 }
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] text-xs font-semibold text-foreground hover:bg-white/[0.08]"
+                className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/16 bg-white/[0.07] text-xs font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.14] hover:text-white"
               >
                 <Download className="h-4 w-4" />
                 Télécharger CSV
@@ -421,7 +421,7 @@ export function ImportExportModal({
                     "nocturia-ma-liste.md",
                   )
                 }
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] text-xs font-semibold text-foreground hover:bg-white/[0.08]"
+                className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/16 bg-white/[0.07] text-xs font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.14] hover:text-white"
               >
                 <Upload className="h-4 w-4" />
                 Télécharger Markdown

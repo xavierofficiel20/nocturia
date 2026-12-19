@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Image as ImageIcon, Loader2, Palette, Search, User, X } from "lucide-react";
 import {
   searchCharacters,
@@ -11,7 +12,7 @@ import {
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
-import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "@/lib/discord-avatar";
 
 export interface PickerResult {
   avatarSource?: "discord" | "anilist" | "initial";
@@ -71,27 +72,49 @@ const BANNER_GRADIENTS = [
 ];
 
 export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: Props) {
+  const { user } = useAuth();
   const [source, setSource] = useState<string>(
-    current?.avatarSource ?? current?.bannerSource ?? "anilist",
+    mode === "avatar" ? (current?.avatarSource ?? "anilist") : (current?.bannerSource ?? "anilist"),
   );
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<(CharacterPick | AnimeBannerPick)[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [selected, setSelected] = useState<PickerResult>({ ...current });
   const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { user } = useAuth();
+  const wasOpenRef = useRef(false);
 
+  const discordId = user?.discordId ?? user?.id ?? null;
   const discordAvatarUrl =
-    mode === "avatar"
-      ? (buildDiscordAvatarUrl(user?.discordId, user?.avatar, 256) ?? user?.discordAvatarUrl)
-      : null;
+    user?.discordAvatarUrl ?? buildDiscordAvatarUrl(discordId, user?.avatar, 256);
+  const discordBannerUrl =
+    user?.discordBannerUrl ?? buildDiscordBannerUrl(discordId, user?.banner, 1024);
+
+  // Synchronise uniquement à l'ouverture (évite de réinitialiser le choix quand le parent re-rend)
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      setSelected({ ...current });
+      setSource(
+        mode === "avatar"
+          ? (current?.avatarSource ?? "anilist")
+          : (current?.bannerSource ?? "anilist"),
+      );
+      setQuery("");
+      setResults([]);
+    }
+    wasOpenRef.current = open;
+  }, [open, current, mode]);
 
   useEffect(() => {
-    if (open) {
-      setSelected({ ...current });
-      setSource(current?.avatarSource ?? current?.bannerSource ?? "anilist");
-    }
-  }, [open, current]);
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [open, onClose]);
 
   useEffect(() => {
     return () => {
@@ -131,7 +154,7 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
     [runSearch],
   );
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const tabs = mode === "avatar" ? AVATAR_TABS : BANNER_TABS;
   const suggestions = mode === "avatar" ? AVATAR_SUGGESTIONS : BANNER_SUGGESTIONS;
@@ -160,17 +183,42 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
     }
   };
 
-  const selectDiscord = () => {
+  const buildDiscordChoice = (): PickerResult => {
     if (mode === "avatar") {
-      if (!discordAvatarUrl) return;
-      setSelected({ avatarSource: "discord", avatarUrl: discordAvatarUrl });
-    } else {
-      setSelected({ bannerSource: "discord", bannerUrl: null });
+      return {
+        avatarSource: "discord",
+        avatarUrl: discordAvatarUrl ?? null,
+        avatarCharacterName: null,
+      };
+    }
+    return {
+      bannerSource: "discord",
+      bannerUrl: discordBannerUrl ?? null,
+      bannerAnimeTitle: null,
+    };
+  };
+
+  const handleTabClick = (value: string) => {
+    setSource(value);
+    if (value === "discord" && user) {
+      setSelected(buildDiscordChoice());
     }
   };
 
+  const selectDiscordAndApply = () => {
+    if (!user) return;
+    const choice = buildDiscordChoice();
+    setSelected(choice);
+    onSelect(choice);
+    onClose();
+  };
+
   const confirm = () => {
-    onSelect(selected);
+    if (source === "discord" && user) {
+      onSelect(buildDiscordChoice());
+    } else {
+      onSelect(selected);
+    }
     onClose();
   };
 
@@ -183,50 +231,50 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
   const hasSelection = (): boolean => {
     if (mode === "avatar") {
       if (source === "anilist") return Boolean(selected.avatarUrl);
-      if (source === "discord") return selected.avatarSource === "discord";
+      if (source === "discord") return Boolean(user);
       return Boolean(selected.accentGradient);
     }
     if (source === "anilist") return Boolean(selected.bannerUrl);
-    if (source === "discord") return selected.bannerSource === "discord";
+    if (source === "discord") return Boolean(user);
     return Boolean(selected.accentGradient);
   };
 
-  return (
+  const isDiscordSelected =
+    (mode === "avatar" && selected.avatarSource === "discord") ||
+    (mode === "banner" && selected.bannerSource === "discord");
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={mode === "avatar" ? "Choisir un avatar" : "Choisir une bannière"}
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[120] flex items-end justify-center bg-black/72 p-0 backdrop-blur-md sm:items-center sm:p-4"
     >
-      <div className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/[0.1] bg-[#0e0e14] shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] sm:rounded-3xl">
+      <div
+        onMouseDown={(e) => e.stopPropagation()}
+        className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] border border-white/18 bg-[#111524]/86 shadow-[0_32px_90px_-18px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl sm:rounded-[28px]"
+      >
         {/* En-tête */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-5 py-4 sm:px-6">
-          <div>
-            <h2 className="font-serif text-xl font-medium text-foreground">
-              {mode === "avatar" ? "Choisir un avatar" : "Choisir une bannière"}
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {mode === "avatar"
-                ? "Personnage AniList, photo Discord ou initiale."
-                : "Bannière d'animé AniList, Discord ou dégradé."}
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-6 py-4">
+          <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-white">
+            {mode === "avatar" ? "Choisir un avatar" : "Choisir une bannière"}
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/[0.1] bg-white/[0.04] text-muted-foreground transition-colors hover:bg-white/[0.1] hover:text-foreground"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/14 bg-white/[0.06] text-white/75 transition-colors hover:bg-white/[0.14] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Onglets arrondis */}
-        <div className="border-b border-white/[0.08] px-5 py-3 sm:px-6">
-          <div
-            role="tablist"
-            className="flex gap-1.5 rounded-full border border-white/[0.09] bg-black/30 p-1"
-          >
+        {/* Onglets verre / ivoire */}
+        <div className="border-b border-white/[0.08] px-6 py-3.5">
+          <div role="tablist" className="flex gap-2">
             {tabs.map(({ value, label, icon: Icon }) => {
               const active = source === value;
               return (
@@ -235,12 +283,12 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setSource(value)}
+                  onClick={() => handleTabClick(value)}
                   className={cn(
-                    "flex min-h-[38px] flex-1 items-center justify-center gap-2 rounded-full px-3 text-xs font-semibold transition-all",
+                    "flex h-10 flex-1 items-center justify-center gap-2 rounded-full px-3 text-xs transition-all active:scale-[0.98]",
                     active
-                      ? "bg-primary text-primary-foreground shadow-[0_6px_16px_-8px_var(--primary)]"
-                      : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
+                      ? "bg-[#f5f0e6] font-semibold text-[#111318] shadow-[0_12px_28px_-10px_rgba(0,0,0,0.55)]"
+                      : "border border-white/14 bg-white/[0.05] font-medium text-white/78 hover:border-white/28 hover:bg-white/[0.11] hover:text-white",
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -252,14 +300,14 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
         </div>
 
         {/* Contenu scrollable */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+        <div className="flex-1 overflow-y-auto p-6">
           {/* AniList */}
           <div role="tabpanel" className={source === "anilist" ? "space-y-4" : "hidden"}>
-            <label className="flex h-12 items-center gap-2.5 rounded-full border border-white/[0.11] bg-background/70 px-4 focus-within:border-primary">
+            <div className="relative">
               {isLoading ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                <Loader2 className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 animate-spin text-white/75" />
               ) : (
-                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <Search className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-white/55" />
               )}
               <input
                 placeholder={
@@ -269,21 +317,20 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                 }
                 value={query}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className="w-full bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
+                className="h-12 w-full rounded-full border border-white/16 bg-[#0c0f18]/70 pl-11 pr-10 text-sm text-white outline-hidden placeholder:text-white/45 focus:border-white/38"
               />
               {query ? (
                 <button
                   type="button"
                   onClick={() => handleSearchChange("")}
                   aria-label="Effacer"
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-muted-foreground hover:text-foreground"
+                  className="absolute right-3 top-1/2 z-10 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white/75 hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               ) : null}
-            </label>
+            </div>
 
-            {/* Suggestions rapides */}
             <div className="flex flex-wrap items-center gap-1.5">
               {suggestions.map((term) => (
                 <button
@@ -291,10 +338,10 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                   type="button"
                   onClick={() => handleSearchChange(term)}
                   className={cn(
-                    "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                    "h-8 rounded-full border px-3.5 text-xs font-medium transition-colors",
                     query.toLowerCase() === term.toLowerCase()
-                      ? "border-primary bg-primary/18 text-foreground"
-                      : "border-white/[0.09] bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                      ? "border-[#f5f0e6] bg-[#f5f0e6] font-semibold text-[#111318]"
+                      : "border-white/12 bg-white/[0.05] text-white/75 hover:border-white/28 hover:text-white",
                   )}
                 >
                   {term}
@@ -303,18 +350,17 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
             </div>
 
             {isLoading && results.length === 0 ? (
-              <div className="flex h-52 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.02]">
-                <p className="text-sm text-muted-foreground">Recherche sur AniList…</p>
+              <div className="flex h-48 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.03]">
+                <p className="text-sm text-white/60">Recherche…</p>
               </div>
             ) : results.length === 0 && query.trim() ? (
-              <div className="flex h-52 flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.02] text-center">
-                <Search className="mb-2.5 h-8 w-8 text-muted-foreground/50" />
-                <p className="text-sm text-muted-foreground">Aucun résultat pour « {query} ».</p>
+              <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.03] text-center">
+                <p className="text-sm text-white/60">Aucun résultat pour « {query} ».</p>
               </div>
             ) : results.length === 0 ? (
-              <div className="flex h-44 flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.1] bg-white/[0.015] px-4 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Tape un nom ou clique sur une suggestion ci-dessus.
+              <div className="flex h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-white/14 bg-white/[0.02] px-4 text-center">
+                <p className="text-sm text-white/58">
+                  Tape un nom ou choisis une suggestion ci-dessus.
                 </p>
               </div>
             ) : (
@@ -347,8 +393,8 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                       className={cn(
                         "group relative flex flex-col items-center gap-2 rounded-2xl border p-2 text-left transition-all disabled:cursor-not-allowed disabled:opacity-40",
                         active
-                          ? "border-primary bg-primary/15 ring-1 ring-primary/50"
-                          : "border-white/[0.07] bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.05]",
+                          ? "border-[#f5f0e6] bg-white/[0.12] ring-1 ring-[#f5f0e6]/50"
+                          : "border-white/10 bg-white/[0.03] hover:border-white/28 hover:bg-white/[0.07]",
                       )}
                     >
                       <div
@@ -358,7 +404,7 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                         )}
                       >
                         {noImage ? (
-                          <div className="flex h-full w-full items-center justify-center text-muted-foreground/40">
+                          <div className="flex h-full w-full items-center justify-center text-white/35">
                             <ImageIcon className="h-5 w-5" />
                           </div>
                         ) : (
@@ -370,12 +416,12 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                           />
                         )}
                         {active ? (
-                          <span className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground shadow">
+                          <span className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-[#f5f0e6] text-[#111318] shadow">
                             <Check className="h-3.5 w-3.5" />
                           </span>
                         ) : null}
                       </div>
-                      <p className="w-full truncate px-0.5 text-xs font-medium text-foreground">
+                      <p className="w-full truncate px-0.5 text-xs font-medium text-white/90">
                         {label}
                       </p>
                     </button>
@@ -387,45 +433,70 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
 
           {/* Discord */}
           <div role="tabpanel" className={source === "discord" ? "block" : "hidden"}>
-            <div className="rounded-3xl border border-white/[0.09] bg-background/50 p-7 text-center">
-              {mode === "avatar" && discordAvatarUrl ? (
-                <img
-                  src={discordAvatarUrl}
-                  alt="Avatar Discord"
-                  referrerPolicy="no-referrer"
-                  onError={(event) => {
-                    event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
-                  }}
-                  className="mx-auto mb-4 h-24 w-24 rounded-3xl object-cover ring-2 ring-discord/50 shadow-xl"
-                />
+            <div className="rounded-[24px] border border-white/12 bg-white/[0.04] p-7 text-center">
+              {mode === "avatar" ? (
+                discordAvatarUrl ? (
+                  <img
+                    src={discordAvatarUrl}
+                    alt="Photo de profil Discord"
+                    referrerPolicy="no-referrer"
+                    onError={(event) => {
+                      event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
+                    }}
+                    className="mx-auto mb-4 h-24 w-24 rounded-[22px] object-cover ring-2 ring-white/25 shadow-xl"
+                  />
+                ) : (
+                  <div className="mx-auto mb-4 grid h-20 w-20 place-items-center rounded-[22px] bg-discord/25 text-white">
+                    <DiscordIcon className="h-9 w-9" />
+                  </div>
+                )
+              ) : discordBannerUrl ? (
+                <div className="mx-auto mb-5 h-28 w-full max-w-md overflow-hidden rounded-2xl border border-white/15">
+                  <img
+                    src={discordBannerUrl}
+                    alt="Bannière Discord"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
               ) : (
-                <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-discord/15 text-discord">
-                  <DiscordIcon className="h-7 w-7" />
+                <div
+                  className="mx-auto mb-5 flex h-28 w-full max-w-md items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-[#5865F2]/80 via-[#4752C4]/70 to-[#1e1f3a]"
+                  style={
+                    user?.discordBannerColor ? { background: user.discordBannerColor } : undefined
+                  }
+                >
+                  <DiscordIcon className="h-9 w-9 text-white/90" />
                 </div>
               )}
-              <h3 className="font-serif text-xl font-medium text-foreground">
-                {mode === "avatar" ? "Utiliser ta photo Discord" : "Utiliser ta bannière Discord"}
+
+              <h3 className="font-display text-xl font-bold text-white">
+                {mode === "avatar" ? "Photo de profil Discord" : "Bannière Discord"}
               </h3>
-              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                {mode === "avatar"
-                  ? "Ton avatar restera synchronisé avec ta photo de profil Discord."
-                  : "Ta bannière reprendra l'apparence de ton compte Discord."}
+              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-white/62">
+                {!user
+                  ? "Connecte-toi avec Discord pour utiliser ton image Discord."
+                  : mode === "avatar"
+                    ? "Synchronisée avec ton compte Discord."
+                    : discordBannerUrl
+                      ? "Ta bannière Discord actuelle."
+                      : "Couleur et ambiance de ton profil Discord."}
               </p>
+
               <button
                 type="button"
-                onClick={selectDiscord}
-                disabled={mode === "avatar" && !discordAvatarUrl}
+                onClick={selectDiscordAndApply}
+                disabled={!user}
                 className={cn(
-                  "mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-xs font-semibold transition-all disabled:opacity-40",
-                  (mode === "avatar" && selected.avatarSource === "discord") ||
-                    (mode === "banner" && selected.bannerSource === "discord")
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-discord text-discord-foreground hover:brightness-110",
+                  "mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40",
+                  isDiscordSelected
+                    ? "bg-[#f5f0e6] text-[#111318] hover:bg-white"
+                    : "bg-discord text-white hover:brightness-110",
                 )}
               >
                 <DiscordIcon className="h-4 w-4" />
                 <span>
-                  {mode === "avatar" ? "Sélectionner ma photo Discord" : "Sélectionner Discord"}
+                  {mode === "avatar" ? "Utiliser ma photo Discord" : "Utiliser ma bannière Discord"}
                 </span>
               </button>
             </div>
@@ -436,11 +507,6 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
             role="tabpanel"
             className={source === (mode === "avatar" ? "initial" : "gradient") ? "block" : "hidden"}
           >
-            <p className="mb-4 text-xs text-muted-foreground">
-              {mode === "avatar"
-                ? "Ton initiale s'affichera en serif sur le dégradé choisi."
-                : "Fond dégradé élégant pour l'en-tête de ton profil."}
-            </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {(mode === "avatar" ? AVATAR_GRADIENTS : BANNER_GRADIENTS).map((gradient, i) => {
                 const active = isSelectedGradient(gradient);
@@ -452,13 +518,13 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                     className={cn(
                       "relative h-24 overflow-hidden rounded-2xl border p-1 transition-all",
                       active
-                        ? "border-primary ring-2 ring-primary/50"
-                        : "border-white/[0.1] hover:border-white/30",
+                        ? "border-[#f5f0e6] ring-2 ring-[#f5f0e6]/50"
+                        : "border-white/12 hover:border-white/32",
                     )}
                   >
                     <div className={cn("h-full w-full rounded-xl", gradient)} />
                     {active ? (
-                      <span className="absolute right-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground shadow">
+                      <span className="absolute right-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-[#f5f0e6] text-[#111318] shadow">
                         <Check className="h-3.5 w-3.5" />
                       </span>
                     ) : null}
@@ -470,11 +536,11 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
         </div>
 
         {/* Pied d'action */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] px-5 py-4 sm:px-6">
+        <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] px-6 py-4">
           <button
             type="button"
             onClick={onClose}
-            className="h-11 flex-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-5 text-sm font-medium text-foreground transition-colors hover:bg-white/[0.09] sm:flex-initial"
+            className="h-11 flex-1 rounded-full border border-white/16 bg-white/[0.06] px-5 text-xs font-medium text-white/90 transition-colors hover:bg-white/[0.12] sm:flex-initial"
           >
             Annuler
           </button>
@@ -482,12 +548,13 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
             type="button"
             onClick={confirm}
             disabled={!hasSelection()}
-            className="nx-gradient-btn h-11 flex-1 rounded-full px-6 text-sm font-semibold disabled:opacity-40 sm:flex-initial"
+            className="h-11 flex-1 rounded-full bg-[#f5f0e6] px-6 text-xs font-semibold text-[#111318] shadow-[0_12px_28px_-10px_rgba(0,0,0,0.55)] transition-all hover:bg-white disabled:opacity-40 sm:flex-initial"
           >
-            Valider ce choix
+            Valider
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -5,14 +5,17 @@ import { useAuth } from "@/lib/auth";
 import { useThemePreferences } from "@/lib/theme";
 import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
 import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
+import type { AdminFeatureValue } from "@/lib/admin-features";
 import { AdminSimpleInterface } from "@/components/admin/AdminSimpleInterface";
 import type {
-  AdminBotsStatePayload,
+  AdminConfigState,
   AdminRole,
+  AdminUserDetails,
   AdminUserRow,
   AnalyticsPayload,
+  AuditEntry,
+  BanShieldRecord,
   HealthPayload,
-  ModerationBotStatePayload,
   SiteActivityLogEntry,
   SiteStatusState,
   StatsPayload,
@@ -36,19 +39,20 @@ export function AdminDashboardShell() {
 
   const [stats, setStats] = useState<StatsPayload | null>(null);
   const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState<7 | 30 | 90>(30);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [siteStatus, setSiteStatus] = useState<SiteStatusState>(INITIAL_SITE_STATUS);
-  const [moderation, setModeration] = useState<ModerationBotStatePayload | null>(null);
-  const [bots, setBots] = useState<AdminBotsStatePayload | null>(null);
+  const [bans, setBans] = useState<BanShieldRecord[]>([]);
+  const [config, setConfig] = useState<AdminConfigState | null>(null);
   const [siteLogs, setSiteLogs] = useState<SiteActivityLogEntry[]>([]);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
 
   const [refreshing, setRefreshing] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
   const [checkingHealth, setCheckingHealth] = useState(false);
-  const [scanningModeration, setScanningModeration] = useState(false);
-  const [runningBots, setRunningBots] = useState(false);
-  const [busyAlertId, setBusyAlertId] = useState<string | null>(null);
+  const [savingConfigKey, setSavingConfigKey] = useState<string | null>(null);
+  const [applyingPreset, setApplyingPreset] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -72,8 +76,8 @@ export function AdminDashboardShell() {
     }
   }, []);
 
-  const fetchAnalytics = useCallback(async () => {
-    const res = await fetch("/api/admin/analytics?days=30", {
+  const fetchAnalytics = useCallback(async (days: 7 | 30 | 90 = 30) => {
+    const res = await fetch(`/api/admin/analytics?days=${days}`, {
       credentials: "include",
       cache: "no-store",
     });
@@ -121,24 +125,36 @@ export function AdminDashboardShell() {
     }
   }, []);
 
-  const fetchModeration = useCallback(async () => {
-    const res = await fetch("/api/admin/moderation", { credentials: "include", cache: "no-store" });
+  const fetchBans = useCallback(async () => {
+    const res = await fetch("/api/admin/bans", { credentials: "include", cache: "no-store" });
     if (res.ok) {
-      const data = (await res.json()) as ModerationBotStatePayload & { ok: boolean };
-      if (data.ok) setModeration(data);
+      const data = (await res.json()) as { ok: boolean; records?: BanShieldRecord[] };
+      if (data.ok && Array.isArray(data.records)) setBans(data.records);
     }
   }, []);
 
-  const fetchBots = useCallback(async () => {
-    const res = await fetch("/api/admin/bots", { credentials: "include", cache: "no-store" });
+  const fetchConfig = useCallback(async () => {
+    const res = await fetch("/api/admin/config", { credentials: "include", cache: "no-store" });
     if (res.ok) {
-      const data = (await res.json()) as AdminBotsStatePayload & { ok: boolean };
-      if (data.ok) setBots(data);
+      const data = (await res.json()) as AdminConfigState & { ok: boolean };
+      if (data.ok) {
+        setConfig({
+          totalFeatures: data.totalFeatures,
+          values: data.values,
+          modifiedCount: data.modifiedCount,
+          preset: data.preset,
+          updatedAt: data.updatedAt,
+          updatedBy: data.updatedBy,
+          ...(data.storage !== undefined ? { storage: data.storage } : {}),
+          ...(data.persisted !== undefined ? { persisted: data.persisted } : {}),
+          ...(data.storageError !== undefined ? { storageError: data.storageError } : {}),
+        });
+      }
     }
   }, []);
 
   const fetchSiteLogs = useCallback(async () => {
-    const res = await fetch("/api/admin/logs?limit=100", {
+    const res = await fetch("/api/admin/logs?limit=150", {
       credentials: "include",
       cache: "no-store",
     });
@@ -148,27 +164,41 @@ export function AdminDashboardShell() {
     }
   }, []);
 
+  const fetchAudit = useCallback(async () => {
+    const res = await fetch("/api/admin/audit?limit=150", {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { ok: boolean; entries?: AuditEntry[] };
+      if (data.ok && Array.isArray(data.entries)) setAuditEntries(data.entries);
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
       await Promise.allSettled([
         fetchStats(),
-        fetchAnalytics(),
+        fetchAnalytics(analyticsDays),
         fetchUsers(),
         fetchHealth(false),
         fetchSiteStatus(),
-        fetchModeration(),
-        fetchBots(),
+        fetchBans(),
+        fetchConfig(),
         fetchSiteLogs(),
+        fetchAudit(),
       ]);
     } finally {
       setRefreshing(false);
     }
   }, [
+    analyticsDays,
     fetchAnalytics,
-    fetchBots,
+    fetchAudit,
+    fetchBans,
+    fetchConfig,
     fetchHealth,
-    fetchModeration,
     fetchSiteLogs,
     fetchSiteStatus,
     fetchStats,
@@ -179,6 +209,14 @@ export function AdminDashboardShell() {
     if (!user?.canAccessAdmin) return;
     void refreshAll();
   }, [refreshAll, user?.canAccessAdmin]);
+
+  const handleChangeAnalyticsDays = useCallback(
+    (days: 7 | 30 | 90) => {
+      setAnalyticsDays(days);
+      void fetchAnalytics(days);
+    },
+    [fetchAnalytics],
+  );
 
   const handleSaveSiteStatus = useCallback(
     async (override: Partial<SiteStatusState>) => {
@@ -205,11 +243,12 @@ export function AdminDashboardShell() {
           window.dispatchEvent(new CustomEvent("nocturia:site-config-updated"));
         }
         notify(next.isLocked ? "Site verrouillé." : "Site ouvert.");
+        void fetchAudit();
       } finally {
         setSavingSite(false);
       }
     },
-    [notify, siteStatus],
+    [fetchAudit, notify, siteStatus],
   );
 
   const handleChangeRole = useCallback(
@@ -228,8 +267,9 @@ export function AdminDashboardShell() {
       notify(`Rôle de ${target.username} mis à jour.`);
       void fetchUsers();
       void fetchStats();
+      void fetchAudit();
     },
-    [fetchStats, fetchUsers, notify],
+    [fetchAudit, fetchStats, fetchUsers, notify],
   );
 
   const handleModerateUser = useCallback(
@@ -268,125 +308,194 @@ export function AdminDashboardShell() {
       );
       void fetchUsers();
       void fetchStats();
+      void fetchBans();
+      void fetchAudit();
     },
-    [fetchStats, fetchUsers, notify],
+    [fetchAudit, fetchBans, fetchStats, fetchUsers, notify],
   );
 
-  const handleScanModeration = useCallback(async () => {
-    setScanningModeration(true);
-    try {
-      const res = await fetch("/api/admin/moderation/scan", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const data = (await res.json()) as ModerationBotStatePayload & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Analyse impossible.", "error");
-        return;
+  const handleInspectUser = useCallback(
+    async (discordId: string): Promise<AdminUserDetails | null> => {
+      try {
+        const res = await fetch(
+          `/api/admin/user-details?discordId=${encodeURIComponent(discordId)}`,
+          { credentials: "include", cache: "no-store" },
+        );
+        const data = (await res.json()) as AdminUserDetails & { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible de charger la fiche membre.", "error");
+          return null;
+        }
+        return data;
+      } catch {
+        notify("Erreur réseau lors du chargement de la fiche.", "error");
+        return null;
       }
-      setModeration(data);
-      notify("Analyse terminée.");
-    } finally {
-      setScanningModeration(false);
-    }
-  }, [notify]);
-
-  const handleToggleModerationEnabled = useCallback(
-    async (enabled: boolean) => {
-      const res = await fetch("/api/admin/moderation/config", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled }),
-      });
-      const data = (await res.json()) as ModerationBotStatePayload & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Mise à jour refusée.", "error");
-        return;
-      }
-      setModeration(data);
-      notify(enabled ? "Modération activée." : "Modération désactivée.");
     },
     [notify],
   );
 
-  const handleModerationAlertAction = useCallback(
-    async (alertId: string, action: "resolve" | "false_positive") => {
-      setBusyAlertId(alertId);
+  const handleAddBanShield = useCallback(
+    async (payload: {
+      ip?: string;
+      discordId?: string;
+      reason: string;
+      durationHours?: number | null;
+    }) => {
+      const res = await fetch("/api/admin/bans", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        records?: BanShieldRecord[];
+      };
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Impossible d'ajouter ce bannissement.", "error");
+        return false;
+      }
+      if (Array.isArray(data.records)) setBans(data.records);
+      notify("Règle de bannissement enregistrée.");
+      void fetchUsers();
+      void fetchAudit();
+      return true;
+    },
+    [fetchAudit, fetchUsers, notify],
+  );
+
+  const handleLiftBanShield = useCallback(
+    async (recordId: string) => {
+      const res = await fetch("/api/admin/bans/lift", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recordId }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        records?: BanShieldRecord[];
+      };
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Impossible de lever ce bannissement.", "error");
+        return;
+      }
+      if (Array.isArray(data.records)) {
+        setBans(data.records);
+      } else {
+        setBans((prev) => prev.filter((r) => r.id !== recordId));
+      }
+      notify("Bannissement levé.");
+      void fetchUsers();
+      void fetchAudit();
+    },
+    [fetchAudit, fetchUsers, notify],
+  );
+
+  const handleUpdateConfig = useCallback(
+    async (key: string, value: AdminFeatureValue) => {
+      setSavingConfigKey(key);
       try {
-        const res = await fetch("/api/admin/moderation/alerts/action", {
+        const res = await fetch("/api/admin/config", {
+          method: "PUT",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ patch: { [key]: value } }),
+        });
+        const data = (await res.json()) as AdminConfigState & { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Impossible d'enregistrer ce réglage.", "error");
+          return;
+        }
+        setConfig((prev) => ({
+          totalFeatures: prev?.totalFeatures ?? 300,
+          values: data.values,
+          modifiedCount: data.modifiedCount,
+          preset: data.preset,
+          updatedAt: data.updatedAt,
+          updatedBy: data.updatedBy,
+          ...(data.storage !== undefined ? { storage: data.storage } : {}),
+          ...(data.persisted !== undefined ? { persisted: data.persisted } : {}),
+          ...(data.storageError !== undefined ? { storageError: data.storageError } : {}),
+        }));
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("nocturia:site-config-updated"));
+        }
+        notify("Réglage enregistré.");
+      } finally {
+        setSavingConfigKey(null);
+      }
+    },
+    [notify],
+  );
+
+  const handleApplyPreset = useCallback(
+    async (presetId: string) => {
+      setApplyingPreset(true);
+      try {
+        const res = await fetch("/api/admin/config/preset", {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ alertId, action }),
+          body: JSON.stringify({ presetId }),
         });
-        const data = (await res.json()) as ModerationBotStatePayload & {
-          ok?: boolean;
-          error?: string;
-        };
+        const data = (await res.json()) as AdminConfigState & { ok?: boolean; error?: string };
         if (!res.ok || !data.ok) {
-          notify(data.error || "Action refusée.", "error");
+          notify(data.error || "Impossible d'appliquer ce profil.", "error");
           return;
         }
-        setModeration(data);
-        notify(action === "resolve" ? "Alerte résolue." : "Alerte ignorée.");
+        setConfig((prev) => ({
+          totalFeatures: prev?.totalFeatures ?? 300,
+          values: data.values,
+          modifiedCount: data.modifiedCount,
+          preset: data.preset,
+          updatedAt: data.updatedAt,
+          updatedBy: data.updatedBy,
+          ...(data.storage !== undefined ? { storage: data.storage } : {}),
+          ...(data.persisted !== undefined ? { persisted: data.persisted } : {}),
+          ...(data.storageError !== undefined ? { storageError: data.storageError } : {}),
+        }));
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("nocturia:site-config-updated"));
+        }
+        notify(
+          presetId === "defaults"
+            ? "Réglages réinitialisés aux valeurs d'origine."
+            : "Profil de configuration appliqué.",
+        );
+        void fetchAudit();
       } finally {
-        setBusyAlertId(null);
+        setApplyingPreset(false);
       }
     },
-    [notify],
+    [fetchAudit, notify],
   );
 
-  const handleUnsuspendModeration = useCallback(
-    async (discordId: string) => {
-      const res = await fetch("/api/admin/moderation/unsuspend", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ discordId }),
-      });
-      const data = (await res.json()) as ModerationBotStatePayload & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Impossible de lever la suspension.", "error");
-        return;
-      }
-      setModeration(data);
-      notify("Suspension levée.");
-    },
-    [notify],
-  );
-
-  const handleRunBots = useCallback(async () => {
-    setRunningBots(true);
-    try {
-      const res = await fetch("/api/admin/bots/run", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ botId: "all" }),
-      });
-      const data = (await res.json()) as AdminBotsStatePayload & { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Vérification impossible.", "error");
-        return;
-      }
-      setBots(data);
-      notify("Vérifications terminées.");
-    } finally {
-      setRunningBots(false);
+  const handleClearLogs = useCallback(async () => {
+    const res = await fetch("/api/admin/logs", { method: "DELETE", credentials: "include" });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (!res.ok || !data.ok) {
+      notify(data.error || "Impossible de vider les logs.", "error");
+      return;
     }
-  }, [notify]);
+    setSiteLogs([]);
+    notify("Logs du site vidés.");
+    void fetchAudit();
+  }, [fetchAudit, notify]);
+
+  const handleClearAudit = useCallback(async () => {
+    const res = await fetch("/api/admin/audit", { method: "DELETE", credentials: "include" });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (!res.ok || !data.ok) {
+      notify(data.error || "Impossible de vider le journal d'audit.", "error");
+      return;
+    }
+    notify("Journal d'audit vidé.");
+    void fetchAudit();
+  }, [fetchAudit, notify]);
 
   if (authLoading) {
     return (
@@ -421,7 +530,7 @@ export function AdminDashboardShell() {
             "w-full max-w-md rounded-[26px] border p-8 text-center backdrop-blur-xl",
             isLightTheme
               ? "border-black/10 bg-white/80"
-              : "border-white/14 bg-white/[0.05] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.72)]",
+              : "border-white/16 bg-white/[0.06] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.72)]",
           )}
         >
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-white/16 bg-white/[0.08] text-white">
@@ -473,39 +582,44 @@ export function AdminDashboardShell() {
         currentUserRole={user.role ?? "staff"}
         stats={stats}
         analytics={analytics}
+        analyticsDays={analyticsDays}
         users={users}
         health={health}
         siteStatus={siteStatus}
-        moderation={moderation}
-        bots={bots}
+        bans={bans}
+        config={config}
         siteLogs={siteLogs}
+        auditEntries={auditEntries}
         refreshing={refreshing}
         savingSite={savingSite}
         checkingHealth={checkingHealth}
-        scanningModeration={scanningModeration}
-        runningBots={runningBots}
-        busyAlertId={busyAlertId}
+        savingConfigKey={savingConfigKey}
+        applyingPreset={applyingPreset}
         onRefreshAll={() => void refreshAll()}
+        onChangeAnalyticsDays={handleChangeAnalyticsDays}
         onTestHealth={() => void fetchHealth(true)}
         onSaveSiteStatus={handleSaveSiteStatus}
         onChangeRole={handleChangeRole}
         onModerateUser={handleModerateUser}
-        onScanModeration={handleScanModeration}
-        onToggleModerationEnabled={handleToggleModerationEnabled}
-        onModerationAlertAction={handleModerationAlertAction}
-        onUnsuspendModeration={handleUnsuspendModeration}
-        onRunBots={handleRunBots}
+        onInspectUser={handleInspectUser}
+        onAddBanShield={handleAddBanShield}
+        onLiftBanShield={handleLiftBanShield}
+        onUpdateConfig={handleUpdateConfig}
+        onApplyPreset={handleApplyPreset}
         onRefreshLogs={() => void fetchSiteLogs()}
+        onClearLogs={() => void handleClearLogs()}
+        onRefreshAudit={() => void fetchAudit()}
+        onClearAudit={() => void handleClearAudit()}
       />
 
       {toast ? (
         <div
           role="status"
           className={cn(
-            "fixed bottom-6 right-6 z-50 rounded-full border px-5 py-2.5 text-xs font-medium backdrop-blur-xl shadow-2xl",
+            "fixed bottom-6 right-6 z-50 rounded-full border px-5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-2xl",
             toast.tone === "error"
-              ? "border-rose-400/35 bg-rose-950/90 text-rose-100"
-              : "border-white/18 bg-[#121622]/92 text-white",
+              ? "border-rose-400/35 bg-rose-950/85 text-rose-100"
+              : "border-white/20 bg-[#121624]/82 text-white",
           )}
         >
           {toast.text}

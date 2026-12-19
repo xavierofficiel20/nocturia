@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { buildDiscordAvatarUrl } from "./discord-avatar";
+import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "./discord-avatar";
 import { getDeviceFingerprint } from "./device-fingerprint";
 import { clearLocalContentSuspension } from "./content-suspension";
 
@@ -32,11 +32,14 @@ export interface ShieldBanState {
 interface UserProfile {
   id: string; // discord_id
   discordAvatarUrl: string | null;
+  discordBannerUrl?: string | null;
+  discordBannerColor?: string | null;
   discordUsername: string | null;
   discordId?: string | undefined;
   username?: string;
   globalName?: string | null;
   avatar?: string | null;
+  banner?: string | null;
   role?: "founder" | "staff" | "user";
   canAccessAdmin?: boolean;
   isBanned?: boolean;
@@ -192,6 +195,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             discordId?: string;
             id?: string;
             avatar?: string | null;
+            banner?: string | null;
+            bannerColor?: string | null;
             username?: string;
             role?: "founder" | "staff" | "user";
             canAccessAdmin?: boolean;
@@ -204,15 +209,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!userBanned && !shieldBanned) {
             clearLocalContentSuspension();
           }
+          const resolvedDiscordId = String(raw.discordId ?? raw.id ?? "");
+          const resolvedAvatar = typeof raw.avatar === "string" ? raw.avatar : null;
+          const resolvedBanner = typeof raw.banner === "string" ? raw.banner : null;
           setUser({
-            id: String(raw.discordId ?? raw.id ?? ""),
-            discordAvatarUrl: buildDiscordAvatarUrl(
-              raw.discordId ?? raw.id,
-              typeof raw.avatar === "string" ? raw.avatar : null,
-              256,
-            ),
+            id: resolvedDiscordId,
+            discordAvatarUrl: buildDiscordAvatarUrl(resolvedDiscordId, resolvedAvatar, 256),
+            discordBannerUrl: buildDiscordBannerUrl(resolvedDiscordId, resolvedBanner, 1024),
+            discordBannerColor: typeof raw.bannerColor === "string" ? raw.bannerColor : null,
             discordUsername: typeof raw.username === "string" ? raw.username : null,
-            discordId: raw.discordId ?? raw.id,
+            discordId: resolvedDiscordId,
+            avatar: resolvedAvatar,
+            banner: resolvedBanner,
             role: raw.role === "founder" || raw.role === "staff" ? raw.role : "user",
             canAccessAdmin: Boolean(raw.canAccessAdmin),
             isBanned: userBanned,

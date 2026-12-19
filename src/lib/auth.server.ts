@@ -7,7 +7,7 @@
 
 import { createHmac, timingSafeEqual } from "crypto";
 import { getOptionalSupabaseServer } from "./supabase.server";
-import { buildDiscordAvatarUrl } from "./discord-avatar";
+import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "./discord-avatar";
 import { isTimedSuspensionExpired } from "./moderation-bot";
 
 /* ------------------------------------------------------------------ */
@@ -36,6 +36,8 @@ export interface DiscordUser {
   username: string;
   global_name: string | null;
   avatar: string | null;
+  banner?: string | null;
+  banner_color?: string | null;
   verified: boolean;
   locale: string;
   mfa_enabled: boolean;
@@ -46,6 +48,8 @@ export interface SessionPayload {
   username: string;
   globalName: string | null;
   avatar: string | null;
+  banner?: string | null;
+  bannerColor?: string | null;
   iat: number; // issued at (unix milliseconds)
   exp: number; // expires at (unix seconds)
   role?: "founder" | "staff" | "user";
@@ -272,11 +276,14 @@ export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser
 export function createSessionCookie(user: DiscordUser): string {
   const now = Math.floor(Date.now() / 1000);
   const avatarUrl = buildDiscordAvatarUrl(user.id, user.avatar, 256);
+  const bannerUrl = buildDiscordBannerUrl(user.id, user.banner, 1024);
   const payload: SessionPayload = {
     discordId: user.id,
     username: user.username,
     globalName: user.global_name,
     avatar: avatarUrl,
+    banner: bannerUrl,
+    bannerColor: user.banner_color ?? null,
     iat: now * 1000,
     exp: now + SESSION_TTL_SECONDS,
   };

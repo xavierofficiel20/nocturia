@@ -1,7 +1,11 @@
+import { useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Database, Film, Mail, Server, Sparkles } from "lucide-react";
-import { PageHeader } from "@/components/nocturia/PageHeader";
+import { Mail } from "lucide-react";
+import { useThemePreferences } from "@/lib/theme";
+import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
+import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
 import { buildPublicPageHead } from "@/lib/seo";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/mentions-legales")({
   head: () =>
@@ -18,104 +22,148 @@ export const Route = createFileRoute("/mentions-legales")({
   component: MentionsLegales,
 });
 
-const sections = [
+const SECTIONS = [
   {
-    icon: Sparkles,
     title: "Présentation du projet",
-    content: [
-      "Nocturia est un projet communautaire indépendant consacré à la découverte et au suivi d'animés. Il propose une interface de catalogue, des sélections de saison, des classements, une liste personnelle de démonstration ainsi que des fiches descriptives.",
-      "Le service est fourni à titre gratuit et non commercial. Nocturia n'est ni une plateforme de streaming officielle, ni un service de production, de diffusion ou de commercialisation d'animés.",
-      "Le projet est conçu et maintenu par une équipe de contributeurs. La présentation visuelle, les textes de l'interface et les fonctionnalités applicatives sont conçus dans un but communautaire et non commercial.",
+    paragraphs: [
+      "Nocturia est un projet communautaire indépendant consacré à la découverte et au suivi d'animés. Le service est gratuit et non commercial.",
+      "L'interface, l'organisation du catalogue et les textes propres au projet sont maintenus par l'équipe Nocturia.",
     ],
   },
   {
-    icon: Server,
     title: "Hébergement",
-    content: [
-      "L'hébergement technique de la version publique du site est assuré par le prestataire d'infrastructure cloud utilisé pour son déploiement. Les éléments techniques liés à cet hébergement peuvent être communiqués à toute personne qui en fait la demande via l'adresse de contact officielle.",
-      "Le projet ne dispose pas d'un service d'hébergement de contenus vidéo. Les pages sont servies à partir de l'infrastructure de déploiement du site et les informations catalogue sont récupérées auprès d'API publiques.",
-      "L'adresse de contact officielle pour toute demande relative à l'hébergement est : nocturia.contact.professionel@gmail.com.",
+    paragraphs: [
+      "L'hébergement technique du site est assuré par l'infrastructure cloud utilisée pour son déploiement. Aucun fichier vidéo d'animé n'est hébergé sur les serveurs de Nocturia.",
     ],
   },
   {
-    icon: Database,
     title: "Propriété intellectuelle et sources",
-    content: [
-      "Les métadonnées relatives aux animés — notamment les titres, synopsis, genres, dates, visuels de couverture, bannières, notes et liens de bande-annonce — proviennent d'API publiques comme AniList. Elles restent la propriété de leurs détenteurs respectifs et ne sont utilisées qu'à des fins d'information et de présentation.",
-      "Les logos, noms d'animés, visuels de couverture et autres éléments liés aux œuvres restent la propriété de leurs ayants droit. Aucune assertion de propriété n'est formulée sur ces contenus.",
-      "Aucun fichier vidéo d'un animé n'est hébergé sur les serveurs de Nocturia. Lorsque le site affiche une bande-annonce, celle-ci est intégrée depuis YouTube ou Dailymotion dans un cadre tiers et reste soumise aux conditions de ces plateformes.",
+    paragraphs: [
+      "Les métadonnées relatives aux animés (titres, synopsis, genres, visuels de couverture, bannières et notes) proviennent d'API publiques comme AniList et restent la propriété exclusive de leurs ayants droit respectifs.",
+      "Les bandes-annonces intégrées proviennent de plateformes tierces (YouTube, Dailymotion) et restent soumises à leurs conditions propres.",
     ],
   },
   {
-    icon: Film,
     title: "Contenus de l'interface",
-    content: [
-      "Les textes rédigés pour Nocturia, les choix graphismes, les icônes, l'organisation de l'interface et le code du projet sont protégés par le droit de la propriété intellectuelle. Ils peuvent être consultés et réutilisés dans le respect de leur licence.",
-      "Toute reproduction non autorisée, représentation publique ou adaptation de ces éléments sans autorisation préalable est interdite, sauf disposition légale contraire.",
+    paragraphs: [
+      "L'identité visuelle, les textes de l'interface et le code du projet Nocturia sont protégés par le droit de la propriété intellectuelle. Toute reproduction non autorisée est interdite.",
     ],
   },
 ];
 
 function MentionsLegales() {
+  const { preferences } = useThemePreferences();
+  const isLightTheme = preferences.theme === "kaze";
+  const accentHex = resolveSettingsAccentHex(preferences.theme, preferences.customAccent);
+  const atmospheric = useMemo(() => buildAnimeAtmosphericPalette(accentHex), [accentHex]);
+
   return (
-    <div className="pb-10">
-      <PageHeader eyebrow="Informations légales" title="Mentions légales">
-        Les informations relatives au projet, à son hébergement et à l'utilisation des contenus
-        externes.
-      </PageHeader>
+    <div
+      data-testid="mentions-legales-page"
+      className="relative isolate min-h-screen overflow-x-clip pb-28"
+      style={isLightTheme ? undefined : { background: atmospheric.pageGradient }}
+    >
+      {!isLightTheme ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        >
+          <div
+            className="absolute -top-32 left-[-8%] h-[580px] w-[720px] rounded-full blur-[140px]"
+            style={{ background: atmospheric.topGlowRgba }}
+          />
+          <div
+            className="absolute bottom-[-8%] right-[-6%] h-[500px] w-[660px] rounded-full blur-[150px]"
+            style={{ background: atmospheric.bottomGlowRgba }}
+          />
+          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-background via-background/70 to-transparent" />
+        </div>
+      ) : null}
 
-      <div className="mx-auto max-w-4xl space-y-5 px-5 sm:px-10">
-        <section className="glass rounded-3xl p-6 sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Nocturia</p>
-              <p className="mt-1 text-sm text-muted-foreground">Projet communautaire indépendant</p>
-            </div>
-            <p className="text-xs text-muted-foreground">Mise à jour : 29 novembre 2026</p>
-          </div>
-          <p className="mt-5 text-sm leading-7 text-muted-foreground">
-            La présente page décrit l'identité éditoriale, l'hébergement, les sources de données et
-            la politique de propriété intellectuelle du service. L'utilisation du site est également
-            régie par les conditions générales d'utilisation.
+      <div className="mx-auto w-full max-w-4xl px-4 pt-28 sm:px-8 sm:pt-32">
+        <header className="pb-8">
+          <h1
+            className={cn(
+              "font-display text-4xl font-bold leading-[1.04] tracking-[-0.03em] sm:text-5xl",
+              isLightTheme ? "text-foreground" : "text-white",
+            )}
+          >
+            Mentions légales
+          </h1>
+          <p
+            className={cn(
+              "mt-3 font-mono text-xs",
+              isLightTheme ? "text-muted-foreground" : "text-white/58",
+            )}
+          >
+            Nocturia · Projet communautaire indépendant · 29 novembre 2026
           </p>
-        </section>
+        </header>
 
-        {sections.map(({ icon: Icon, title, content }) => (
-          <section key={title} className="glass rounded-3xl p-6 sm:p-8">
-            <div className="flex items-start gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
-                <Icon className="h-5 w-5" />
-              </span>
-              <h2 className="pt-1.5 text-xl font-bold tracking-tight">{title}</h2>
-            </div>
-            <div className="mt-5 space-y-4 text-sm leading-7 text-muted-foreground">
-              {content.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
-          </section>
-        ))}
-
-        <section className="glass rounded-3xl p-6 sm:p-8">
-          <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
-              <Mail className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-xl font-bold tracking-tight">Contact officiel</h2>
-              <p className="mt-3 text-sm leading-7 text-muted-foreground">
-                Pour toute question relative au projet, à l'hébergement, aux métadonnées, à la
-                propriété intellectuelle ou à un signalement, utilise l'adresse suivante :
-              </p>
-              <a
-                href="mailto:nocturia.contact.professionel@gmail.com"
-                className="mt-4 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
+        <article
+          className={cn(
+            "overflow-hidden rounded-[26px] border backdrop-blur-xl divide-y",
+            isLightTheme
+              ? "border-black/10 bg-white/80 divide-black/[0.07]"
+              : "border-white/11 bg-white/[0.045] divide-white/[0.08] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.72)]",
+          )}
+        >
+          {SECTIONS.map((section) => (
+            <section key={section.title} className="p-6 sm:p-8">
+              <h2
+                className={cn(
+                  "font-display text-xl font-bold tracking-[-0.02em]",
+                  isLightTheme ? "text-foreground" : "text-white",
+                )}
               >
-                nocturia.contact.professionel@gmail.com
-              </a>
+                {section.title}
+              </h2>
+              <div
+                className={cn(
+                  "mt-3.5 space-y-3 text-sm leading-7",
+                  isLightTheme ? "text-muted-foreground" : "text-white/70",
+                )}
+              >
+                {section.paragraphs.map((p) => (
+                  <p key={p}>{p}</p>
+                ))}
+              </div>
+            </section>
+          ))}
+
+          <section className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <div>
+              <h2
+                className={cn(
+                  "font-display text-xl font-bold tracking-[-0.02em]",
+                  isLightTheme ? "text-foreground" : "text-white",
+                )}
+              >
+                Contact officiel
+              </h2>
+              <p
+                className={cn(
+                  "mt-1 text-sm",
+                  isLightTheme ? "text-muted-foreground" : "text-white/65",
+                )}
+              >
+                Hébergement, propriété intellectuelle ou signalement.
+              </p>
             </div>
-          </div>
-        </section>
+            <a
+              href="mailto:nocturia.contact.professionel@gmail.com"
+              className={cn(
+                "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full px-5 text-xs font-semibold transition-all active:scale-[0.97]",
+                isLightTheme
+                  ? "bg-foreground text-background hover:bg-foreground/90"
+                  : "bg-[#f5f0e6] text-[#111318] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.55)] hover:bg-white",
+              )}
+            >
+              <Mail className="h-3.5 w-3.5" />
+              <span>nocturia.contact.professionel@gmail.com</span>
+            </a>
+          </section>
+        </article>
       </div>
     </div>
   );

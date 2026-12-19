@@ -1,81 +1,72 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowLeft,
-  Award,
-  Bookmark,
-  Check,
-  Flame,
-  FolderHeart,
-  FolderPlus,
-  Pin,
-  Play,
-  Share2,
-} from "lucide-react";
+import { ArrowLeft, Check, Share2 } from "lucide-react";
+import type { Media } from "@/lib/anilist";
+import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
-import { TasteCompatibilityCard } from "@/components/nocturia/TasteCompatibilityCard";
 import type { PublicProfileData } from "@/lib/community-hub.routes";
-import { useAllAnimeNotes } from "@/lib/anime-notes";
 import { useAuth } from "@/lib/auth";
 import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
-import {
-  BADGE_RARITY_META,
-  computeNocturiaBadges,
-  createCollection,
-  getPlayerRank,
-  useNocturiaExtras,
-} from "@/lib/nocturia-extras";
 import { useProfile } from "@/lib/profiles";
-import { buildAnimeSlugParam, buildPublicPageHead } from "@/lib/seo";
-import {
-  computeTasteCompatibility,
-  resolvePinnedTopFive,
-  type TasteEntry,
-} from "@/lib/taste-compatibility";
+import { useThemePreferences } from "@/lib/theme";
+import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
+import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
+import { buildPublicPageHead } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/membre/$id")({
   head: ({ params }) =>
     buildPublicPageHead({
       title: "Profil Membre — Nocturia",
-      description:
-        "Découvre la liste d'animés, les badges et les statistiques d'un membre Nocturia.",
+      description: "Découvre la liste d'animés et le profil d'un membre Nocturia.",
       path: `/membre/${params.id}`,
       type: "profile",
     }),
   component: MembrePublicPage,
 });
 
+const DEFAULT_GRADIENT = "bg-gradient-to-br from-primary via-purple-700 to-indigo-950";
+
+function toMedia(item: { animeId: number; title: string; coverImage: string | null }): Media {
+  return {
+    id: item.animeId,
+    title: { romaji: item.title, english: null, native: null, userPreferred: item.title },
+    coverImage: { extraLarge: item.coverImage, large: item.coverImage, color: null },
+    bannerImage: null,
+    averageScore: null,
+    genres: [],
+    seasonYear: null,
+    season: null,
+    format: null,
+    episodes: null,
+    status: null,
+    description: null,
+    popularity: null,
+    trailer: null,
+    studios: null,
+    nextAiringEpisode: null,
+  };
+}
+
 function MembrePublicPage() {
   const { id } = Route.useParams();
   const { activeProfile, watchList } = useProfile();
   const { user } = useAuth();
-  const extras = useNocturiaExtras();
-  const allNotes = useAllAnimeNotes();
-
+  const { preferences } = useThemePreferences();
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [clonedCollectionIds, setClonedCollectionIds] = useState<Record<string, boolean>>({});
+
+  const isLightTheme = preferences.theme === "kaze";
+  const accentHex = resolveSettingsAccentHex(preferences.theme, preferences.customAccent);
+  const atmospheric = useMemo(() => buildAnimeAtmosphericPalette(accentHex), [accentHex]);
 
   const isLocalOwner = Boolean(
     (activeProfile && activeProfile.id === id) || (user && user.discordId === id),
   );
 
-  const localFallbackProfile: PublicProfileData | null = useMemo(() => {
+  const localFallbackProfile = useMemo(() => {
     if (!isLocalOwner || !activeProfile) return null;
-    const episodesWatched = watchList.reduce((sum, e) => sum + e.episode, 0);
-    const rank = getPlayerRank(extras.gameStats.totalXp);
-    const badges = computeNocturiaBadges({
-      watchListCount: watchList.length,
-      episodesWatched,
-      notesCount: Object.keys(allNotes).length,
-      extras,
-    });
-    const unlocked = badges.filter((b) => b.unlocked);
-    const highest = unlocked.sort(
-      (a, b) => BADGE_RARITY_META[b.rarity].order - BADGE_RARITY_META[a.rarity].order,
-    )[0]?.rarity;
-
+    const episodesWatched = watchList.reduce((sum, e) => sum + Math.max(0, e.episode), 0);
     const avatarUrl =
       activeProfile.avatarSource === "anilist"
         ? activeProfile.avatarUrl
@@ -86,81 +77,24 @@ function MembrePublicPage() {
           : null;
     const bannerUrl = activeProfile.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
 
-    let localPinnedIds: number[] = [];
-    if (typeof window !== "undefined") {
-      try {
-        const raw =
-          window.localStorage.getItem(`nocturia:pinned-top5:${activeProfile.id}`) ??
-          window.localStorage.getItem(`nocturia:pinned-top4:${activeProfile.id}`) ??
-          "[]";
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          localPinnedIds = parsed.filter((n): n is number => typeof n === "number").slice(0, 5);
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    const localTasteItems: TasteEntry[] = watchList.map((e) => ({
-      animeId: e.animeId,
-      title: e.title,
-      coverImage: e.coverImage,
-      status: e.status,
-      isFavorite: e.isFavorite,
-      episode: e.episode,
-    }));
-
-    const localPinnedTop5 = resolvePinnedTopFive(localPinnedIds, localTasteItems, {
-      fallbackToFavorites: true,
-    }).map(({ animeId, title, coverImage, status, isFavorite }) => ({
-      animeId,
-      title,
-      coverImage,
-      status,
-      isFavorite,
-    }));
-
     return {
-      profileId: activeProfile.id,
       displayName: activeProfile.name,
       bio: activeProfile.bio ?? "",
       avatarUrl,
       bannerUrl,
-      accentGradient: activeProfile.accentGradient,
-      joinedAt: new Date(activeProfile.createdAt || Date.now()).toISOString(),
-      rankLevel: rank.level,
-      maxRank: rank.maxLevel,
-      rankLabel: rank.label,
-      rankColor: rank.tierColor,
-      totalXp: extras.gameStats.totalXp,
-      gamesPlayed: extras.gameStats.gamesPlayed,
-      bestStreak: extras.gameStats.bestStreak,
-      bestScores: extras.gameStats.bestScores,
+      accentGradient: activeProfile.accentGradient || DEFAULT_GRADIENT,
       watchListCount: watchList.length,
       episodesWatched,
-      unlockedBadgesCount: unlocked.length,
-      totalBadgesCount: badges.length,
-      highestRarityLabel: highest ? BADGE_RARITY_META[highest].label : null,
-      topShowcase: [...watchList]
+      showcase: [...watchList]
         .sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || b.episode - a.episode)
-        .slice(0, 6)
+        .slice(0, 12)
         .map((e) => ({
           animeId: e.animeId,
           title: e.title,
           coverImage: e.coverImage,
-          status: e.status,
-          isFavorite: e.isFavorite,
         })),
-      pinnedTop5: localPinnedTop5,
-      watchListItems: localTasteItems,
-      collections: extras.collections.map((c) => ({
-        id: c.id,
-        name: c.name,
-        animeIds: c.animeIds,
-      })),
     };
-  }, [activeProfile, allNotes, extras, isLocalOwner, user, watchList]);
+  }, [activeProfile, isLocalOwner, user, watchList]);
 
   const remoteQuery = useQuery({
     queryKey: ["public-profile", id],
@@ -180,47 +114,34 @@ function MembrePublicPage() {
     staleTime: 60_000,
   });
 
-  const profile = remoteQuery.data ?? localFallbackProfile;
-
-  const viewerTasteList: TasteEntry[] = useMemo(
-    () =>
-      watchList.map((e) => ({
-        animeId: e.animeId,
-        title: e.title,
-        coverImage: e.coverImage,
-        status: e.status,
-        isFavorite: e.isFavorite,
-        episode: e.episode,
-      })),
-    [watchList],
-  );
-
-  const memberTasteList: TasteEntry[] = useMemo(() => {
-    if (!profile) return [];
-    if (Array.isArray(profile.watchListItems) && profile.watchListItems.length > 0) {
-      return profile.watchListItems;
+  const profile = useMemo(() => {
+    if (remoteQuery.data) {
+      const p = remoteQuery.data;
+      const seen = new Set<number>();
+      const showcase: Array<{ animeId: number; title: string; coverImage: string | null }> = [];
+      for (const item of [...(p.pinnedTop5 ?? []), ...(p.topShowcase ?? [])]) {
+        if (!seen.has(item.animeId)) {
+          seen.add(item.animeId);
+          showcase.push({
+            animeId: item.animeId,
+            title: item.title,
+            coverImage: item.coverImage,
+          });
+        }
+      }
+      return {
+        displayName: p.displayName,
+        bio: p.bio ?? "",
+        avatarUrl: p.avatarUrl,
+        bannerUrl: p.bannerUrl,
+        accentGradient: p.accentGradient || DEFAULT_GRADIENT,
+        watchListCount: p.watchListCount,
+        episodesWatched: p.episodesWatched,
+        showcase: showcase.slice(0, 12),
+      };
     }
-    return profile.topShowcase.map((item) => ({
-      animeId: item.animeId,
-      title: item.title,
-      coverImage: item.coverImage,
-      status: item.status,
-      isFavorite: item.isFavorite,
-    }));
-  }, [profile]);
-
-  const compatibility = useMemo(
-    () => computeTasteCompatibility(viewerTasteList, memberTasteList),
-    [viewerTasteList, memberTasteList],
-  );
-
-  const pinnedTop5 = useMemo(() => {
-    if (!profile) return [];
-    if (Array.isArray(profile.pinnedTop5) && profile.pinnedTop5.length > 0) {
-      return profile.pinnedTop5.slice(0, 5);
-    }
-    return profile.topShowcase.filter((item) => item.isFavorite).slice(0, 5);
-  }, [profile]);
+    return localFallbackProfile;
+  }, [localFallbackProfile, remoteQuery.data]);
 
   const handleCopyProfileLink = async () => {
     if (typeof window === "undefined") return;
@@ -233,85 +154,117 @@ function MembrePublicPage() {
     }
   };
 
-  const handleCloneCollection = (col: { id: string; name: string; animeIds: number[] }) => {
-    const created = createCollection(col.name, col.animeIds);
-    if (created) {
-      setClonedCollectionIds((prev) => ({ ...prev, [col.id]: true }));
-    }
-  };
+  return (
+    <div
+      data-testid="membre-page"
+      className="relative isolate min-h-screen overflow-x-clip pb-28"
+      style={isLightTheme ? undefined : { background: atmospheric.pageGradient }}
+    >
+      {!isLightTheme ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        >
+          <div
+            className="absolute -top-32 left-[-8%] h-[600px] w-[760px] rounded-full blur-[140px]"
+            style={{ background: atmospheric.topGlowRgba }}
+          />
+          <div
+            className="absolute top-[20%] right-[-8%] h-[540px] w-[620px] rounded-full blur-[150px]"
+            style={{ background: atmospheric.midGlowRgba }}
+          />
+          <div
+            className="absolute bottom-[-8%] left-[22%] h-[500px] w-[720px] rounded-full blur-[160px]"
+            style={{ background: atmospheric.bottomGlowRgba }}
+          />
+          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-background via-background/70 to-transparent" />
+        </div>
+      ) : null}
 
-  if (remoteQuery.isLoading && !profile) {
-    return (
-      <div className="mx-auto max-w-[1140px] px-4 pb-20 pt-28 sm:px-8">
-        <div className="h-72 animate-pulse rounded-[2rem] border border-white/[0.08] bg-surface" />
-      </div>
-    );
-  }
-
-  if (!profile) {
-    return (
-      <div className="mx-auto max-w-xl px-4 pb-20 pt-28 text-center sm:px-8">
-        <div className="rounded-3xl border border-white/[0.1] bg-surface p-8">
-          <h1 className="font-serif text-2xl font-medium text-foreground">
-            Profil public introuvable
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {remoteQuery.error instanceof Error
-              ? remoteQuery.error.message
-              : "Ce membre n'existe pas ou n'a pas encore synchronisé son profil."}
-          </p>
-          <div className="mt-6 flex justify-center gap-3">
+      {remoteQuery.isLoading && !profile ? (
+        <div className="mx-auto max-w-[1440px] px-4 pt-28 sm:px-8 lg:px-10">
+          <div className="h-72 animate-pulse rounded-[28px] border border-white/10 bg-white/[0.04]" />
+        </div>
+      ) : !profile ? (
+        <div className="mx-auto flex min-h-[78svh] max-w-[1440px] items-center justify-center px-4 pt-24 sm:px-8 lg:px-10">
+          <CinemaReveal
+            immediate
+            className={cn(
+              "w-full max-w-md rounded-[26px] border p-8 text-center backdrop-blur-xl",
+              isLightTheme
+                ? "border-black/10 bg-white/80"
+                : "border-white/14 bg-white/[0.05] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.72)]",
+            )}
+          >
+            <h1
+              className={cn(
+                "font-display text-3xl font-bold tracking-[-0.03em]",
+                isLightTheme ? "text-foreground" : "text-white",
+              )}
+            >
+              Profil introuvable
+            </h1>
+            <p
+              className={cn(
+                "mt-2.5 text-sm",
+                isLightTheme ? "text-muted-foreground" : "text-white/68",
+              )}
+            >
+              Ce membre n&apos;existe pas ou n&apos;a pas encore partagé son profil.
+            </p>
             <Link
               to="/catalogue"
-              className="nx-gradient-btn inline-flex h-10 items-center gap-2 rounded-full px-5 text-xs font-semibold"
+              className={cn(
+                "mt-7 inline-flex h-12 w-full items-center justify-center rounded-full px-6 text-sm font-semibold transition-all active:scale-[0.98]",
+                isLightTheme
+                  ? "bg-foreground text-background hover:bg-foreground/90"
+                  : "bg-[#f5f0e6] text-[#111318] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.55)] hover:bg-white",
+              )}
+            >
+              Parcourir le catalogue
+            </Link>
+          </CinemaReveal>
+        </div>
+      ) : (
+        <div className="mx-auto w-full max-w-[1440px] px-4 pt-24 sm:px-8 sm:pt-28 lg:px-10">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <Link
+              to="/catalogue"
+              className={cn(
+                "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-xs font-medium backdrop-blur-md transition-all",
+                isLightTheme
+                  ? "border-black/12 bg-black/[0.04] text-foreground hover:bg-black/[0.08]"
+                  : "border-white/16 bg-white/[0.06] text-white/88 hover:border-white/32 hover:bg-white/[0.12] hover:text-white",
+              )}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Découvrir le catalogue
+              <span>Catalogue</span>
             </Link>
+
+            {isLocalOwner ? (
+              <Link
+                to="/profil"
+                className={cn(
+                  "inline-flex h-10 items-center rounded-full px-4 text-xs font-semibold transition-all",
+                  isLightTheme
+                    ? "bg-foreground text-background"
+                    : "bg-[#f5f0e6] text-[#111318] hover:bg-white",
+                )}
+              >
+                Mon profil
+              </Link>
+            ) : null}
           </div>
-        </div>
-      </div>
-    );
-  }
 
-  const initials = profile.displayName.trim().charAt(0).toUpperCase() || "?";
-
-  return (
-    <div className="relative isolate flex min-h-screen flex-col">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        {profile.bannerUrl ? (
-          <img
-            src={profile.bannerUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="h-full w-full scale-110 object-cover opacity-30 blur-2xl"
-          />
-        ) : null}
-        <div className="absolute inset-0 bg-background/85" />
-      </div>
-
-      <div className="mx-auto w-full max-w-[1140px] px-4 pb-20 pt-24 sm:px-8 lg:pt-28">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <Link
-            to="/catalogue"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.12] bg-surface px-4 text-xs font-semibold text-foreground hover:bg-white/[0.08]"
+          <section
+            className={cn(
+              "overflow-hidden rounded-[28px] border backdrop-blur-xl",
+              isLightTheme
+                ? "border-black/10 bg-white/78"
+                : "border-white/12 bg-white/[0.045] shadow-[0_28px_70px_-30px_rgba(0,0,0,0.78)]",
+            )}
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Retour au catalogue
-          </Link>
-          {isLocalOwner ? (
-            <Link
-              to="/profil"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-primary/35 bg-primary/14 px-4 text-xs font-semibold text-foreground hover:bg-primary/22"
-            >
-              Modifier mon profil
-            </Link>
-          ) : null}
-        </div>
-
-        <CinemaReveal immediate>
-          <div className="overflow-hidden rounded-[2rem] border border-white/[0.1] bg-surface/92 shadow-2xl backdrop-blur-md">
-            <div className="relative h-44 w-full sm:h-56">
+            <div className="relative h-44 w-full overflow-hidden sm:h-56 lg:h-64">
               {profile.bannerUrl ? (
                 <img
                   src={profile.bannerUrl}
@@ -320,15 +273,15 @@ function MembrePublicPage() {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="h-full w-full bg-gradient-to-br from-[#14131d] via-primary/25 to-[#0c0c12]" />
+                <div className={cn("h-full w-full opacity-90", profile.accentGradient)} />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-black/20" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
             </div>
 
-            <div className="relative -mt-14 px-5 pb-6 sm:-mt-16 sm:px-8 sm:pb-8">
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-                <div className="flex items-end gap-4 sm:gap-5">
-                  <div className="h-24 w-24 shrink-0 overflow-hidden rounded-3xl bg-background ring-4 ring-surface shadow-2xl sm:h-28 sm:w-28">
+            <div className="relative px-6 pb-7 pt-0 sm:px-8 sm:pb-8">
+              <div className="-mt-14 flex flex-col gap-5 sm:-mt-16 lg:flex-row lg:items-end lg:justify-between">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-5">
+                  <div className="h-24 w-24 shrink-0 overflow-hidden rounded-[22px] border-2 border-white/25 bg-[#111524] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] sm:h-28 sm:w-28">
                     {profile.avatarUrl ? (
                       <img
                         src={profile.avatarUrl}
@@ -339,253 +292,91 @@ function MembrePublicPage() {
                     ) : (
                       <div
                         className={cn(
-                          "flex h-full w-full items-center justify-center font-serif text-4xl font-medium text-white",
+                          "flex h-full w-full items-center justify-center font-display text-4xl font-bold text-white",
                           profile.accentGradient,
                         )}
                       >
-                        {initials}
+                        {profile.displayName.trim().charAt(0).toUpperCase() || "?"}
                       </div>
                     )}
                   </div>
 
-                  <div className="min-w-0 pb-1">
-                    <p className="text-xs font-medium text-primary">Membre Nocturia</p>
-                    <h1 className="mt-0.5 truncate font-serif text-3xl font-medium text-foreground sm:text-4xl">
-                      {profile.displayName}
-                    </h1>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground tabular-nums">
-                      <span className="font-medium text-foreground">
-                        Rang {profile.rankLevel}/{profile.maxRank} ·{" "}
-                        <span className={profile.rankColor}>{profile.rankLabel}</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {profile.unlockedBadgesCount}/{profile.totalBadgesCount} badges
-                        {profile.highestRarityLabel ? ` (${profile.highestRarityLabel})` : ""}
-                      </span>
-                    </div>
-                    {profile.bio ? (
-                      <p className="mt-2 max-w-xl text-sm text-muted-foreground">{profile.bio}</p>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyProfileLink()}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 text-xs font-semibold text-foreground hover:bg-white/[0.1]"
-                  >
-                    {copiedUrl ? (
-                      <Check className="h-3.5 w-3.5 text-primary" />
-                    ) : (
-                      <Share2 className="h-3.5 w-3.5 text-primary" />
-                    )}
-                    {copiedUrl ? "Lien copié" : "Partager profil"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CinemaReveal>
-
-        {/* Statistiques publiques */}
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            {
-              label: "XP Arcade",
-              value: profile.totalXp.toLocaleString("fr-FR"),
-              icon: Award,
-            },
-            { label: "Animés suivis", value: profile.watchListCount, icon: Bookmark },
-            { label: "Épisodes vus", value: profile.episodesWatched, icon: Play },
-            { label: "Meilleure série", value: profile.bestStreak, icon: Flame },
-          ].map(({ label, value, icon: Icon }) => (
-            <div
-              key={label}
-              className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-surface/85 p-4"
-            >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/14 text-primary">
-                <Icon className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-[11px] text-muted-foreground">{label}</p>
-                <p className="font-mono text-lg font-semibold text-foreground tabular-nums">
-                  {value}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Compatibilité de goûts entre membres */}
-        <TasteCompatibilityCard
-          memberName={profile.displayName}
-          compatibility={compatibility}
-          isOwnProfile={isLocalOwner}
-        />
-
-        {/* Top 5 animés favoris épinglés */}
-        <section className="mt-6 rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 font-serif text-2xl font-medium text-foreground">
-                <Pin className="h-4 w-4 text-primary" />
-                Top 5 favoris épinglés
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                La sélection signature choisie par {profile.displayName}.
-              </p>
-            </div>
-            {isLocalOwner ? (
-              <Link to="/profil" className="text-xs font-semibold text-primary hover:underline">
-                Modifier mon Top 5 →
-              </Link>
-            ) : null}
-          </div>
-
-          {pinnedTop5.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">
-              Aucun animé favori n&apos;est encore épinglé sur ce profil.
-            </p>
-          ) : (
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {pinnedTop5.map((item, idx) => (
-                <Link
-                  key={item.animeId}
-                  to="/anime/$id"
-                  params={{ id: buildAnimeSlugParam(item.animeId, item.title) }}
-                  search={{ season: undefined, episode: undefined }}
-                  className="group relative overflow-hidden rounded-2xl border border-white/[0.08] bg-background/60 transition-colors hover:border-primary/45"
-                >
-                  <div className="relative aspect-[2/3] overflow-hidden bg-black/40">
-                    {item.coverImage ? (
-                      <img
-                        src={item.coverImage}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : null}
-                    <span className="absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
-                      #{idx + 1}
-                    </span>
-                  </div>
-                  <div className="p-2.5">
-                    <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
-                      {item.title}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{item.status}</p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Aperçu de la liste suivie */}
-        {profile.topShowcase.length > 0 ? (
-          <section className="mt-6 rounded-3xl border border-white/[0.09] bg-surface p-5 sm:p-6">
-            <h2 className="font-serif text-xl font-medium text-foreground sm:text-2xl">
-              En ce moment dans sa liste
-            </h2>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
-              {profile.topShowcase.map((item) => (
-                <Link
-                  key={item.animeId}
-                  to="/anime/$id"
-                  params={{ id: buildAnimeSlugParam(item.animeId, item.title) }}
-                  search={{ season: undefined, episode: undefined }}
-                  className="group overflow-hidden rounded-2xl border border-white/[0.08] bg-background/60 transition-colors hover:border-primary/45"
-                >
-                  <div className="aspect-[2/3] overflow-hidden bg-black/40">
-                    {item.coverImage ? (
-                      <img
-                        src={item.coverImage}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="p-2.5">
-                    <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
-                      {item.title}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{item.status}</p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Collections publiques clonables */}
-        <section className="mt-8 rounded-3xl border border-white/[0.09] bg-surface p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 font-serif text-2xl font-medium text-foreground">
-                <FolderHeart className="h-5 w-5 text-primary" />
-                Collections partagées ({profile.collections.length})
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Clone n&apos;importe quelle sélection directement dans ton espace Ma Liste.
-              </p>
-            </div>
-            <Link to="/ma-liste" className="text-xs font-semibold text-primary hover:underline">
-              Ouvrir Ma Liste →
-            </Link>
-          </div>
-
-          {profile.collections.length === 0 ? (
-            <p className="mt-4 text-xs text-muted-foreground">
-              Aucune collection créée sur ce profil pour l&apos;instant.
-            </p>
-          ) : (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {profile.collections.map((col) => {
-                const cloned = Boolean(clonedCollectionIds[col.id]);
-                return (
-                  <div
-                    key={col.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-background/55 p-4"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">{col.name}</p>
-                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {col.animeIds.length} animé{col.animeIds.length > 1 ? "s" : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={cloned || col.animeIds.length === 0}
-                      onClick={() => handleCloneCollection(col)}
+                  <div className="min-w-0 pb-0.5">
+                    <h1
                       className={cn(
-                        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors",
-                        cloned
-                          ? "border border-emerald-400/35 bg-emerald-500/15 text-emerald-300"
-                          : "nx-gradient-btn disabled:opacity-40",
+                        "truncate font-display text-3xl font-bold leading-tight tracking-[-0.03em] sm:text-4xl",
+                        isLightTheme ? "text-foreground" : "text-white",
                       )}
                     >
-                      {cloned ? (
-                        <>
-                          <Check className="h-3.5 w-3.5" />
-                          Clonée
-                        </>
-                      ) : (
-                        <>
-                          <FolderPlus className="h-3.5 w-3.5" />
-                          Cloner
-                        </>
+                      {profile.displayName}
+                    </h1>
+                    {profile.bio ? (
+                      <p
+                        className={cn(
+                          "mt-1.5 max-w-xl text-sm leading-relaxed",
+                          isLightTheme ? "text-muted-foreground" : "text-white/70",
+                        )}
+                      >
+                        {profile.bio}
+                      </p>
+                    ) : null}
+                    <p
+                      className={cn(
+                        "mt-2.5 font-mono text-xs tabular-nums",
+                        isLightTheme ? "text-muted-foreground" : "text-white/58",
                       )}
-                    </button>
+                    >
+                      {profile.watchListCount} {profile.watchListCount > 1 ? "animés" : "animé"} ·{" "}
+                      {profile.episodesWatched} ép.
+                    </p>
                   </div>
-                );
-              })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyProfileLink()}
+                  className={cn(
+                    "inline-flex h-10 w-fit items-center gap-2 rounded-full border px-5 text-xs font-medium backdrop-blur-md transition-all active:scale-[0.97]",
+                    isLightTheme
+                      ? "border-black/12 bg-black/[0.04] text-foreground hover:bg-black/[0.08]"
+                      : "border-white/16 bg-white/[0.06] text-white/88 hover:border-white/32 hover:bg-white/[0.12] hover:text-white",
+                  )}
+                >
+                  {copiedUrl ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Share2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedUrl ? "Lien copié" : "Partager"}</span>
+                </button>
+              </div>
             </div>
-          )}
-        </section>
-      </div>
+          </section>
+
+          {profile.showcase.length > 0 ? (
+            <section className="mt-10">
+              <h2
+                className={cn(
+                  "mb-5 font-display text-2xl font-bold tracking-[-0.025em]",
+                  isLightTheme ? "text-foreground" : "text-white",
+                )}
+              >
+                Dans sa liste
+              </h2>
+              <div className="anime-grid">
+                {profile.showcase.map((item, idx) => (
+                  <AnimeCard
+                    key={item.animeId}
+                    media={toMedia(item)}
+                    staggerIndex={idx}
+                    staggerMode="grid"
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

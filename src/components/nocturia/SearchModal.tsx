@@ -138,22 +138,22 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
         type="button"
         aria-label="Fermer la recherche"
         onClick={onClose}
-        className="absolute inset-0 bg-black/72 backdrop-blur-md animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/52 backdrop-blur-md animate-in fade-in duration-200"
       />
 
-      <div className="relative w-full max-w-xl overflow-hidden rounded-[28px] border border-white/14 bg-[#0b0d14]/92 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.92)] backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-xl overflow-hidden rounded-[28px] border border-white/20 bg-[#121624]/62 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200">
         {/* Barre de recherche épurée */}
-        <div className="flex items-center gap-3 border-b border-white/[0.08] px-5">
-          <Search className="h-4.5 w-4.5 shrink-0 text-white/60" />
+        <div className="flex items-center gap-3 border-b border-white/[0.1] px-5">
+          <Search className="h-4.5 w-4.5 shrink-0 text-white/65" />
           <input
             ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Rechercher un animé…"
             aria-label="Rechercher un animé"
-            className="h-15 w-full bg-transparent text-[15px] text-white outline-hidden placeholder:text-white/45"
+            className="h-15 w-full bg-transparent text-[15px] text-white outline-hidden placeholder:text-white/48"
           />
-          {isFetching ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : null}
+          {isFetching ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#f5f0e6]" /> : null}
           {text ? (
             <button
               type="button"
@@ -162,7 +162,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
                 inputRef.current?.focus();
               }}
               aria-label="Effacer le texte"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/60 transition-colors hover:bg-white/[0.12] hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -171,7 +171,7 @@ export function SearchModal({ open, onClose }: { open: boolean; onClose: () => v
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/12 bg-white/[0.05] text-white/70 transition-all hover:border-white/25 hover:bg-white/[0.1] hover:text-white active:scale-95"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/16 bg-white/[0.08] text-white/80 transition-all hover:border-white/30 hover:bg-white/[0.16] hover:text-white active:scale-95"
           >
             <X className="h-4 w-4" />
           </button>
