@@ -82,7 +82,7 @@ function normalizeProfile(value: unknown): NocturiaProfile {
   return {
     id: typeof p.id === "string" && p.id ? p.id : crypto.randomUUID(),
     name: typeof p.name === "string" && p.name ? String(p.name).slice(0, 30) : "Nouveau profil",
-    bio: typeof p.bio === "string" ? String(p.bio).slice(0, 300) : "",
+    bio: typeof p.bio === "string" ? String(p.bio).slice(0, 500) : "",
     isPrimary: Boolean(p.isPrimary),
     avatarSource: isAvatarSource(p.avatarSource) ? p.avatarSource : "initial",
     avatarUrl: typeof p.avatarUrl === "string" && p.avatarUrl ? p.avatarUrl : null,

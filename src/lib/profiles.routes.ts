@@ -6,7 +6,7 @@
 
 import { getSessionFromRequest, isSessionKicked, createClearSessionCookie } from "./auth.server";
 import { getOptionalSupabaseServer } from "./supabase.server";
-import { buildDiscordAvatarUrl } from "./discord-avatar";
+import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "./discord-avatar";
 import { logSiteActivity } from "./site-logger.server";
 
 /* ------------------------------------------------------------------ */
@@ -118,7 +118,10 @@ export async function handleGetProfiles(request: Request): Promise<Response> {
           : p.avatar_url,
       avatarCharacterName: p.avatar_character_name,
       bannerSource: p.banner_source,
-      bannerUrl: p.banner_url,
+      bannerUrl:
+        p.banner_source === "discord"
+          ? buildDiscordBannerUrl(session.discordId, p.banner_url ?? session.banner, 1024)
+          : p.banner_url,
       bannerAnimeTitle: p.banner_anime_title,
       accentGradient: p.accent_gradient,
       createdAt: p.created_at,
@@ -235,6 +238,11 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
         .eq("user_id", session.discordId);
     }
 
+    const resolvedBannerUrl =
+      body.bannerSource === "discord"
+        ? buildDiscordBannerUrl(session.discordId, body.bannerUrl ?? session.banner, 1024)
+        : (body.bannerUrl ?? null);
+
     const { data: newProfile, error: createError } = await supabase
       .from("profiles")
       .insert({
@@ -246,7 +254,7 @@ export async function handleCreateProfile(request: Request): Promise<Response> {
         avatar_url: avatarUrl,
         avatar_character_name: body.avatarCharacterName ?? null,
         banner_source: body.bannerSource ?? "gradient",
-        banner_url: body.bannerUrl ?? null,
+        banner_url: resolvedBannerUrl,
         banner_anime_title: body.bannerAnimeTitle ?? null,
         accent_gradient:
           body.accentGradient ?? "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
@@ -361,7 +369,15 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
     if (body.avatarCharacterName !== undefined)
       updateData["avatar_character_name"] = body.avatarCharacterName;
     if (body.bannerSource !== undefined) updateData["banner_source"] = body.bannerSource;
-    if (body.bannerUrl !== undefined) updateData["banner_url"] = body.bannerUrl;
+    if (body.bannerSource === "discord") {
+      updateData["banner_url"] = buildDiscordBannerUrl(
+        session.discordId,
+        body.bannerUrl ?? session.banner,
+        1024,
+      );
+    } else if (body.bannerUrl !== undefined) {
+      updateData["banner_url"] = body.bannerUrl;
+    }
     if (body.bannerAnimeTitle !== undefined)
       updateData["banner_anime_title"] = body.bannerAnimeTitle;
     if (body.accentGradient !== undefined) updateData["accent_gradient"] = body.accentGradient;
@@ -409,7 +425,10 @@ export async function handleUpdateProfile(request: Request): Promise<Response> {
             : updated.avatar_url,
         avatarCharacterName: updated.avatar_character_name,
         bannerSource: updated.banner_source,
-        bannerUrl: updated.banner_url,
+        bannerUrl:
+          updated.banner_source === "discord"
+            ? buildDiscordBannerUrl(session.discordId, updated.banner_url ?? session.banner, 1024)
+            : updated.banner_url,
         bannerAnimeTitle: updated.banner_anime_title,
         accentGradient: updated.accent_gradient,
         createdAt: updated.created_at,

@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Image as ImageIcon, Loader2, Palette, Search, User, X } from "lucide-react";
+import {
+  Check,
+  Image as ImageIcon,
+  Loader2,
+  Palette,
+  RefreshCw,
+  Search,
+  User,
+  X,
+} from "lucide-react";
 import {
   searchCharacters,
   searchAnimeBanners,
@@ -39,8 +48,8 @@ const AVATAR_TABS = [
 ] as const;
 
 const BANNER_TABS = [
-  { value: "anilist", label: "Animé", icon: ImageIcon },
   { value: "discord", label: "Discord", icon: User },
+  { value: "anilist", label: "Animé", icon: ImageIcon },
   { value: "gradient", label: "Dégradé", icon: Palette },
 ] as const;
 
@@ -72,14 +81,15 @@ const BANNER_GRADIENTS = [
 ];
 
 export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: Props) {
-  const { user } = useAuth();
+  const { user, signInWithDiscord } = useAuth();
   const [source, setSource] = useState<string>(
-    mode === "avatar" ? (current?.avatarSource ?? "anilist") : (current?.bannerSource ?? "anilist"),
+    mode === "avatar" ? (current?.avatarSource ?? "anilist") : (current?.bannerSource ?? "discord"),
   );
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<(CharacterPick | AnimeBannerPick)[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [selected, setSelected] = useState<PickerResult>({ ...current });
+  const [bannerPreviewStage, setBannerPreviewStage] = useState<0 | 1 | 2>(0);
   const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wasOpenRef = useRef(false);
 
@@ -88,6 +98,16 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
     user?.discordAvatarUrl ?? buildDiscordAvatarUrl(discordId, user?.avatar, 256);
   const discordBannerUrl =
     user?.discordBannerUrl ?? buildDiscordBannerUrl(discordId, user?.banner, 1024);
+  const effectiveDiscordBannerUrl =
+    discordBannerUrl && bannerPreviewStage < 2
+      ? bannerPreviewStage === 1 && discordBannerUrl.includes(".webp")
+        ? discordBannerUrl.replace(".webp", ".png")
+        : discordBannerUrl
+      : null;
+
+  useEffect(() => {
+    setBannerPreviewStage(0);
+  }, [discordBannerUrl, open]);
 
   // Synchronise uniquement à l'ouverture (évite de réinitialiser le choix quand le parent re-rend)
   useEffect(() => {
@@ -96,7 +116,7 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
       setSource(
         mode === "avatar"
           ? (current?.avatarSource ?? "anilist")
-          : (current?.bannerSource ?? "anilist"),
+          : (current?.bannerSource ?? "discord"),
       );
       setQuery("");
       setResults([]);
@@ -443,25 +463,32 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
                     onError={(event) => {
                       event.currentTarget.src = "https://cdn.discordapp.com/embed/avatars/0.png";
                     }}
-                    className="mx-auto mb-4 h-24 w-24 rounded-[22px] object-cover ring-2 ring-white/25 shadow-xl"
+                    className="mx-auto mb-4 h-24 w-24 rounded-full object-cover ring-2 ring-white/25 shadow-xl"
                   />
                 ) : (
-                  <div className="mx-auto mb-4 grid h-20 w-20 place-items-center rounded-[22px] bg-discord/25 text-white">
+                  <div className="mx-auto mb-4 grid h-20 w-20 place-items-center rounded-full bg-discord/25 text-white">
                     <DiscordIcon className="h-9 w-9" />
                   </div>
                 )
-              ) : discordBannerUrl ? (
-                <div className="mx-auto mb-5 h-28 w-full max-w-md overflow-hidden rounded-2xl border border-white/15">
+              ) : effectiveDiscordBannerUrl ? (
+                <div className="mx-auto mb-5 h-32 w-full max-w-md overflow-hidden rounded-2xl border border-white/15 shadow-lg">
                   <img
-                    src={discordBannerUrl}
+                    src={effectiveDiscordBannerUrl}
                     alt="Bannière Discord"
                     referrerPolicy="no-referrer"
+                    onError={() => {
+                      if (bannerPreviewStage === 0 && discordBannerUrl?.includes(".webp")) {
+                        setBannerPreviewStage(1);
+                      } else {
+                        setBannerPreviewStage(2);
+                      }
+                    }}
                     className="h-full w-full object-cover"
                   />
                 </div>
               ) : (
                 <div
-                  className="mx-auto mb-5 flex h-28 w-full max-w-md items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-[#5865F2]/80 via-[#4752C4]/70 to-[#1e1f3a]"
+                  className="mx-auto mb-5 flex h-32 w-full max-w-md items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-[#5865F2]/80 via-[#4752C4]/70 to-[#1e1f3a]"
                   style={
                     user?.discordBannerColor ? { background: user.discordBannerColor } : undefined
                   }
@@ -473,32 +500,82 @@ export function ProfileMediaPicker({ open, onClose, mode, onSelect, current }: P
               <h3 className="font-display text-xl font-bold text-white">
                 {mode === "avatar" ? "Photo de profil Discord" : "Bannière Discord"}
               </h3>
-              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-white/62">
+              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-white/65">
                 {!user
-                  ? "Connecte-toi avec Discord pour utiliser ton image Discord."
+                  ? "Connecte-toi avec Discord pour utiliser ton visuel Discord."
                   : mode === "avatar"
                     ? "Synchronisée avec ton compte Discord."
                     : discordBannerUrl
-                      ? "Ta bannière Discord actuelle."
-                      : "Couleur et ambiance de ton profil Discord."}
+                      ? "Ta bannière Discord Nitro actuelle est prête à être appliquée."
+                      : "Aucune image de bannière détectée dans ta session. Si tu as une bannière Nitro, resynchronise Discord pour l'importer."}
               </p>
 
-              <button
-                type="button"
-                onClick={selectDiscordAndApply}
-                disabled={!user}
-                className={cn(
-                  "mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40",
-                  isDiscordSelected
-                    ? "bg-[#f5f0e6] text-[#111318] hover:bg-white"
-                    : "bg-discord text-white hover:brightness-110",
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                {!user ? (
+                  <button
+                    type="button"
+                    onClick={signInWithDiscord}
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-discord px-6 text-xs font-semibold text-white transition-all hover:brightness-110 active:scale-[0.98]"
+                  >
+                    <DiscordIcon className="h-4 w-4" />
+                    <span>Connexion Discord</span>
+                  </button>
+                ) : mode === "banner" && !discordBannerUrl ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={signInWithDiscord}
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-discord px-5 text-xs font-semibold text-white transition-all hover:brightness-110 active:scale-[0.98]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Synchroniser ma bannière Discord</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={selectDiscordAndApply}
+                      className={cn(
+                        "inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-xs font-semibold transition-all active:scale-[0.98]",
+                        isDiscordSelected
+                          ? "bg-[#f5f0e6] text-[#111318] hover:bg-white"
+                          : "border border-white/18 bg-white/[0.08] text-white/90 hover:bg-white/[0.14]",
+                      )}
+                    >
+                      <DiscordIcon className="h-4 w-4" />
+                      <span>Utiliser la couleur Discord</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={selectDiscordAndApply}
+                      className={cn(
+                        "inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-xs font-semibold transition-all active:scale-[0.98]",
+                        isDiscordSelected
+                          ? "bg-[#f5f0e6] text-[#111318] hover:bg-white"
+                          : "bg-discord text-white hover:brightness-110",
+                      )}
+                    >
+                      <DiscordIcon className="h-4 w-4" />
+                      <span>
+                        {mode === "avatar"
+                          ? "Utiliser ma photo Discord"
+                          : "Utiliser ma bannière Discord"}
+                      </span>
+                    </button>
+                    {mode === "banner" ? (
+                      <button
+                        type="button"
+                        onClick={signInWithDiscord}
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-white/16 bg-white/[0.06] px-4 text-xs font-medium text-white/85 transition-colors hover:border-white/30 hover:bg-white/[0.12] hover:text-white"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Actualiser</span>
+                      </button>
+                    ) : null}
+                  </>
                 )}
-              >
-                <DiscordIcon className="h-4 w-4" />
-                <span>
-                  {mode === "avatar" ? "Utiliser ma photo Discord" : "Utiliser ma bannière Discord"}
-                </span>
-              </button>
+              </div>
             </div>
           </div>
 

@@ -22,6 +22,7 @@ export default defineConfig({
       "src/lib/nocturia-cinema-home.test.ts",
       "src/lib/nocturia-simplified.test.ts",
       "src/lib/poster-motion.test.ts",
+      "src/lib/profile-markdown.test.ts",
       "src/lib/settings-cinema.test.ts",
       "src/lib/synopsis-fr.test.ts",
     ],

@@ -483,7 +483,9 @@ async function handleGetPublicProfile(identifier: string): Promise<Response> {
           : null;
 
     const bannerUrl =
-      profileRow.banner_source === "anilist" ? safeImageUrl(profileRow.banner_url) : null;
+      profileRow.banner_source === "anilist" || profileRow.banner_source === "discord"
+        ? safeImageUrl(profileRow.banner_url)
+        : null;
 
     const profile: PublicProfileData = {
       profileId,

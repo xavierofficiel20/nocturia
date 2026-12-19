@@ -5,9 +5,10 @@ import { ArrowLeft, Check, Share2 } from "lucide-react";
 import type { Media } from "@/lib/anilist";
 import { AnimeCard } from "@/components/nocturia/AnimeCard";
 import { CinemaReveal } from "@/components/nocturia/CinemaMotion";
+import { ProfileMarkdownBio } from "@/components/profiles/ProfileMarkdownBio";
 import type { PublicProfileData } from "@/lib/community-hub.routes";
 import { useAuth } from "@/lib/auth";
-import { buildDiscordAvatarUrl } from "@/lib/discord-avatar";
+import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "@/lib/discord-avatar";
 import { useProfile } from "@/lib/profiles";
 import { useThemePreferences } from "@/lib/theme";
 import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
@@ -75,7 +76,15 @@ function MembrePublicPage() {
             user?.discordAvatarUrl ??
             null)
           : null;
-    const bannerUrl = activeProfile.bannerSource === "anilist" ? activeProfile.bannerUrl : null;
+    const bannerUrl =
+      activeProfile.bannerSource === "anilist"
+        ? activeProfile.bannerUrl
+        : activeProfile.bannerSource === "discord"
+          ? (activeProfile.bannerUrl ??
+            user?.discordBannerUrl ??
+            buildDiscordBannerUrl(user?.discordId, user?.banner, 1024) ??
+            null)
+          : null;
 
     return {
       displayName: activeProfile.name,
@@ -311,14 +320,9 @@ function MembrePublicPage() {
                       {profile.displayName}
                     </h1>
                     {profile.bio ? (
-                      <p
-                        className={cn(
-                          "mt-1.5 max-w-xl text-sm leading-relaxed",
-                          isLightTheme ? "text-muted-foreground" : "text-white/70",
-                        )}
-                      >
-                        {profile.bio}
-                      </p>
+                      <div className="mt-2 max-w-xl">
+                        <ProfileMarkdownBio content={profile.bio} isLightTheme={isLightTheme} />
+                      </div>
                     ) : null}
                     <p
                       className={cn(

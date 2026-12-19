@@ -38,9 +38,26 @@ export interface DiscordUser {
   avatar: string | null;
   banner?: string | null;
   banner_color?: string | null;
+  accent_color?: number | null;
   verified: boolean;
   locale: string;
   mfa_enabled: boolean;
+}
+
+function resolveDiscordBannerColor(
+  user: Pick<DiscordUser, "banner_color" | "accent_color">,
+): string | null {
+  if (typeof user.banner_color === "string" && /^#[0-9a-fA-F]{6}$/.test(user.banner_color.trim())) {
+    return user.banner_color.trim();
+  }
+  if (
+    typeof user.accent_color === "number" &&
+    Number.isFinite(user.accent_color) &&
+    user.accent_color >= 0
+  ) {
+    return `#${(user.accent_color & 0xffffff).toString(16).padStart(6, "0")}`;
+  }
+  return null;
 }
 
 export interface SessionPayload {
@@ -255,7 +272,7 @@ export async function exchangeCodeForToken(code: string): Promise<{
 
 /** Récupère le profil utilisateur Discord avec l'access_token */
 export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser | null> {
-  const res = await fetch("https://discord.com/api/users/@me", {
+  const res = await fetch("https://discord.com/api/v10/users/@me", {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
@@ -283,7 +300,7 @@ export function createSessionCookie(user: DiscordUser): string {
     globalName: user.global_name,
     avatar: avatarUrl,
     banner: bannerUrl,
-    bannerColor: user.banner_color ?? null,
+    bannerColor: resolveDiscordBannerColor(user),
     iat: now * 1000,
     exp: now + SESSION_TTL_SECONDS,
   };
@@ -425,12 +442,30 @@ export async function ensureDefaultProfile(
   }
 
   if (existingProfile) {
+    // Synchronise automatiquement la bannière et l'avatar Discord des profils liés à Discord
+    const freshBannerUrl = buildDiscordBannerUrl(discordUser.id, discordUser.banner, 1024);
+    const freshAvatarUrl = buildDiscordAvatarUrl(discordUser.id, discordUser.avatar, 256);
+    if (freshBannerUrl) {
+      await supabase
+        .from("profiles")
+        .update({ banner_url: freshBannerUrl })
+        .eq("user_id", discordId)
+        .eq("banner_source", "discord");
+    }
+    if (freshAvatarUrl) {
+      await supabase
+        .from("profiles")
+        .update({ avatar_url: freshAvatarUrl })
+        .eq("user_id", discordId)
+        .eq("avatar_source", "discord");
+    }
     return existingProfile;
   }
 
   // Créer un profil par défaut
   const profileName = discordUser.global_name ?? discordUser.username ?? "Nouveau profil";
   const avatarUrl = buildDiscordAvatarUrl(discordUser.id, discordUser.avatar, 256);
+  const bannerUrl = buildDiscordBannerUrl(discordUser.id, discordUser.banner, 1024);
 
   const { data: newProfile, error: createError } = await supabase
     .from("profiles")
@@ -441,7 +476,8 @@ export async function ensureDefaultProfile(
       is_primary: true,
       avatar_source: "discord",
       avatar_url: avatarUrl,
-      banner_source: "gradient",
+      banner_source: bannerUrl ? "discord" : "gradient",
+      banner_url: bannerUrl,
       accent_gradient: "bg-gradient-to-br from-primary via-chart-4 to-chart-5",
     })
     .select("id")
@@ -542,6 +578,8 @@ export async function getCurrentUser(request: Request): Promise<AuthResult> {
         username: dbUser.username,
         globalName: session.globalName,
         avatar: buildDiscordAvatarUrl(dbUser.discord_id, dbUser.avatar ?? session.avatar, 256),
+        banner: buildDiscordBannerUrl(dbUser.discord_id, session.banner, 1024),
+        bannerColor: session.bannerColor ?? null,
         role,
         iat: session.iat,
         isBanned: Boolean(dbUser.is_banned),
