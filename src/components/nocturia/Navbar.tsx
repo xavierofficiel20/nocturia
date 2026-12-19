@@ -106,7 +106,7 @@ export function Navbar() {
   const glassPillInteractive = "hover:border-white/34 hover:bg-white/[0.16] hover:text-white";
 
   return (
-    <MotionConfig reducedMotion={preferences.reducedMotion ? "always" : "user"}>
+    <MotionConfig reducedMotion={preferences.reducedMotion ? "always" : "never"}>
       <header
         data-testid="site-navbar-header"
         data-scrolled={scrolled ? "true" : "false"}

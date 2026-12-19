@@ -145,7 +145,6 @@ export interface ThemePreferences {
   gridDensity: GridDensity;
   cinemaMode: boolean;
   filmGrain: boolean;
-  introAnimation: boolean;
   winterSnow: boolean;
   vhsMode: boolean;
   sakuraPetals: boolean;
@@ -354,7 +353,6 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   gridDensity: "normal",
   cinemaMode: false,
   filmGrain: true,
-  introAnimation: true,
   winterSnow: false,
   vhsMode: false,
   sakuraPetals: false,
@@ -498,7 +496,6 @@ export function normalizePreferences(value: unknown): ThemePreferences {
       : DEFAULT_PREFERENCES.gridDensity,
     cinemaMode: bool(candidate.cinemaMode, DEFAULT_PREFERENCES.cinemaMode),
     filmGrain: bool(candidate.filmGrain, DEFAULT_PREFERENCES.filmGrain),
-    introAnimation: bool(candidate.introAnimation, DEFAULT_PREFERENCES.introAnimation),
     winterSnow: bool(candidate.winterSnow, DEFAULT_PREFERENCES.winterSnow),
     vhsMode: bool(candidate.vhsMode, DEFAULT_PREFERENCES.vhsMode),
     sakuraPetals: bool(candidate.sakuraPetals, DEFAULT_PREFERENCES.sakuraPetals),
@@ -686,7 +683,6 @@ interface ThemePreferencesContextValue {
   setGridDensity: (density: GridDensity) => void;
   setCinemaMode: (enabled: boolean) => void;
   setFilmGrain: (enabled: boolean) => void;
-  setIntroAnimation: (enabled: boolean) => void;
   setWinterSnow: (enabled: boolean) => void;
   setVhsMode: (enabled: boolean) => void;
   setSakuraPetals: (enabled: boolean) => void;
@@ -759,7 +755,6 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   setGridDensity: () => {},
   setCinemaMode: () => {},
   setFilmGrain: () => {},
-  setIntroAnimation: () => {},
   setWinterSnow: () => {},
   setVhsMode: () => {},
   setSakuraPetals: () => {},
@@ -991,10 +986,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setFilmGrain = useCallback((filmGrain: boolean) => {
     setPreferences((current) => ({ ...current, filmGrain }));
-  }, []);
-
-  const setIntroAnimation = useCallback((introAnimation: boolean) => {
-    setPreferences((current) => ({ ...current, introAnimation }));
   }, []);
 
   const setWinterSnow = useCallback((winterSnow: boolean) => {
@@ -1295,7 +1286,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setGridDensity,
       setCinemaMode,
       setFilmGrain,
-      setIntroAnimation,
       setWinterSnow,
       setVhsMode,
       setSakuraPetals,
@@ -1367,7 +1357,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setGridDensity,
       setCinemaMode,
       setFilmGrain,
-      setIntroAnimation,
       setWinterSnow,
       setVhsMode,
       setSakuraPetals,

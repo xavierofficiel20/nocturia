@@ -92,9 +92,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
       "contraste",
       "animation",
       "mouvement",
-      "intro",
-      "ouverture",
-      "lancement",
     ],
   },
   {

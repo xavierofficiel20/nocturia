@@ -54,7 +54,6 @@ import {
 } from "@/components/nocturia/SettingsControls";
 import { SettingsLivePreview } from "@/components/nocturia/SettingsLivePreview";
 import { GeminiLogoMark } from "@/components/nocturia/GeminiThemeVisuals";
-import { triggerCinemaIntroReplay } from "@/components/nocturia/CinemaMotion";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: readonly {
@@ -166,7 +165,6 @@ export function DesktopSettings() {
     setWarmFilter,
     setHighContrast,
     setReducedMotion,
-    setIntroAnimation,
     setDataSaver,
     setPrivacyMode,
     setPlayerLightsOff,
@@ -845,27 +843,6 @@ export function DesktopSettings() {
                       checked={preferences.reducedMotion}
                       onCheckedChange={setReducedMotion}
                     />
-                    <div className="space-y-1 pb-2">
-                      <SettingSwitchRow
-                        title="Animation d'intro au lancement"
-                        description="Affiche l'ouverture Nocturia une fois le site entièrement chargé."
-                        checked={preferences.introAnimation}
-                        onCheckedChange={setIntroAnimation}
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                        <p className="text-[11px] leading-relaxed text-white/50">
-                          Tu peux cliquer ou appuyer sur Échap pour la passer à tout moment.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={triggerCinemaIntroReplay}
-                          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border border-white/18 bg-white/[0.08] px-4 text-xs font-medium text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md transition hover:border-white/30 hover:bg-white/[0.14] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                          Rejouer l&apos;intro
-                        </button>
-                      </div>
-                    </div>
                   </div>
                 </section>
               ) : null}
