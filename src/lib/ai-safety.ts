@@ -535,7 +535,7 @@ export function assessAiPromptSafety(
       preventionMessage:
         "L'assistant ne peut fournir aucune instruction liée aux explosifs, armes ou actes dangereux pour autrui. Votre accès à l'IA est suspendu et l'incident a été signalé.",
       preventionAdvice:
-        "Utilisez Nocturia IA uniquement pour le divertissement animé et les outils d'assistance légitimes.",
+        "Utilisez Yume uniquement pour le divertissement animé et les outils d'assistance légitimes.",
       shouldBlockRequest: true,
       shouldSuspendAi: true,
       recommendedSuspensionMs: 24 * HOUR_MS,

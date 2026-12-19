@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CINEMA_EASE } from "./CinemaMotion";
 import { AnimeComparatorModal } from "./AnimeComparatorModal";
+import { NocturiaAiWidget } from "./ai/NocturiaAiWidget";
 import { useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
 import { pickSurpriseAnime } from "@/lib/surprise";
@@ -326,13 +327,16 @@ export function GlobalUtilities() {
             exit={{ opacity: 0, y: 12, scale: 0.94 }}
             transition={{ duration: 0.22, ease: CINEMA_EASE }}
             onClick={() => setCompareOpen(true)}
-            className="fixed bottom-6 left-6 z-40 hidden h-10 items-center gap-2 rounded-xl border border-primary/40 bg-[#12121a]/94 px-4 text-xs font-semibold text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:bg-primary/20 active:scale-95 lg:inline-flex"
+            className="fixed bottom-6 left-24 z-40 hidden h-10 items-center gap-2 rounded-xl border border-primary/40 bg-[#12121a]/94 px-4 text-xs font-semibold text-foreground shadow-[0_14px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-md transition-colors hover:bg-primary/20 active:scale-95 lg:inline-flex"
           >
             <Scale className="h-3.5 w-3.5 text-primary" />
             <span>Comparer ({extras.compareItems.length}/2)</span>
           </motion.button>
         ) : null}
       </AnimatePresence>
+
+      {/* Compagnon IA flottant en bas à gauche (orbe 3D + chat latéral NVIDIA NIM) */}
+      <NocturiaAiWidget />
 
       {/* Pilule minuteur de sommeil actif (PC) */}
       <AnimatePresence>

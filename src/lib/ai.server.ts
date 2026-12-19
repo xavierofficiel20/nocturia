@@ -79,6 +79,16 @@ import {
   searchRecipesMealDb,
   searchWikipediaArticle,
 } from "./ai-external-tools";
+import {
+  SUPER_TOOL_COUNT,
+  discoverSuperTools,
+  executeSuperTool,
+  getSuperToolByName,
+  getSuperToolLabel,
+  listSuperToolCategories,
+  selectRelevantSuperToolSchemas,
+  type SuperToolRuntimeDeps,
+} from "./ai-super-tools";
 
 export { AI_TOOL_COOLDOWN_MS };
 
@@ -1166,6 +1176,8 @@ export const TOOL_LABELS: Record<string, string> = {
   format_colored_text: "Mise en couleur du texte",
   open_site_tool: "Raccourci vers l'Atelier",
   query_agent_bubble_intel: "Passerelle IA lecture seule",
+  discover_super_tools: "Exploration des 260+ outils Nocturia",
+  run_super_tool: "Exécution d'un outil spécialisé",
 };
 
 const TOOLS = [
@@ -1648,9 +1660,44 @@ const TOOLS = [
       },
     },
   },
+  {
+    type: "function" as const,
+    function: {
+      name: "discover_super_tools",
+      description:
+        "Cherche parmi les 230+ outils spécialisés de Nocturia (navigation site, genres, ambiances, studios, compte, web, conversions, dev, jeux, aide) pour trouver l'outil exact à exécuter.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Mot-clé ou besoin à couvrir." },
+          category: { type: "string", description: "Catégorie optionnelle d'outils." },
+          limit: { type: "number", description: "Nombre max de résultats (1 à 40)." },
+        },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "run_super_tool",
+      description:
+        "Exécute directement l'un des 230+ outils spécialisés découverts via discover_super_tools avec ses paramètres JSON.",
+      parameters: {
+        type: "object",
+        properties: {
+          toolName: { type: "string", description: "Nom exact de l'outil spécialisé." },
+          params: {
+            type: "object",
+            description: "Paramètres JSON attendus par l'outil spécialisé.",
+          },
+        },
+        required: ["toolName"],
+      },
+    },
+  },
 ];
 
-export const AI_TOOL_COUNT = TOOLS.length;
+export const AI_TOOL_COUNT = TOOLS.length + SUPER_TOOL_COUNT;
 
 /* ------------------------------------------------------------------ Prompt */
 
@@ -1669,7 +1716,7 @@ function buildSystemPrompt(
   options?: { mode?: string; imageUrl?: string; extraSafetyInstruction?: string },
 ): string {
   const lines = [
-    "Tu es Nocturia IA, un assistant francophone polyvalent (experts animés Nocturia + outils généraux : météo, web, lecture d'URL, devises/crypto, maths/unités, fuseaux horaires, Wikipédia, GitHub, actus tech/espace/monde, livres, pays, dictionnaire/japonais, recettes).",
+    "Tu es Yume (qui signifie « rêve » en japonais), l'assistant francophone polyvalent de Nocturia (experts animés Nocturia + outils généraux : météo, web, lecture d'URL, devises/crypto, maths/unités, fuseaux horaires, Wikipédia, GitHub, actus tech/espace/monde, livres, pays, dictionnaire/japonais, recettes).",
     "Règles :",
     "- Vérifie toujours les faits avec l'outil adapté avant de répondre. N'invente ni chiffre, ni date, ni titre, ni lien.",
     "- Pour une question sur une date de sortie, une suite ou une saison à venir d'un animé : commence par `search_catalogue` (puis `anime_details` si besoin pour voir `status`, `season`, `year`, `startDate`, `relations`) et complète au besoin avec `web_search` ou `anime_cross_intel`. Évite de multiplier les recherches Wikipédia inutiles.",
@@ -1680,6 +1727,7 @@ function buildSystemPrompt(
     "  Couleurs disponibles : {color:violet}...{/color}, {color:vert}...{/color}, {color:bleu}...{/color}, {color:jaune}...{/color}, {color:orange}...{/color}, {color:rouge}...{/color}, {color:cyan}...{/color}, {color:rose}...{/color}, {badge:vert}...{/badge}, {bg:jaune}...{/bg} et dégradés {gradient:gemini}...{/gradient} / {gradient:rainbow}...{/gradient} / {gradient:bleu-violet}...{/gradient}.",
     "- Outil de couleur dédié (`format_colored_text`) : dès que l'utilisateur demande du texte en couleur, un arc-en-ciel, des mots colorés, des badges ou un dégradé, appelle `format_colored_text` puis recopie exactement la valeur `formatted` retournée dans ta réponse finale (sans l'entourer de backticks).",
     "- Cite les animés avec [anime:<id>] quand tu as l'ID AniList. Adapte la longueur à la question, en français clair et agréable.",
+    `- Tu disposes au total de ${AI_TOOL_COUNT} outils connectés au site, au catalogue, au web et aux utilitaires (dont ${SUPER_TOOL_COUNT} outils spécialisés accessibles directement lorsqu'ils sont routés ou via \`discover_super_tools\` + \`run_super_tool\`).`,
   ];
   if (options?.extraSafetyInstruction) {
     lines.push("", options.extraSafetyInstruction);
@@ -1794,7 +1842,15 @@ interface CallOutcome {
 async function callModel(
   messages: GroqMessage[],
   plan: AiPlan,
-  options: { signal?: AbortSignal; onKeepAlive?: () => void; disableTools?: boolean } = {},
+  options: {
+    signal?: AbortSignal;
+    onKeepAlive?: () => void;
+    disableTools?: boolean;
+    extraTools?: Array<{
+      type: "function";
+      function: { name: string; description: string; parameters: Record<string, unknown> };
+    }>;
+  } = {},
 ): Promise<CallOutcome> {
   const available = getAvailableProviders();
   if (available.length === 0) {
@@ -1805,13 +1861,18 @@ async function callModel(
     ? plan.provider
     : available[0]!;
   const fallbackForProvider = targetProvider === "nvidia" ? AUTO_NVIDIA_MODEL : AUTO_GROQ_MODEL;
-  const activeTools = options.disableTools ? undefined : TOOLS;
+  const activeTools = options.disableTools
+    ? undefined
+    : targetProvider === "nvidia" && options.extraTools?.length
+      ? [...TOOLS, ...options.extraTools]
+      : TOOLS;
+  const groqTools = options.disableTools ? undefined : TOOLS;
 
   const desiredMax = reasoningProfile(plan.reasoning).maxTokens;
   const estimatedUnlimited = estimateMessagesTokens(messages, activeTools);
   const compactedForGroq = compactMessagesToBudget({
     messages,
-    tools: activeTools,
+    tools: groqTools,
     desiredMaxTokens: desiredMax,
     maxTotalTokens: AI_SAFE_REQUEST_BUDGET,
     minCompletionTokens: 220,
@@ -1864,12 +1925,13 @@ async function callModel(
 
       for (const model of candidates) {
         try {
+          const providerTools = options.disableTools ? undefined : isGroq ? groqTools : activeTools;
           const result = await callProviderModel({
             provider,
             model,
             reasoning: plan.reasoning,
             messages: isGroq ? compactedForGroq.messages : messages,
-            ...(activeTools ? { tools: activeTools } : {}),
+            ...(providerTools ? { tools: providerTools } : {}),
             maxTokens: isGroq ? compactedForGroq.maxTokens : null,
           });
           reservation.finalize(result.payload.usage?.total_tokens);
@@ -1975,6 +2037,15 @@ export function summarizeToolResult(name: string, result: unknown): string {
         ? "Requête filtrée par la Bulle sécurité"
         : "Synthèse lecture seule transmise";
     }
+    if (name === "discover_super_tools") {
+      const count = Array.isArray(record["matches"]) ? record["matches"].length : 0;
+      return `${count} outil(s) trouvé(s) sur ${AI_TOOL_COUNT}`;
+    }
+    if (name === "run_super_tool") {
+      return typeof record["tool"] === "string"
+        ? `Exécuté : ${String(record["tool"])}`
+        : "Outil spécialisé exécuté";
+    }
     if (record["anime"]) return "Fiche chargée";
   }
   return "Terminé";
@@ -1997,8 +2068,7 @@ export async function runAgent(
   if (available.length === 0) {
     emit({
       type: "error",
-      message:
-        "Clé NVIDIA_API_KEY manquante dans les variables d'environnement pour activer l'assistant.",
+      message: "Yume n'est pas encore disponible pour le moment. Réessaie un peu plus tard.",
     });
     emit({ type: "done" });
     return;
@@ -2050,9 +2120,9 @@ export async function runAgent(
           : {}),
       }),
     },
-    ...history.slice(-16).map((message) => ({
+    ...history.slice(-24).map((message) => ({
       role: message.role,
-      content: message.content.slice(0, 4000),
+      content: message.content.slice(0, 24_000),
     })),
   ];
 
@@ -2098,6 +2168,80 @@ export async function runAgent(
     return found[0] ?? null;
   };
 
+  const dynamicSuperTools = selectRelevantSuperToolSchemas(lastUserMessage, 16);
+  const superToolDeps: SuperToolRuntimeDeps = {
+    account: {
+      authenticated: account.authenticated,
+      activeProfile: account.activeProfile ?? null,
+      username: account.username ?? null,
+      globalName: account.globalName ?? null,
+      preferredLanguage: account.preferredLanguage ?? null,
+      ...(account.streakDays != null ? { streakDays: account.streakDays } : {}),
+      ...(account.bestStreakDays != null ? { bestStreakDays: account.bestStreakDays } : {}),
+      ...(account.yearlyGoalEpisodes != null
+        ? { yearlyGoalEpisodes: account.yearlyGoalEpisodes }
+        : {}),
+      ...(account.stats
+        ? {
+            stats: {
+              completed: account.stats.completed,
+              watching: account.stats.watching,
+              planned: account.stats.planned,
+              favorites: account.stats.favorites,
+              episodesWatched: account.stats.episodesWatched,
+            },
+          }
+        : {}),
+      ...(account.recentHistory
+        ? {
+            recentHistory: account.recentHistory.map((h) => ({
+              anilistId: h.anilistId,
+              title: h.title,
+              ...(h.season != null ? { season: h.season } : {}),
+              ...(h.episode != null ? { episode: h.episode } : {}),
+            })),
+          }
+        : {}),
+      ...(account.list
+        ? {
+            list: account.list.map((l) => ({
+              anilistId: l.anilistId,
+              title: l.title,
+              status: l.status,
+              score: l.score,
+              favorite: l.favorite,
+            })),
+          }
+        : {}),
+      ...(account.favorites ? { favorites: account.favorites } : {}),
+      ...(account.notes ? { notes: account.notes } : {}),
+      ...(account.collections ? { collections: account.collections } : {}),
+      ...(account.tagsByAnime ? { tagsByAnime: account.tagsByAnime } : {}),
+      ...(account.recentlyViewed ? { recentlyViewed: account.recentlyViewed } : {}),
+      ...(account.arcade ? { arcade: account.arcade } : {}),
+    },
+    searchAnime: async (params) =>
+      (await searchAnime(params)) as unknown as Array<Record<string, unknown>>,
+    getAnimeDetails: async (id) =>
+      (await getAnimeDetails(id)) as unknown as Record<string, unknown> | null,
+    webSearch: async (q) => (await webSearch(q)) as unknown as Array<Record<string, unknown>>,
+    searchAnimeThemes: searchAnimeThemesData,
+    searchCharacters: searchCharactersData,
+    searchStudios: searchStudiosData,
+    fetchCrossIntel: fetchCrossIntelData,
+    fetchLatestAnimeNews: fetchLatestAnimeNewsData,
+    queryBubbleGateway: queryPublicBubbleGateway,
+    onCollectAnime: (items) => {
+      for (const raw of items) {
+        const candidate = raw as unknown as AiAnime;
+        if (candidate && typeof candidate.id === "number" && candidate.id > 0 && candidate.title) {
+          collectedAnime.set(candidate.id, candidate);
+        }
+      }
+    },
+    onCollectAction: (action) => addActionOnce(action),
+  };
+
   let finalText = "";
   let finalError: string | null = null;
   const sendPing = () => emit({ type: "ping" });
@@ -2120,6 +2264,7 @@ export async function runAgent(
     const outcome = await callModel(messages, plan, {
       signal: request.signal,
       onKeepAlive: sendPing,
+      ...(dynamicSuperTools.length > 0 ? { extraTools: dynamicSuperTools } : {}),
     });
     plan = outcome.plan;
     if (turn === 0 && (plan.provider !== announced.provider || plan.model !== announced.model)) {
@@ -2187,7 +2332,7 @@ export async function runAgent(
     for (const call of toolCalls) {
       if (request.signal.aborted) break;
       const name = call.function.name;
-      const stepLabel = TOOL_LABELS[name] ?? name;
+      const stepLabel = TOOL_LABELS[name] ?? getSuperToolLabel(name) ?? name;
 
       // Pause obligatoire de 2 s entre deux utilisations d'outils consécutives par l'IA
       const pingTimer = setInterval(sendPing, 4_000);
@@ -2516,6 +2661,27 @@ export async function runAgent(
           const intent = typeof args["intent"] === "string" ? args["intent"] : "";
           const query = typeof args["query"] === "string" ? args["query"] : "";
           result = await queryPublicBubbleGateway({ intent, query });
+        } else if (name === "discover_super_tools") {
+          const query = typeof args["query"] === "string" ? args["query"] : "";
+          const category = typeof args["category"] === "string" ? args["category"] : undefined;
+          const limit = typeof args["limit"] === "number" ? args["limit"] : 25;
+          result = {
+            totalAvailableTools: AI_TOOL_COUNT,
+            categories: listSuperToolCategories(),
+            matches: discoverSuperTools(query, category, limit),
+          };
+        } else if (name === "run_super_tool") {
+          const targetName =
+            typeof args["toolName"] === "string" ? args["toolName"].trim().slice(0, 80) : "";
+          const params =
+            args["params"] && typeof args["params"] === "object"
+              ? (args["params"] as Record<string, unknown>)
+              : {};
+          if (!targetName) throw new Error("Précise le nom de l'outil spécialisé dans `toolName`.");
+          const out = await executeSuperTool(targetName, params, superToolDeps);
+          result = { tool: targetName, output: out };
+        } else if (getSuperToolByName(name)) {
+          result = await executeSuperTool(name, args, superToolDeps);
         } else {
           result = { error: "Outil inconnu" };
         }
@@ -2708,7 +2874,8 @@ export async function runAgent(
         );
       }
 
-      const serializedTool = compactToolResultForModel(name, result, 8_000);
+      const toolBudgetChars = plan.provider === "nvidia" ? 24_000 : 8_000;
+      const serializedTool = compactToolResultForModel(name, result, toolBudgetChars);
       toolResultCache.set(cacheKey, serializedTool);
       messages.push({
         role: "tool",

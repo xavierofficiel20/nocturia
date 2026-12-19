@@ -386,8 +386,8 @@ async function handleChat(request: Request): Promise<Response> {
   if (!lastMessage || lastMessage.role !== "user") {
     return json({ ok: false, error: "Aucun message utilisateur" }, 400);
   }
-  if (lastMessage.content.length > 4000) {
-    return json({ ok: false, error: "Message trop long (4000 caractères max)" }, 413);
+  if (lastMessage.content.length > 24_000) {
+    return json({ ok: false, error: "Message trop long (24 000 caractères max)" }, 413);
   }
 
   const safetyAssessment = assessAiPromptSafety(lastMessage.content, {

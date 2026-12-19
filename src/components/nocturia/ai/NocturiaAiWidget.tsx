@@ -1,0 +1,526 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useProfile } from "@/lib/profiles";
+import { useNocturiaExtras } from "@/lib/nocturia-extras";
+import { useAllAnimeNotes } from "@/lib/anime-notes";
+import { useThemePreferences } from "@/lib/theme";
+import { useSiteConfig } from "@/lib/site-config";
+import type { ClientUserContext, ProactiveAiMessage } from "@/lib/ai.insight.types";
+import { getOrbModelPreset, resolveFrenchTimeOfDay, type OrbChatPresetId } from "@/lib/ai-orb-math";
+import { isSafeInternalRoute, type AiSiteAction } from "@/lib/ai-tools-engine";
+import { OrbCompanionTrigger, type ProactiveBubblePayload } from "./OrbCompanionTrigger";
+import {
+  NocturiaAiChatPanel,
+  type ChatStepItem,
+  type ChatThreadMessage,
+  type MentionOption,
+} from "./NocturiaAiChatPanel";
+import type { RunCheckStatus } from "./RunCheck";
+
+const BASE_MENTIONS: MentionOption[] = [
+  {
+    id: "m-catalogue",
+    label: "@Catalogue",
+    detail: "Parcourir les animés",
+    insertText: "@Catalogue",
+  },
+  { id: "m-web", label: "@Web", detail: "Chercher sur internet", insertText: "@Web" },
+  { id: "m-liste", label: "@MaListe", detail: "Ma liste et mes favoris", insertText: "@MaListe" },
+  {
+    id: "m-comparateur",
+    label: "@Comparateur",
+    detail: "Comparer deux animés",
+    insertText: "@Comparateur",
+  },
+  { id: "m-marathon", label: "@Marathon", detail: "Prévoir un marathon", insertText: "@Marathon" },
+  { id: "m-musiques", label: "@OST", detail: "Openings et musiques", insertText: "@OST" },
+];
+
+function mapStepStatus(raw: unknown): RunCheckStatus {
+  if (raw === "running") return "running";
+  if (raw === "done") return "done";
+  if (raw === "error") return "error";
+  return "queued";
+}
+
+function makeMessageId(): string {
+  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function NocturiaAiWidget() {
+  const { activeProfile, watchList, watchHistory } = useProfile();
+  const extras = useNocturiaExtras();
+  const allNotes = useAllAnimeNotes();
+  const { preferences } = useThemePreferences();
+  const { siteStatus, siteConfig } = useSiteConfig();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [presetId, setPresetId] = useState<OrbChatPresetId>("Balanced");
+  const [messages, setMessages] = useState<ChatThreadMessage[]>([]);
+  const [bubble, setBubble] = useState<ProactiveBubblePayload | null>(null);
+  const [prefillPrompt, setPrefillPrompt] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const seenAnimeIdsRef = useRef<number[]>([]);
+  const dismissedUntilRef = useRef<number>(0);
+
+  const pathname = location.pathname;
+  const hiddenRoute =
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/assistant") ||
+    pathname.startsWith("/maintenance");
+
+  const greeting = useMemo(() => {
+    const period = resolveFrenchTimeOfDay(new Date().getHours());
+    const salutation = period === "soir" || period === "nuit" ? "Bonsoir" : "Bonjour";
+    const name = activeProfile?.name?.trim();
+    return name ? `${salutation} ${name}, je suis Yume.` : `${salutation}, je suis Yume.`;
+  }, [activeProfile?.name]);
+
+  // Contexte complet du compte / navigateur envoyé silencieusement au moteur IA
+  const clientContext = useMemo<ClientUserContext>(() => {
+    const safeList = Array.isArray(watchList) ? watchList : [];
+    const safeHistory = Array.isArray(watchHistory) ? watchHistory : [];
+    const safeRecent = Array.isArray(extras.recentlyViewed) ? extras.recentlyViewed : [];
+    const safeCollections = Array.isArray(extras.collections) ? extras.collections : [];
+
+    const notesList = Object.entries(allNotes ?? {})
+      .map(([idKey, entry]) => ({
+        animeId: Number(idKey) || 0,
+        rating: entry?.rating ?? null,
+        note: typeof entry?.note === "string" ? entry.note.slice(0, 240) : "",
+      }))
+      .filter((n) => n.animeId > 0 && (n.rating != null || n.note.trim().length > 0))
+      .slice(0, 30);
+
+    return {
+      profileName: activeProfile?.name ?? null,
+      currentPath: pathname,
+      timeOfDay: resolveFrenchTimeOfDay(new Date().getHours()),
+      preferredLanguage: preferences.defaultLanguage ?? "vostfr",
+      theme: preferences.theme ?? "nocturia",
+      streakDays: extras.streakDays ?? 0,
+      bestStreakDays: extras.bestStreakDays ?? 0,
+      yearlyGoalEpisodes: extras.yearlyGoalEpisodes ?? 0,
+      collections: safeCollections.slice(0, 12).map((c) => ({
+        name: c.name,
+        count: Array.isArray(c.animeIds) ? c.animeIds.length : 0,
+      })),
+      recentlyViewed: safeRecent.slice(0, 10).map((item) => ({
+        id: item.id,
+        title: item.title,
+        score: item.score ?? null,
+        year: item.year ?? null,
+      })),
+      watchList: safeList.slice(0, 60).map((item) => ({
+        animeId: item.animeId,
+        title: item.title,
+        status: item.status,
+        isFavorite: Boolean(item.isFavorite),
+        episode: item.episode ?? 0,
+        totalEpisodes: item.totalEpisodes ?? 0,
+      })),
+      watchHistory: safeHistory.slice(0, 30).map((item) => ({
+        animeId: item.animeId,
+        title: item.title,
+        season: item.season ?? 1,
+        episode: item.episode ?? 1,
+        totalEpisodes: item.totalEpisodes ?? 0,
+        updatedAt: item.updatedAt ?? 0,
+      })),
+      notes: notesList,
+      tagsByAnime: extras.tagsByAnime ?? {},
+    };
+  }, [
+    activeProfile?.name,
+    allNotes,
+    extras.bestStreakDays,
+    extras.collections,
+    extras.recentlyViewed,
+    extras.streakDays,
+    extras.tagsByAnime,
+    extras.yearlyGoalEpisodes,
+    pathname,
+    preferences.defaultLanguage,
+    preferences.theme,
+    watchHistory,
+    watchList,
+  ]);
+
+  const clientContextRef = useRef<ClientUserContext>(clientContext);
+  clientContextRef.current = clientContext;
+
+  // Options @mention (sections utiles + derniers animés du profil)
+  const mentionOptions = useMemo<MentionOption[]>(() => {
+    const dynamic: MentionOption[] = [];
+    const seen = new Set<string>();
+    for (const item of [...(watchHistory ?? []).slice(0, 4), ...(watchList ?? []).slice(0, 4)]) {
+      if (!item?.title || seen.has(item.title)) continue;
+      seen.add(item.title);
+      dynamic.push({
+        id: `anime-${item.animeId}`,
+        label: `@${item.title}`,
+        detail: "Dans ton profil",
+        insertText: item.title,
+      });
+    }
+    return [...BASE_MENTIONS, ...dynamic];
+  }, [watchHistory, watchList]);
+
+  // Bulle proactive périodique connectée à /api/ai/proactive
+  const fetchProactiveWhisper = useCallback(async () => {
+    if (hiddenRoute || isOpen || Date.now() < dismissedUntilRef.current) return;
+    try {
+      const response = await fetch("/api/ai/proactive", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientContext: clientContextRef.current,
+          excludeAnimeIds: seenAnimeIdsRef.current.slice(-15),
+        }),
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        ok?: boolean;
+        proactive?: ProactiveAiMessage | null;
+      };
+      const proactive = data?.proactive;
+      if (!proactive || !proactive.message) return;
+
+      if (proactive.anime?.id) {
+        seenAnimeIdsRef.current = [...seenAnimeIdsRef.current.slice(-14), proactive.anime.id];
+      }
+
+      setBubble({
+        id: proactive.id || `proactive-${Date.now()}`,
+        headline: proactive.headline || "Une idée pour ce soir",
+        message: proactive.message,
+        ctaLabel: proactive.ctaLabel || "Voir la fiche",
+        animeId: proactive.anime?.id ?? null,
+        animeTitle: proactive.anime?.title ?? null,
+        animeCover: proactive.anime?.coverImage ?? null,
+        prompt: proactive.followUpPrompt || `Parle-moi de ${proactive.anime?.title ?? "cet animé"}`,
+      });
+    } catch {
+      /* discret si réseau indisponible */
+    }
+  }, [hiddenRoute, isOpen]);
+
+  useEffect(() => {
+    if (hiddenRoute || isOpen) return;
+    const initialTimer = window.setTimeout(() => {
+      void fetchProactiveWhisper();
+    }, 14_000);
+    const interval = window.setInterval(() => {
+      void fetchProactiveWhisper();
+    }, 210_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [fetchProactiveWhisper, hiddenRoute, isOpen]);
+
+  const handleOpenAnime = useCallback(
+    (animeId: number) => {
+      if (!Number.isInteger(animeId) || animeId <= 0) return;
+      setBubble(null);
+      void navigate({
+        to: "/anime/$id",
+        params: { id: String(animeId) },
+        search: { season: undefined, episode: undefined },
+      });
+    },
+    [navigate],
+  );
+
+  const handleNavigateInternal = useCallback(
+    (to: string) => {
+      if (!isSafeInternalRoute(to)) return;
+      void navigate({ to: to as "/" });
+    },
+    [navigate],
+  );
+
+  const handleStop = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+  }, []);
+
+  const handleSend = useCallback(
+    async (rawText: string) => {
+      const content = rawText.trim();
+      if (!content || busy) return;
+
+      setBubble(null);
+      const userMsg: ChatThreadMessage = {
+        id: makeMessageId(),
+        role: "user",
+        content,
+      };
+      const assistantId = makeMessageId();
+      const initialSteps: ChatStepItem[] = [
+        {
+          key: "init",
+          name: "analyze",
+          label: "Réflexion en cours",
+          status: "running",
+          summary: "",
+        },
+      ];
+      const assistantPlaceholder: ChatThreadMessage = {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        steps: initialSteps,
+      };
+
+      const historyPayload = [...messages, userMsg].slice(-20).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+
+      setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
+      setBusy(true);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const updateAssistant = (updater: (msg: ChatThreadMessage) => ChatThreadMessage) => {
+        setMessages((prev) => prev.map((m) => (m.id === assistantId ? updater(m) : m)));
+      };
+
+      try {
+        const preset = getOrbModelPreset(presetId);
+        const response = await fetch("/api/ai/chat", {
+          method: "POST",
+          credentials: "same-origin",
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: historyPayload,
+            provider: preset.provider,
+            model: preset.model,
+            reasoning: preset.reasoning,
+            clientContext: clientContextRef.current,
+          }),
+        });
+
+        if (!response.ok || !response.body) {
+          let errText = "Je n'arrive pas à répondre pour le moment. Réessaie dans un instant.";
+          try {
+            const payload = (await response.json()) as { error?: string };
+            if (payload?.error) errText = payload.error;
+          } catch {
+            /* ignore */
+          }
+          updateAssistant((msg) => ({
+            ...msg,
+            content: errText,
+            error: true,
+            steps: (msg.steps ?? []).filter((s) => s.key !== "init"),
+          }));
+          return;
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        const applyLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          let event: Record<string, unknown>;
+          try {
+            event = JSON.parse(trimmed) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+
+          const type = event["type"];
+          if (type === "meta") {
+            updateAssistant((msg) => ({
+              ...msg,
+              steps: (msg.steps ?? []).map((s) =>
+                s.key === "init" ? { ...s, status: "done", summary: "" } : s,
+              ),
+            }));
+          } else if (type === "step" && event["step"] && typeof event["step"] === "object") {
+            const rawStep = event["step"] as Record<string, unknown>;
+            const stepKey = String(rawStep["key"] ?? rawStep["name"] ?? Date.now());
+            const nextStep: ChatStepItem = {
+              key: stepKey,
+              name: String(rawStep["name"] ?? "tool"),
+              label: String(rawStep["label"] ?? "Vérification"),
+              status: mapStepStatus(rawStep["status"]),
+              summary: typeof rawStep["summary"] === "string" ? rawStep["summary"] : "",
+            };
+            updateAssistant((msg) => {
+              const existing = (msg.steps ?? []).filter((s) => s.key !== "init");
+              const idx = existing.findIndex((s) => s.key === stepKey);
+              const nextSteps =
+                idx >= 0
+                  ? existing.map((s, i) => (i === idx ? nextStep : s))
+                  : [...existing, nextStep];
+              return { ...msg, steps: nextSteps };
+            });
+          } else if (type === "text" && typeof event["text"] === "string") {
+            const textChunk = event["text"];
+            updateAssistant((msg) => ({
+              ...msg,
+              content: msg.content ? `${msg.content}\n${textChunk}` : textChunk,
+            }));
+          } else if (type === "anime" && Array.isArray(event["items"])) {
+            const cards = (event["items"] as Array<Record<string, unknown>>)
+              .map((a) => ({
+                id: Number(a["id"]) || 0,
+                title: String(a["title"] ?? ""),
+                cover: typeof a["cover"] === "string" ? a["cover"] : null,
+                score: typeof a["score"] === "number" ? a["score"] : null,
+                year: typeof a["year"] === "number" ? a["year"] : null,
+                episodes: typeof a["episodes"] === "number" ? a["episodes"] : null,
+                genres: Array.isArray(a["genres"])
+                  ? (a["genres"].filter((g): g is string => typeof g === "string") as string[])
+                  : [],
+              }))
+              .filter((a) => a.id > 0 && a.title);
+            if (cards.length > 0) {
+              updateAssistant((msg) => ({ ...msg, animes: cards }));
+            }
+          } else if (type === "sources" && Array.isArray(event["items"])) {
+            const links = (event["items"] as Array<Record<string, unknown>>)
+              .map((s) => ({
+                title: String(s["title"] ?? ""),
+                url: String(s["url"] ?? ""),
+                ...(typeof s["snippet"] === "string" ? { snippet: s["snippet"] } : {}),
+                ...(typeof s["source"] === "string" ? { source: s["source"] } : {}),
+              }))
+              .filter((s) => s.title && s.url);
+            if (links.length > 0) {
+              updateAssistant((msg) => ({ ...msg, sources: links }));
+            }
+          } else if (type === "actions" && Array.isArray(event["items"])) {
+            const actions = event["items"] as AiSiteAction[];
+            if (actions.length > 0) {
+              updateAssistant((msg) => ({ ...msg, actions }));
+            }
+          } else if (type === "error" && typeof event["message"] === "string") {
+            const errMsg = event["message"];
+            updateAssistant((msg) => ({
+              ...msg,
+              content: msg.content || errMsg,
+              error: true,
+              steps: (msg.steps ?? [])
+                .filter((s) => s.key !== "init")
+                .map((s) =>
+                  s.status === "running" || s.status === "queued"
+                    ? { ...s, status: "error", summary: "" }
+                    : s,
+                ),
+            }));
+          } else if (type === "done") {
+            updateAssistant((msg) => ({
+              ...msg,
+              steps: (msg.steps ?? []).map((s) =>
+                s.status === "running" || s.status === "queued"
+                  ? { ...s, status: msg.error ? "error" : "done" }
+                  : s,
+              ),
+            }));
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) applyLine(line);
+        }
+        if (buffer.trim()) applyLine(buffer);
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") {
+          updateAssistant((msg) => ({
+            ...msg,
+            content: msg.content || "Réponse interrompue.",
+            steps: (msg.steps ?? []).map((s) =>
+              s.status === "running" ? { ...s, status: "error", summary: "Arrêté" } : s,
+            ),
+          }));
+        } else {
+          updateAssistant((msg) => ({
+            ...msg,
+            content: "Impossible de répondre pour le moment. Réessaie un peu plus tard.",
+            error: true,
+            steps: (msg.steps ?? []).filter((s) => s.key !== "init"),
+          }));
+        }
+      } finally {
+        abortRef.current = null;
+        setBusy(false);
+      }
+    },
+    [busy, messages, presetId],
+  );
+
+  if (
+    hiddenRoute ||
+    siteStatus.isLocked ||
+    !siteConfig.aiEnabled ||
+    !siteConfig.aiCompanionEnabled
+  ) {
+    return null;
+  }
+
+  return (
+    <>
+      <OrbCompanionTrigger
+        isOpen={isOpen}
+        isBusy={busy}
+        bubble={bubble}
+        onToggleOpen={() => {
+          setIsOpen((prev) => !prev);
+          setBubble(null);
+        }}
+        onDismissBubble={() => {
+          setBubble(null);
+          dismissedUntilRef.current = Date.now() + 300_000;
+        }}
+        onOpenAnime={handleOpenAnime}
+        onAskAboutBubble={(prompt) => {
+          setBubble(null);
+          setIsOpen(true);
+          setPrefillPrompt(prompt);
+        }}
+      />
+
+      <NocturiaAiChatPanel
+        open={isOpen}
+        messages={messages}
+        busy={busy}
+        presetId={presetId}
+        greeting={greeting}
+        onPresetChange={setPresetId}
+        onSend={(text) => {
+          void handleSend(text);
+        }}
+        onStop={handleStop}
+        onReset={() => {
+          handleStop();
+          setMessages([]);
+        }}
+        onClose={() => setIsOpen(false)}
+        onOpenAnime={handleOpenAnime}
+        onNavigateInternal={handleNavigateInternal}
+        mentionOptions={mentionOptions}
+        prefillPrompt={prefillPrompt}
+        onConsumePrefill={() => setPrefillPrompt(null)}
+      />
+    </>
+  );
+}
