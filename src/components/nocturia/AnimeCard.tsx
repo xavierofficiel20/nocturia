@@ -5,6 +5,7 @@ import { genreLabel, scoreOf, titleOf, type Media } from "@/lib/anilist";
 import { useThemePreferences } from "@/lib/theme";
 import { getAllAnimeNotes } from "@/lib/anime-notes";
 import { buildAnimeSlugParam } from "@/lib/seo";
+import { emitYumeAnimeCardHover } from "@/lib/ai-orb-math";
 import {
   computePosterStaggerDelayMs,
   isPosterMotionDisabled,
@@ -126,6 +127,20 @@ export const AnimeCard = memo(function AnimeCard({
       data-poster-visible={entrance.dataVisible}
       data-poster-delay={entrance.delayMs}
       style={entrance.style}
+      onMouseEnter={() => {
+        emitYumeAnimeCardHover({
+          animeId: media.id,
+          title,
+          averageScore: media.averageScore ?? null,
+        });
+      }}
+      onMouseEnter={() => {
+        emitYumeAnimeCardHover({
+          animeId: media.id,
+          title,
+          averageScore: media.averageScore ?? null,
+        });
+      }}
       className={cn("group block min-w-0 focus-visible:outline-none", entrance.className)}
     >
       <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.04] shadow-[0_8px_20px_-12px_rgba(0,0,0,0.55)] transition-all duration-300 group-hover:-translate-y-1 group-hover:border-white/25 group-hover:shadow-[0_14px_26px_-14px_rgba(0,0,0,0.72)] group-focus-visible:ring-2 group-focus-visible:ring-primary">

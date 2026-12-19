@@ -221,7 +221,25 @@ export type OrbEmotionId =
   | "sleepy"
   | "mischievous"
   | "love"
-  | "focused";
+  | "focused"
+  | "like"
+  | "dislike";
+
+export type OrbAnimeSentiment = "like" | "dislike";
+export type OrbHeadGesture = "none" | "nod" | "shake";
+export type OrbMouthVariant = "none" | "smile" | "grin" | "open_happy" | "frown" | "wavy" | "pout";
+
+export interface OrbAnimeReaction {
+  sentiment: OrbAnimeSentiment;
+  mouth: Exclude<OrbMouthVariant, "none">;
+  emotion: OrbAnimeSentiment;
+  headGesture: Exclude<OrbHeadGesture, "none">;
+  label: string;
+  animeId?: number | null;
+  animeTitle?: string | null;
+  durationMs: number;
+  key: number;
+}
 
 export interface OrbEmotionMeta {
   id: OrbEmotionId;
@@ -243,16 +261,48 @@ export const ORB_CLICK_EMOTIONS: readonly OrbEmotionMeta[] = [
   { id: "focused", label: "Concentré", headTiltDeg: 0, bounceScale: 1.05 },
 ] as const;
 
+export const ORB_LIKE_MOUTHS: readonly Exclude<OrbMouthVariant, "none">[] = [
+  "smile",
+  "grin",
+  "open_happy",
+] as const;
+
+export const ORB_DISLIKE_MOUTHS: readonly Exclude<OrbMouthVariant, "none">[] = [
+  "frown",
+  "wavy",
+  "pout",
+] as const;
+
+export const YUME_ANIME_REACTION_EVENT = "nocturia:yume-anime-reaction";
+export const YUME_HOVER_REACTION_COOLDOWN_MS = 22_000;
+export const YUME_HOVER_REACTION_PROBABILITY = 0.2;
+export const YUME_REACTION_DURATION_MS = 3_400;
+
+export interface YumeAnimeReactionEventDetail {
+  source: "anime_page" | "card_hover";
+  animeId?: number | null;
+  title?: string | null;
+  averageScore?: number | null;
+  force?: boolean;
+  sentiment?: OrbAnimeSentiment;
+}
+
 export function getOrbEmotionMeta(id: OrbEmotionId): OrbEmotionMeta {
   if (id === "neutral") {
     return { id: "neutral", label: "Calme", headTiltDeg: 0, bounceScale: 1 };
+  }
+  if (id === "like") {
+    return { id: "like", label: "J'aime bien !", headTiltDeg: 3, bounceScale: 1.1 };
+  }
+  if (id === "dislike") {
+    return { id: "dislike", label: "Pas fan…", headTiltDeg: -4, bounceScale: 0.98 };
   }
   return ORB_CLICK_EMOTIONS.find((emotion) => emotion.id === id) ?? ORB_CLICK_EMOTIONS[0]!;
 }
 
 /**
- * Picks a click emotion guaranteed to differ from `current` (and avoiding `recent`
- * when possible so consecutive clicks cycle cleanly through distinct expressions).
+ * Picks a hover emotion guaranteed to differ from `current` (and avoiding `recent`
+ * when possible so consecutive hovers cycle cleanly through distinct expressions).
  */
 export function pickNextOrbEmotion(
   current: OrbEmotionId,
@@ -265,6 +315,123 @@ export function pickNextOrbEmotion(
     freshPool.length > 0 ? freshPool : ORB_CLICK_EMOTIONS.filter((e) => e.id !== current);
   const idx = Math.floor(safeRand * candidates.length) % candidates.length;
   return candidates[idx]?.id ?? "happy";
+}
+
+/**
+ * Decides playfully whether Yume likes or dislikes an anime.
+ * Weighted by AniList score (out of 100) so classics are usually appreciated
+ * while still allowing fun hot-takes and clear dislikes.
+ */
+export function pickAnimeReactionSentiment(input: {
+  averageScore?: number | null;
+  randomValue?: number;
+}): OrbAnimeSentiment {
+  const rand =
+    typeof input.randomValue === "number" && Number.isFinite(input.randomValue)
+      ? Math.max(0, Math.min(0.999999, input.randomValue))
+      : Math.random();
+  const score =
+    typeof input.averageScore === "number" && Number.isFinite(input.averageScore)
+      ? input.averageScore
+      : null;
+
+  let likeThreshold = 0.56;
+  if (score !== null && score > 0) {
+    if (score >= 85) likeThreshold = 0.84;
+    else if (score >= 76) likeThreshold = 0.68;
+    else if (score >= 65) likeThreshold = 0.48;
+    else likeThreshold = 0.22;
+  }
+
+  return rand < likeThreshold ? "like" : "dislike";
+}
+
+export function pickOrbMouthForSentiment(
+  sentiment: OrbAnimeSentiment,
+  randomValue = Math.random(),
+): Exclude<OrbMouthVariant, "none"> {
+  const safeRand = Number.isFinite(randomValue) ? Math.max(0, Math.min(0.999999, randomValue)) : 0;
+  const pool = sentiment === "like" ? ORB_LIKE_MOUTHS : ORB_DISLIKE_MOUTHS;
+  const idx = Math.floor(safeRand * pool.length) % pool.length;
+  return pool[idx] ?? (sentiment === "like" ? "smile" : "frown");
+}
+
+export function createOrbAnimeReaction(input: {
+  sentiment: OrbAnimeSentiment;
+  animeId?: number | null;
+  animeTitle?: string | null;
+  randomValue?: number;
+  durationMs?: number;
+  key?: number;
+}): OrbAnimeReaction {
+  const mouth = pickOrbMouthForSentiment(input.sentiment, input.randomValue);
+  const titleSuffix = input.animeTitle?.trim() ? ` · ${input.animeTitle.trim()}` : "";
+  return {
+    sentiment: input.sentiment,
+    mouth,
+    emotion: input.sentiment,
+    headGesture: input.sentiment === "like" ? "nod" : "shake",
+    label: input.sentiment === "like" ? `J'aime bien${titleSuffix}` : `Pas convaincu${titleSuffix}`,
+    animeId: input.animeId ?? null,
+    animeTitle: input.animeTitle ?? null,
+    durationMs: input.durationMs ?? YUME_REACTION_DURATION_MS,
+    key: input.key ?? Date.now(),
+  };
+}
+
+export function shouldTriggerHoverAnimeReaction(input: {
+  lastReactionAtMs: number;
+  nowMs: number;
+  cooldownMs?: number;
+  probability?: number;
+  randomValue?: number;
+}): boolean {
+  const cooldown = Math.max(0, input.cooldownMs ?? YUME_HOVER_REACTION_COOLDOWN_MS);
+  if (input.lastReactionAtMs > 0 && input.nowMs - input.lastReactionAtMs < cooldown) {
+    return false;
+  }
+  const probability = Math.max(0, Math.min(1, input.probability ?? YUME_HOVER_REACTION_PROBABILITY));
+  const safeRand =
+    typeof input.randomValue === "number" && Number.isFinite(input.randomValue)
+      ? Math.max(0, Math.min(0.999999, input.randomValue))
+      : Math.random();
+  return safeRand < probability;
+}
+
+export function emitYumeAnimeCardHover(detail: {
+  animeId: number;
+  title?: string | null;
+  averageScore?: number | null;
+}): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<YumeAnimeReactionEventDetail>(YUME_ANIME_REACTION_EVENT, {
+      detail: {
+        source: "card_hover",
+        animeId: detail.animeId,
+        title: detail.title ?? null,
+        averageScore: detail.averageScore ?? null,
+      },
+    }),
+  );
+}
+
+export function emitYumeAnimePageView(detail: {
+  animeId: number;
+  title?: string | null;
+  averageScore?: number | null;
+}): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<YumeAnimeReactionEventDetail>(YUME_ANIME_REACTION_EVENT, {
+      detail: {
+        source: "anime_page",
+        animeId: detail.animeId,
+        title: detail.title ?? null,
+        averageScore: detail.averageScore ?? null,
+      },
+    }),
+  );
 }
 
 export interface OrbThemePalette {

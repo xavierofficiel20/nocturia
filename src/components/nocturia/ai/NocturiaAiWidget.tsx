@@ -6,7 +6,17 @@ import { useAllAnimeNotes } from "@/lib/anime-notes";
 import { useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
 import type { ClientUserContext, ProactiveAiMessage } from "@/lib/ai.insight.types";
-import { getOrbModelPreset, resolveFrenchTimeOfDay, type OrbChatPresetId } from "@/lib/ai-orb-math";
+import {
+  createOrbAnimeReaction,
+  getOrbModelPreset,
+  pickAnimeReactionSentiment,
+  resolveFrenchTimeOfDay,
+  shouldTriggerHoverAnimeReaction,
+  YUME_ANIME_REACTION_EVENT,
+  type OrbAnimeReaction,
+  type OrbChatPresetId,
+  type YumeAnimeReactionEventDetail,
+} from "@/lib/ai-orb-math";
 import { isSafeInternalRoute, type AiSiteAction } from "@/lib/ai-tools-engine";
 import { buildAnimeSlugParam, lookupCachedAnimeIdBySlug, parseAnimeIdParam } from "@/lib/seo";
 import { OrbCompanionTrigger, type ProactiveBubblePayload } from "./OrbCompanionTrigger";
@@ -63,11 +73,19 @@ export function NocturiaAiWidget() {
   const [messages, setMessages] = useState<ChatThreadMessage[]>([]);
   const [bubble, setBubble] = useState<ProactiveBubblePayload | null>(null);
   const [prefillPrompt, setPrefillPrompt] = useState<string | null>(null);
+  const [reaction, setReaction] = useState<OrbAnimeReaction | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const seenAnimeIdsRef = useRef<number[]>([]);
   const dismissedUntilRef = useRef<number>(0);
   const promptedAnimeKeyRef = useRef<string | null>(null);
+  const reactionClearTimerRef = useRef<number | null>(null);
+  const lastHoverReactionAtRef = useRef<number>(0);
+  const lastAnimePageMetaRef = useRef<{
+    animeId: number | null;
+    title: string | null;
+    averageScore: number | null;
+  }>({ animeId: null, title: null, averageScore: null });
 
   const pathname = location.pathname;
   const hiddenRoute =
@@ -306,6 +324,165 @@ export function NocturiaAiWidget() {
     watchHistory,
     watchList,
   ]);
+
+  const triggerAnimeReaction = useCallback(
+    (input: {
+      animeId?: number | null;
+      title?: string | null;
+      averageScore?: number | null;
+      sentiment?: "like" | "dislike";
+    }) => {
+      if (hiddenRoute || isOpen) return;
+      const sentiment =
+        input.sentiment ??
+        pickAnimeReactionSentiment({
+          averageScore: input.averageScore ?? null,
+        });
+      const next = createOrbAnimeReaction({
+        sentiment,
+        animeId: input.animeId ?? null,
+        animeTitle: input.title ?? null,
+        key: Date.now() + Math.floor(Math.random() * 1000),
+      });
+      setReaction(next);
+      if (reactionClearTimerRef.current !== null) {
+        window.clearTimeout(reactionClearTimerRef.current);
+      }
+      reactionClearTimerRef.current = window.setTimeout(() => {
+        setReaction((curr) => (curr?.key === next.key ? null : curr));
+        reactionClearTimerRef.current = null;
+      }, next.durationMs);
+    },
+    [hiddenRoute, isOpen],
+  );
+
+  // Nettoyage du minuteur de réaction à la destruction ou à l'ouverture du chat
+  useEffect(() => {
+    if (isOpen) {
+      if (reactionClearTimerRef.current !== null) {
+        window.clearTimeout(reactionClearTimerRef.current);
+        reactionClearTimerRef.current = null;
+      }
+      setReaction(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (reactionClearTimerRef.current !== null) {
+        window.clearTimeout(reactionClearTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Écoute les événements des cartes animé (survol rare) et des fiches animé
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handleReactionEvent = (event: Event) => {
+      const detail = (event as CustomEvent<YumeAnimeReactionEventDetail>).detail;
+      if (!detail || hiddenRoute || isOpen) return;
+
+      if (detail.source === "anime_page") {
+        lastAnimePageMetaRef.current = {
+          animeId: detail.animeId ?? null,
+          title: detail.title ?? null,
+          averageScore: detail.averageScore ?? null,
+        };
+        if (detail.force) {
+          triggerAnimeReaction({
+            animeId: detail.animeId ?? null,
+            title: detail.title ?? null,
+            averageScore: detail.averageScore ?? null,
+            ...(detail.sentiment ? { sentiment: detail.sentiment } : {}),
+          });
+        }
+        return;
+      }
+
+      if (detail.source === "card_hover") {
+        const now = Date.now();
+        if (
+          !detail.force &&
+          !shouldTriggerHoverAnimeReaction({
+            lastReactionAtMs: lastHoverReactionAtRef.current,
+            nowMs: now,
+          })
+        ) {
+          return;
+        }
+        lastHoverReactionAtRef.current = now;
+        triggerAnimeReaction({
+          animeId: detail.animeId ?? null,
+          title: detail.title ?? null,
+          averageScore: detail.averageScore ?? null,
+          ...(detail.sentiment ? { sentiment: detail.sentiment } : {}),
+        });
+      }
+    };
+
+    window.addEventListener(YUME_ANIME_REACTION_EVENT, handleReactionEvent);
+    return () => {
+      window.removeEventListener(YUME_ANIME_REACTION_EVENT, handleReactionEvent);
+    };
+  }, [hiddenRoute, isOpen, triggerAnimeReaction]);
+
+  // Réaction de Yume (bouche + oui/non de la tête) de temps en temps sur la fiche d'un animé
+  useEffect(() => {
+    if (!currentAnimeParam || hiddenRoute || isOpen) {
+      lastAnimePageMetaRef.current = { animeId: null, title: null, averageScore: null };
+      return;
+    }
+
+    let canceled = false;
+    let repeatTimer = 0;
+
+    const readCurrentAnimeMeta = () => {
+      const fromEvent = lastAnimePageMetaRef.current;
+      if (fromEvent.title || fromEvent.averageScore !== null) {
+        return fromEvent;
+      }
+      const resolvedId =
+        currentAnimeId ??
+        lookupCachedAnimeIdBySlug(currentAnimeParam) ??
+        parseAnimeIdParam(currentAnimeParam);
+      if (resolvedId) {
+        const fromRecent = (extras.recentlyViewed ?? []).find((item) => item.id === resolvedId);
+        if (fromRecent) {
+          return {
+            animeId: resolvedId,
+            title: fromRecent.title ?? null,
+            averageScore: fromRecent.score ?? null,
+          };
+        }
+      }
+      const heading =
+        typeof document !== "undefined"
+          ? document.querySelector("h1")?.textContent?.trim() || null
+          : null;
+      return {
+        animeId: resolvedId ?? null,
+        title: heading && heading !== "Animé introuvable" ? heading : null,
+        averageScore: null,
+      };
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      repeatTimer = window.setTimeout(() => {
+        if (canceled) return;
+        const meta = readCurrentAnimeMeta();
+        triggerAnimeReaction(meta);
+        scheduleNext(26_000 + Math.random() * 18_000);
+      }, delayMs);
+    };
+
+    scheduleNext(2_600);
+
+    return () => {
+      canceled = true;
+      window.clearTimeout(repeatTimer);
+    };
+  }, [currentAnimeId, currentAnimeParam, extras.recentlyViewed, hiddenRoute, isOpen, triggerAnimeReaction]);
 
   useEffect(() => {
     if (hiddenRoute || isOpen || currentAnimeParam) return;
@@ -587,9 +764,11 @@ export function NocturiaAiWidget() {
         isOpen={isOpen}
         isBusy={busy}
         bubble={bubble}
+        reaction={reaction}
         onToggleOpen={() => {
           setIsOpen((prev) => !prev);
           setBubble(null);
+          setReaction(null);
         }}
         onDismissBubble={() => {
           setBubble(null);

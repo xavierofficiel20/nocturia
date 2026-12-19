@@ -19,6 +19,7 @@ import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
 import { useThemePreferences } from "@/lib/theme";
 import { useProfile } from "@/lib/profiles";
 import { recordRecentlyViewed } from "@/lib/nocturia-extras";
+import { emitYumeAnimePageView } from "@/lib/ai-orb-math";
 import {
   buildAnimeDetailHead,
   buildNoIndexHead,
@@ -354,7 +355,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
     return Math.max(1, distinct.length);
   }, [media.seriesRoot.seasons]);
 
-  // Enregistre automatiquement dans "Récemment consultés"
+  // Enregistre automatiquement dans "Récemment consultés" et informe Yume
   useEffect(() => {
     recordRecentlyViewed({
       id: media.id,
@@ -362,6 +363,11 @@ function AnimeView({ media }: { media: MediaDetail }) {
       coverImage: media.coverImage.extraLarge ?? media.coverImage.large ?? null,
       score: media.averageScore,
       year: media.seasonYear ?? media.startDate?.year ?? null,
+    });
+    emitYumeAnimePageView({
+      animeId: media.id,
+      title,
+      averageScore: media.averageScore ?? null,
     });
   }, [
     media.averageScore,

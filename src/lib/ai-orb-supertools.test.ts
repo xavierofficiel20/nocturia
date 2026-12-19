@@ -11,16 +11,22 @@ import {
 import { AI_TOOL_COUNT } from "./ai.server";
 import {
   ORB_CLICK_EMOTIONS,
+  ORB_DISLIKE_MOUTHS,
+  ORB_LIKE_MOUTHS,
   ORB_MODEL_PRESETS,
   buildAsciiSoundMountain,
   buildOrbPalette,
   computeOrbGaze,
+  createOrbAnimeReaction,
   formatVoiceElapsed,
   getOrbEmotionMeta,
   getOrbModelPreset,
+  pickAnimeReactionSentiment,
   pickNextOrbEmotion,
+  pickOrbMouthForSentiment,
   resolveFrenchTimeOfDay,
   scrambleRevealingWord,
+  shouldTriggerHoverAnimeReaction,
   type OrbEmotionId,
 } from "./ai-orb-math";
 
@@ -192,5 +198,68 @@ describe("Nocturia IA — Orb Gaze Tracking & Voice ASCII Waveform", () => {
     expect(fallback.haloBg).not.toContain("NaN");
     expect(fallback.boxShadow).not.toContain("NaN");
     expect(fallback.swirlConicBg).not.toContain("NaN");
+  });
+
+  it("picks like/dislike anime reactions with matching mouths, head gestures, and hover cooldown", () => {
+    expect(pickAnimeReactionSentiment({ averageScore: 92, randomValue: 0.5 })).toBe("like");
+    expect(pickAnimeReactionSentiment({ averageScore: 92, randomValue: 0.95 })).toBe("dislike");
+    expect(pickAnimeReactionSentiment({ averageScore: 52, randomValue: 0.5 })).toBe("dislike");
+    expect(pickAnimeReactionSentiment({ averageScore: 52, randomValue: 0.1 })).toBe("like");
+
+    const likeMouth = pickOrbMouthForSentiment("like", 0.4);
+    const dislikeMouth = pickOrbMouthForSentiment("dislike", 0.7);
+    expect(ORB_LIKE_MOUTHS).toContain(likeMouth);
+    expect(ORB_DISLIKE_MOUTHS).toContain(dislikeMouth);
+
+    const liked = createOrbAnimeReaction({
+      sentiment: "like",
+      animeId: 154587,
+      animeTitle: "Frieren",
+      randomValue: 0.1,
+      key: 1,
+    });
+    expect(liked.headGesture).toBe("nod");
+    expect(liked.emotion).toBe("like");
+    expect(liked.label).toContain("Frieren");
+
+    const disliked = createOrbAnimeReaction({
+      sentiment: "dislike",
+      animeId: 999,
+      animeTitle: "Meh Anime",
+      randomValue: 0.5,
+      key: 2,
+    });
+    expect(disliked.headGesture).toBe("shake");
+    expect(disliked.emotion).toBe("dislike");
+    expect(disliked.label).toContain("Meh Anime");
+
+    // Hover cooldown & rarity gating
+    expect(
+      shouldTriggerHoverAnimeReaction({
+        lastReactionAtMs: 10_000,
+        nowMs: 15_000,
+        cooldownMs: 22_000,
+        probability: 1,
+        randomValue: 0.01,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerHoverAnimeReaction({
+        lastReactionAtMs: 10_000,
+        nowMs: 40_000,
+        cooldownMs: 22_000,
+        probability: 0.2,
+        randomValue: 0.15,
+      }),
+    ).toBe(true);
+    expect(
+      shouldTriggerHoverAnimeReaction({
+        lastReactionAtMs: 10_000,
+        nowMs: 40_000,
+        cooldownMs: 22_000,
+        probability: 0.2,
+        randomValue: 0.75,
+      }),
+    ).toBe(false);
   });
 });
