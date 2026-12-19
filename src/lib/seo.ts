@@ -148,6 +148,24 @@ export function rememberAnimeSlug(id: number, titleOrSlug: string | null | undef
   }
 }
 
+let serverSlugResolver: ((slug: string) => number | null) | null = null;
+
+export function setServerSlugResolver(resolver: ((slug: string) => number | null) | null): void {
+  serverSlugResolver = resolver;
+}
+
+export function resolveRegisteredServerSlugId(raw: string | undefined | null): number | null {
+  if (!raw || !serverSlugResolver) return null;
+  const normalized = slugifyAnimeTitle(raw);
+  if (!normalized) return null;
+  const resolved = serverSlugResolver(normalized);
+  if (resolved && Number.isSafeInteger(resolved) && resolved > 0) {
+    setMemorySlugMapping(normalized, resolved);
+    return resolved;
+  }
+  return null;
+}
+
 export function lookupCachedAnimeIdBySlug(raw: string | undefined | null): number | null {
   if (!raw) return null;
   const normalized = slugifyAnimeTitle(raw);
@@ -414,15 +432,19 @@ export function buildAnimeShardSitemapXml(
   entries: AnimeSitemapEntry[],
   fallbackLastmod = formatIsoDate(),
 ): string {
-  const seen = new Set<number>();
+  const seenIds = new Set<number>();
+  const seenLocs = new Set<string>();
   const urls: string[] = [];
 
   for (const entry of entries) {
-    if (!Number.isSafeInteger(entry.id) || entry.id <= 0 || seen.has(entry.id)) continue;
-    seen.add(entry.id);
+    if (!Number.isSafeInteger(entry.id) || entry.id <= 0 || seenIds.has(entry.id)) continue;
 
     const path = buildAnimeCanonicalPath(entry.id, entry.title);
     const loc = buildCanonicalUrl(path, origin);
+    if (seenLocs.has(loc)) continue;
+
+    seenIds.add(entry.id);
+    seenLocs.add(loc);
     const lastmod = entry.updatedAt ? formatIsoDate(entry.updatedAt) : fallbackLastmod;
     const changefreq =
       entry.status === "RELEASING"

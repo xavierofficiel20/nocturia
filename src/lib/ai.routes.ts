@@ -31,6 +31,12 @@ import { OWNER_DISCORD_ID, type AdminRole } from "./admin-features";
 import { extractClientIpFromHeaders } from "./ip-ban";
 import { AI_SAFETY_RULES_CATALOG, assessAiPromptSafety, type AiSafetyNotice } from "./ai-safety";
 import { checkAiAccessStatus, recordAiSafetyIncident } from "./moderation-bot.server";
+import { MAX_TRANSCRIBE_AUDIO_BYTES, MIN_TRANSCRIBE_AUDIO_BYTES } from "./ai-transcribe";
+import {
+  TranscribeServiceError,
+  isAudioTranscriptionConfigured,
+  transcribeAudioBuffer,
+} from "./ai.transcribe.server";
 
 const NO_STORE = "no-store, no-cache, must-revalidate";
 
@@ -752,6 +758,104 @@ async function handleProactive(request: Request): Promise<Response> {
   return json({ ok: true, proactive });
 }
 
+const transcribeBuckets = new Map<string, { count: number; resetAt: number }>();
+const TRANSCRIBE_WINDOW_MS = 60_000;
+const TRANSCRIBE_MAX_PER_WINDOW = 20;
+
+function transcribeRateLimited(key: string): boolean {
+  const now = Date.now();
+  const bucket = transcribeBuckets.get(key);
+  if (!bucket || bucket.resetAt < now) {
+    transcribeBuckets.set(key, { count: 1, resetAt: now + TRANSCRIBE_WINDOW_MS });
+    return false;
+  }
+  bucket.count += 1;
+  if (transcribeBuckets.size > 2000) {
+    for (const [entryKey, value] of transcribeBuckets) {
+      if (value.resetAt < now) transcribeBuckets.delete(entryKey);
+    }
+  }
+  return bucket.count > TRANSCRIBE_MAX_PER_WINDOW;
+}
+
+async function handleTranscribe(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "Méthode non autorisée" }, 405);
+
+  const session = getSessionFromRequest(request);
+  const suspendedResponse = await ensureAiAccessNotSuspended(request);
+  if (suspendedResponse) return suspendedResponse;
+
+  if (getAdminFeatureValue("ai_require_auth_for_chat") === true && !session) {
+    return json(
+      { ok: false, error: "Connexion Discord requise pour utiliser la dictée vocale." },
+      401,
+    );
+  }
+
+  const key = `transcribe:${clientKey(request)}`;
+  if (transcribeRateLimited(key)) {
+    return json(
+      { ok: false, error: "Trop de transcriptions en peu de temps. Patiente quelques secondes." },
+      429,
+    );
+  }
+
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("multipart/form-data")) {
+    return json(
+      { ok: false, error: "Format de requête invalide (multipart/form-data requis)." },
+      400,
+    );
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return json({ ok: false, error: "Impossible de lire les données audio envoyées." }, 400);
+  }
+
+  const audioField = formData.get("audio");
+  if (!audioField || typeof audioField === "string") {
+    return json({ ok: false, error: "Aucun fichier audio reçu." }, 400);
+  }
+
+  if (audioField.size < MIN_TRANSCRIBE_AUDIO_BYTES) {
+    return json({ ok: false, error: "Enregistrement audio vide ou trop court." }, 400);
+  }
+  if (audioField.size > MAX_TRANSCRIBE_AUDIO_BYTES) {
+    return json({ ok: false, error: "L'enregistrement dépasse 12 Mo." }, 413);
+  }
+
+  const languageField = formData.get("language");
+  const language = typeof languageField === "string" ? languageField : "fr";
+  const mimeType = audioField.type || "audio/webm";
+
+  try {
+    const arrayBuffer = await audioField.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const result = await transcribeAudioBuffer({
+      buffer,
+      mimeType,
+      language,
+    });
+    return json({ ok: true, text: result.text, provider: result.provider });
+  } catch (error) {
+    if (error instanceof TranscribeServiceError) {
+      return json({ ok: false, code: error.code, error: error.message }, error.status);
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[AI Transcribe] Erreur inattendue:", detail);
+    return json(
+      {
+        ok: false,
+        error: "La transcription vocale est momentanément indisponible. Réessaie dans un instant.",
+      },
+      502,
+    );
+  }
+}
+
 export async function handleAiRoutes(request: Request): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (!path.startsWith("/api/ai/")) return null;
@@ -796,6 +900,7 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
       enabled: aiEnabled,
       requireAuth: getAdminFeatureValue("ai_require_auth_for_chat") === true,
       configured,
+      transcriptionConfigured: isAudioTranscriptionConfigured(),
       provider: activeProvider,
       cooldownMs: configuredCooldownMs,
       toolCooldownMs: AI_TOOL_COOLDOWN_MS,
@@ -827,6 +932,12 @@ export async function handleAiRoutes(request: Request): Promise<Response | null>
   }
 
   if (path === "/api/ai/chat") return handleChat(request);
+  if (path === "/api/ai/transcribe") {
+    if (!aiEnabled) {
+      return json({ ok: false, error: "Assistant IA désactivé par l'administration." }, 503);
+    }
+    return handleTranscribe(request);
+  }
   if (path === "/api/ai/insight") {
     if (!aiEnabled || getAdminFeatureValue("ai_enable_proactive_insights") === false) {
       return json({ ok: false, error: "Analyses IA désactivées par l'administration." }, 503);

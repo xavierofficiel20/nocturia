@@ -6,8 +6,11 @@ import {
   ANIME_SITEMAP_SHARD_COUNT,
   buildAnimeShardSitemapXml,
   buildRobotsTxt,
+  buildSitemapIndexXml,
   buildStaticPagesSitemapXml,
+  formatIsoDate,
   resolveCanonicalOrigin,
+  setServerSlugResolver,
   type AnimeSitemapEntry,
 } from "./seo";
 import { isBlockedAdultAnime } from "./content-safety";
@@ -24,6 +27,8 @@ const shardCache = new Map<number, CachedShard>();
 let cachedStaticSitemapXml: string | null | undefined;
 let cachedStaticPagesXml: string | null | undefined;
 let cachedStaticAnimeBlocks: string[] | null | undefined;
+let cachedSitemapSlugToId: Map<string, number> | undefined;
+let cachedSitemapIdToSlug: Map<number, string> | undefined;
 
 function readPublicFile(filename: string): string | null {
   try {
@@ -48,6 +53,52 @@ function getStaticSitemapXml(): string | null {
   }
   return cachedStaticSitemapXml;
 }
+
+function ensureSitemapIndexes(): {
+  slugToId: Map<string, number>;
+  idToSlug: Map<number, string>;
+} {
+  if (cachedSitemapSlugToId === undefined || cachedSitemapIdToSlug === undefined) {
+    const slugToId = new Map<string, number>();
+    const idToSlug = new Map<number, string>();
+    const full = getStaticSitemapXml();
+    if (full) {
+      for (const m of full.matchAll(
+        /<url><loc>https?:\/\/[^/]+\/anime\/([^<]+)<\/loc>([\s\S]*?)<\/url>/g,
+      )) {
+        const entrySlug = m[1];
+        const block = m[2] ?? "";
+        if (!entrySlug) continue;
+        const imgLoc = /<image:loc>([^<]+)<\/image:loc>/.exec(block)?.[1] ?? "";
+        const idMatch = /\/(?:bx|nx|b|n)?(\d+)(?:[-.])/.exec(imgLoc) || /^(\d+)$/.exec(entrySlug);
+        if (idMatch) {
+          const id = Number(idMatch[1]);
+          if (Number.isSafeInteger(id) && id > 0) {
+            if (!slugToId.has(entrySlug)) slugToId.set(entrySlug, id);
+            if (!idToSlug.has(id)) idToSlug.set(id, entrySlug);
+          }
+        }
+      }
+    }
+    cachedSitemapSlugToId = slugToId;
+    cachedSitemapIdToSlug = idToSlug;
+  }
+  return {
+    slugToId: cachedSitemapSlugToId,
+    idToSlug: cachedSitemapIdToSlug,
+  };
+}
+
+export function lookupSitemapAnimeIdBySlug(slug: string): number | null {
+  return ensureSitemapIndexes().slugToId.get(slug) ?? null;
+}
+
+export function lookupCanonicalSlugById(id: number): string | null {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return ensureSitemapIndexes().idToSlug.get(id) ?? null;
+}
+
+setServerSlugResolver(lookupSitemapAnimeIdBySlug);
 
 function getStaticPagesSitemapXml(): string | null {
   if (cachedStaticPagesXml === undefined) {
@@ -209,7 +260,7 @@ export async function handleSeoRoutes(request: Request): Promise<Response | null
     });
   }
 
-  if (pathname === "/sitemap.xml" || pathname === "/sitemap_index.xml") {
+  if (pathname === "/sitemap.xml") {
     const staticXml = getStaticSitemapXml();
     if (staticXml) {
       return makeXmlResponse(
@@ -220,6 +271,18 @@ export async function handleSeoRoutes(request: Request): Promise<Response | null
     }
     const fallbackXml = buildStaticPagesSitemapXml(origin);
     return makeXmlResponse(fallbackXml, "public, max-age=3600, s-maxage=3600", isHead);
+  }
+
+  if (pathname === "/sitemap_index.xml") {
+    const staticXml = getStaticSitemapXml();
+    const lastmodMatch = staticXml?.match(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/);
+    const lastmod = lastmodMatch?.[1] ?? formatIsoDate();
+    const indexXml = buildSitemapIndexXml(origin, ANIME_SITEMAP_SHARD_COUNT, lastmod);
+    return makeXmlResponse(
+      indexXml,
+      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      isHead,
+    );
   }
 
   if (pathname === "/sitemap-pages.xml") {
@@ -258,6 +321,39 @@ export async function handleSeoRoutes(request: Request): Promise<Response | null
         : "no-store";
 
     return makeXmlResponse(xml, cacheControl, isHead);
+  }
+
+  const animeMatch = /^\/anime\/([^/]+)$/.exec(pathname);
+  if (animeMatch) {
+    let rawParam = "";
+    try {
+      rawParam = decodeURIComponent(animeMatch[1] ?? "").trim();
+    } catch {
+      return null;
+    }
+    if (!rawParam) return null;
+
+    // Never redirect canonical slugs (including titles that naturally start with numbers like 86-eighty-six)
+    if (lookupSitemapAnimeIdBySlug(rawParam) !== null) {
+      return null;
+    }
+
+    const legacyMatch = /^(\d+)(?:-.+)?$/.exec(rawParam);
+    if (legacyMatch) {
+      const legacyId = Number(legacyMatch[1]);
+      if (Number.isSafeInteger(legacyId) && legacyId > 0) {
+        const canonicalSlug = lookupCanonicalSlugById(legacyId);
+        if (canonicalSlug && canonicalSlug !== rawParam) {
+          return new Response(null, {
+            status: 301,
+            headers: {
+              location: `/anime/${encodeURIComponent(canonicalSlug)}${url.search}`,
+              "cache-control": "public, max-age=86400, s-maxage=604800",
+            },
+          });
+        }
+      }
+    }
   }
 
   return null;

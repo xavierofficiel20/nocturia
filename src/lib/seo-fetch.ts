@@ -10,6 +10,7 @@ import {
   parseAnimeIdParam,
   pickBestAnimeCandidateBySlug,
   rememberAnimeSlug,
+  resolveRegisteredServerSlugId,
   slugifyAnimeTitle,
   type AnimeSeoSummary,
   type AnimeSlugCandidate,
@@ -58,6 +59,34 @@ query ($search: String) {
 }
 `;
 
+async function queryAniListSlugCandidates(
+  search: string,
+  signal: AbortSignal,
+): Promise<AnimeSlugCandidate[]> {
+  if (!search.trim()) return [];
+  const res = await fetch(ANILIST_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({
+      query: SLUG_RESOLVE_QUERY,
+      variables: { search },
+    }),
+    signal,
+  });
+  if (!res.ok) return [];
+  const json = (await res.json()) as {
+    data?: {
+      Page?: {
+        media?: AnimeSlugCandidate[] | null;
+      } | null;
+    };
+  };
+  return Array.isArray(json.data?.Page?.media) ? json.data.Page.media : [];
+}
+
 export async function resolveAnimeIdBySlug(
   rawParam: string | undefined | null,
 ): Promise<number | null> {
@@ -68,6 +97,10 @@ export async function resolveAnimeIdBySlug(
   // 1. Check fast memory/localStorage slug cache first (exact match even for titles starting with numbers like 86 / 91 Days)
   const cachedDirect = lookupCachedAnimeIdBySlug(trimmed);
   if (cachedDirect) return cachedDirect;
+
+  // 1b. On SSR, consult the server sitemap slug index immediately (0ms, handles all 4k+ indexed slugs)
+  const serverHit = resolveRegisteredServerSlugId(trimmed);
+  if (serverHit) return serverHit;
 
   // 2. Pure numeric ID (/anime/154587)
   if (/^\d+$/.test(trimmed)) {
@@ -95,35 +128,30 @@ export async function resolveAnimeIdBySlug(
 
   const promise = (async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
-    const searchQuery = cleanSlug.replace(/-/g, " ").trim();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const words = cleanSlug.split("-").filter(Boolean);
+    const searchAttempts = Array.from(
+      new Set(
+        [
+          words.join(" "),
+          words.length > 3 ? words.slice(0, 3).join(" ") : "",
+          words.length > 2 ? words.slice(0, 2).join(" ") : "",
+          words[0] && words[0].length >= 4 ? words[0] : "",
+        ].filter(Boolean),
+      ),
+    );
 
     try {
-      const res = await fetch(ANILIST_ENDPOINT, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json",
-        },
-        body: JSON.stringify({
-          query: SLUG_RESOLVE_QUERY,
-          variables: { search: searchQuery },
-        }),
-        signal: controller.signal,
-      });
+      let candidates: AnimeSlugCandidate[] = [];
+      let matchedId: number | null = null;
 
-      if (!res.ok) return legacyId;
-
-      const json = (await res.json()) as {
-        data?: {
-          Page?: {
-            media?: AnimeSlugCandidate[] | null;
-          } | null;
-        };
-      };
-
-      const candidates = Array.isArray(json.data?.Page?.media) ? json.data.Page.media : [];
-      const matchedId = pickBestAnimeCandidateBySlug(cleanSlug, candidates);
+      for (const attempt of searchAttempts) {
+        const batch = await queryAniListSlugCandidates(attempt, controller.signal);
+        if (batch.length === 0) continue;
+        candidates = batch;
+        matchedId = pickBestAnimeCandidateBySlug(cleanSlug, candidates);
+        if (matchedId) break;
+      }
 
       if (matchedId) {
         rememberAnimeSlug(matchedId, cleanSlug);

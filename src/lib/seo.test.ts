@@ -1,8 +1,13 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { evaluateSeoFilesAudit } from "./admin-bots";
+import { BLOCKED_ADULT_ANIME_IDS } from "./content-safety";
 import {
   ANIME_SITEMAP_SHARD_COUNT,
   DEFAULT_SITE_URL,
+  GOOGLE_VERIFICATION_FILENAME,
   PUBLIC_STATIC_ROUTES,
   buildAnimeCanonicalPath,
   buildAnimeDetailHead,
@@ -117,7 +122,7 @@ test("buildSitemapIndexXml lists static pages sitemap and all anime shards", () 
   const xml = buildSitemapIndexXml(
     "https://nocturia-ten.vercel.app",
     ANIME_SITEMAP_SHARD_COUNT,
-    "2026-12-14",
+    "2026-12-19",
   );
   assert.match(xml, /<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   assert.match(xml, /https:\/\/nocturia-ten\.vercel\.app\/sitemap-pages\.xml/);
@@ -126,7 +131,7 @@ test("buildSitemapIndexXml lists static pages sitemap and all anime shards", () 
 });
 
 test("buildStaticPagesSitemapXml includes every public static route", () => {
-  const xml = buildStaticPagesSitemapXml("https://nocturia-ten.vercel.app", "2026-12-14");
+  const xml = buildStaticPagesSitemapXml("https://nocturia-ten.vercel.app", "2026-12-19");
   for (const route of PUBLIC_STATIC_ROUTES) {
     const expected =
       route.path === "/"
@@ -136,7 +141,7 @@ test("buildStaticPagesSitemapXml includes every public static route", () => {
   }
 });
 
-test("buildAnimeShardSitemapXml emits slugged URLs, image tags, and deduplicates IDs", () => {
+test("buildAnimeShardSitemapXml emits slugged URLs, image tags, and deduplicates IDs and colliding locs", () => {
   const xml = buildAnimeShardSitemapXml(
     "https://nocturia-ten.vercel.app",
     [
@@ -152,13 +157,17 @@ test("buildAnimeShardSitemapXml emits slugged URLs, image tags, and deduplicates
         title: "Duplicate Entry",
       },
       {
+        id: 99999,
+        title: "Attack on Titan & Friends",
+      },
+      {
         id: 21,
         title: "One Piece",
         imageUrl: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21.jpg",
         status: "RELEASING",
       },
     ],
-    "2026-12-14",
+    "2026-12-19",
   );
 
   assert.match(xml, /xmlns:image="http:\/\/www\.google\.com\/schemas\/sitemap-image\/1\.1"/);
@@ -234,4 +243,90 @@ test("buildHomeWebSiteJsonLd emits top-level WebSite schema with Nocturia site n
   assert.equal(org["@type"], "Organization");
   assert.equal(org.name, "Nocturia");
   assert.equal(org.logo, "https://nocturia-ten.vercel.app/pwa-512x512.png");
+});
+
+test("public sitemap files use updated slug-only anime URLs, valid routes, and pass SEO audit", () => {
+  const publicDir = path.resolve(process.cwd(), "public");
+  const sitemapXml = fs.readFileSync(path.join(publicDir, "sitemap.xml"), "utf8");
+  const pagesXml = fs.readFileSync(path.join(publicDir, "sitemap-pages.xml"), "utf8");
+  const robotsTxt = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
+  const googleHtml = fs.readFileSync(path.join(publicDir, GOOGLE_VERIFICATION_FILENAME), "utf8");
+
+  const locs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)]
+    .map((m) => m[1])
+    .filter((v): v is string => Boolean(v));
+  assert.ok(locs.length > 3500);
+  assert.equal(new Set(locs).size, locs.length, "All <loc> entries in sitemap.xml must be unique");
+
+  for (const deadPath of ["/saison", "/populaires", "/jeux", "/outils", "/communaute", "/ia"]) {
+    assert.equal(sitemapXml.includes(`${DEFAULT_SITE_URL}${deadPath}<`), false);
+    assert.equal(pagesXml.includes(`${DEFAULT_SITE_URL}${deadPath}<`), false);
+  }
+
+  assert.equal(
+    locs.includes(`${DEFAULT_SITE_URL}/anime/frieren-beyond-journeys-end`),
+    true,
+    "Should contain canonical slug URL for Frieren",
+  );
+  assert.equal(
+    locs.includes(`${DEFAULT_SITE_URL}/anime/one-piece`),
+    true,
+    "Should contain canonical slug URL for One Piece",
+  );
+  assert.equal(
+    locs.some((l) => /\/anime\/154587-/.test(l) || /\/anime\/21-/.test(l)),
+    false,
+    "Should not contain numeric AniList ID prefixes",
+  );
+
+  for (const blockedId of BLOCKED_ADULT_ANIME_IDS) {
+    assert.equal(
+      sitemapXml.includes(`/bx${blockedId}-`),
+      false,
+      `Blocked adult anime ${blockedId} must not appear in sitemap`,
+    );
+  }
+
+  assert.equal(sitemapXml.includes("<lastmod>2026-12-19</lastmod>"), true);
+  assert.equal(pagesXml.includes("<lastmod>2026-12-19</lastmod>"), true);
+
+  const audit = evaluateSeoFilesAudit({
+    sitemapXml,
+    robotsTxt,
+    googleVerificationHtml: googleHtml,
+    googleVerificationFilename: GOOGLE_VERIFICATION_FILENAME,
+  });
+  assert.equal(audit.status, "ok", audit.summary);
+});
+
+test("handleSeoRoutes issues 301 redirects for legacy numeric anime URLs while keeping canonical numeric-prefixed slugs", async () => {
+  const { handleSeoRoutes } = await import("./seo.routes");
+
+  const legacyPrefixed = await handleSeoRoutes(
+    new Request("https://nocturia-ten.vercel.app/anime/154587-frieren-beyond-journeys-end"),
+  );
+  assert.ok(legacyPrefixed);
+  assert.equal(legacyPrefixed.status, 301);
+  assert.equal(legacyPrefixed.headers.get("location"), "/anime/frieren-beyond-journeys-end");
+
+  const legacyNumericOnly = await handleSeoRoutes(
+    new Request("https://nocturia-ten.vercel.app/anime/21?ep=1"),
+  );
+  assert.ok(legacyNumericOnly);
+  assert.equal(legacyNumericOnly.status, 301);
+  assert.equal(legacyNumericOnly.headers.get("location"), "/anime/one-piece?ep=1");
+
+  const validNumericTitle = await handleSeoRoutes(
+    new Request("https://nocturia-ten.vercel.app/anime/86-eighty-six"),
+  );
+  assert.equal(validNumericTitle, null);
+
+  const sitemapIndex = await handleSeoRoutes(
+    new Request("https://nocturia-ten.vercel.app/sitemap_index.xml"),
+  );
+  assert.ok(sitemapIndex);
+  assert.equal(sitemapIndex.status, 200);
+  const indexBody = await sitemapIndex.text();
+  assert.match(indexBody, /<sitemapindex\b/);
+  assert.match(indexBody, /<lastmod>2026-12-19<\/lastmod>/);
 });
