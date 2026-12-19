@@ -8,6 +8,7 @@ import {
   toggleCompareAnime,
   type CompareAnimeItem,
 } from "@/lib/nocturia-extras";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export function AnimeComparatorModal({
@@ -266,7 +267,7 @@ export function AnimeComparatorModal({
                           </span>
                           <Link
                             to="/anime/$id"
-                            params={{ id: String(item.id) }}
+                            params={{ id: buildAnimeSlugParam(item.id, item.title) }}
                             search={{ season: undefined, episode: undefined }}
                             onClick={onClose}
                             className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-primary hover:text-primary-foreground"

@@ -10,6 +10,7 @@ import {
 } from "@/lib/profiles";
 import { useTV } from "@/lib/tv-context";
 import { TVExpandableRow } from "@/components/tv/TVExpandableRow";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 type TVListTab = WatchStatus | "Historique";
@@ -137,7 +138,9 @@ export function TVMyListView() {
     if (!chosen) return;
     void navigate({
       to: "/anime/$id",
-      params: { id: String(chosen.id) },
+      params: {
+        id: buildAnimeSlugParam(chosen.id, chosen.title.english || chosen.title.romaji),
+      },
       search: { season: undefined, episode: undefined },
     });
   };
@@ -319,7 +322,7 @@ export function TVMyListView() {
                         playSound("select");
                         void navigate({
                           to: "/anime/$id",
-                          params: { id: String(item.animeId) },
+                          params: { id: buildAnimeSlugParam(item.animeId, item.title) },
                           search: { season: item.season, episode: item.episode },
                         });
                       }}

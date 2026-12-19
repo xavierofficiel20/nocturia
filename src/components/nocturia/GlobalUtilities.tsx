@@ -21,6 +21,8 @@ import { AnimeComparatorModal } from "./AnimeComparatorModal";
 import { NocturiaAiWidget } from "./ai/NocturiaAiWidget";
 import { useThemePreferences } from "@/lib/theme";
 import { useSiteConfig } from "@/lib/site-config";
+import { titleOf } from "@/lib/anilist";
+import { buildAnimeSlugParam } from "@/lib/seo";
 import { pickSurpriseAnime } from "@/lib/surprise";
 import {
   COMPARE_OPEN_EVENT,
@@ -210,10 +212,10 @@ export function GlobalUtilities() {
     }
     void navigate({
       to: "/anime/$id",
-      params: { id: String(media.id) },
+      params: { id: buildAnimeSlugParam(media.id, titleOf(media, preferences.titleFormat)) },
       search: { season: undefined, episode: undefined },
     });
-  }, [navigate, queryClient, showToast]);
+  }, [navigate, preferences.titleFormat, queryClient, showToast]);
 
   // Raccourcis clavier globaux PC
   useEffect(() => {

@@ -2,6 +2,7 @@ import type { Media } from "./anilist";
 import type { WatchListEntry, HistoryItem } from "./profiles";
 import type { AnimePersonalNote } from "./anime-notes";
 import type { DecadeId } from "./nocturia-wave2";
+import { buildAnimeCanonicalPath } from "./seo";
 
 /* ============================================================================
    1. Bouclier Anti-Pub / Anti-Popup pour le lecteur HeiwaStream
@@ -327,7 +328,7 @@ export function buildEpisodeNotifications(
           behind === 1
             ? `Un nouvel épisode est sorti (tu en es à l'ép. ${entry.episode}).`
             : `${behind} nouveaux épisodes à rattraper (dernier sorti : ép. ${latestAired}).`,
-        linkPath: `/anime/${entry.animeId}?episode=${entry.episode + 1}`,
+        linkPath: `${buildAnimeCanonicalPath(entry.animeId, displayTitle)}?episode=${entry.episode + 1}`,
         animeId: entry.animeId,
         coverImage: cover,
         createdAt: nowMs - behind * 60_000,
@@ -346,7 +347,7 @@ export function buildEpisodeNotifications(
         kind: "upcoming",
         title: `${displayTitle} — Ép. ${next.episode} bientôt`,
         body: `Diffusion prévue dans ~${hours}h.`,
-        linkPath: `/anime/${entry.animeId}`,
+        linkPath: buildAnimeCanonicalPath(entry.animeId, displayTitle),
         animeId: entry.animeId,
         coverImage: cover,
         createdAt: nowMs - next.timeUntilAiring * 1000,

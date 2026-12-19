@@ -60,6 +60,25 @@ export interface AnimeSeoSummary {
   isBlocked?: boolean;
 }
 
+const SLUG_CACHE_STORAGE_KEY = "nocturia.slug_cache.v1";
+const SLUG_CACHE_MEMORY_MAX = 1500;
+const SLUG_CACHE_STORAGE_MAX = 300;
+const slugToIdMemoryCache = new Map<string, number>();
+
+export interface AnimeSlugCandidate {
+  id: number;
+  isAdult?: boolean | null;
+  popularity?: number | null;
+  format?: string | null;
+  title?: {
+    romaji?: string | null;
+    english?: string | null;
+    native?: string | null;
+    userPreferred?: string | null;
+  } | null;
+  synonyms?: readonly (string | null | undefined)[] | null;
+}
+
 export function slugifyAnimeTitle(title: string | null | undefined): string {
   if (!title) return "";
   const normalized = title
@@ -76,9 +95,82 @@ export function slugifyAnimeTitle(title: string | null | undefined): string {
   return (lastDash > 24 ? sliced.slice(0, lastDash) : sliced).replace(/-+$/g, "");
 }
 
+function setMemorySlugMapping(slug: string, id: number): void {
+  if (!slug || !Number.isSafeInteger(id) || id <= 0) return;
+  if (slugToIdMemoryCache.has(slug)) {
+    slugToIdMemoryCache.delete(slug);
+  } else if (slugToIdMemoryCache.size >= SLUG_CACHE_MEMORY_MAX) {
+    const oldest = slugToIdMemoryCache.keys().next().value;
+    if (oldest !== undefined) slugToIdMemoryCache.delete(oldest);
+  }
+  slugToIdMemoryCache.set(slug, id);
+}
+
+function readStorageSlugMap(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SLUG_CACHE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "number" && Number.isSafeInteger(v) && v > 0 && k.length > 0) {
+        clean[k] = v;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function rememberAnimeSlug(id: number, titleOrSlug: string | null | undefined): void {
+  if (!Number.isSafeInteger(id) || id <= 0 || !titleOrSlug) return;
+  const slug = slugifyAnimeTitle(titleOrSlug);
+  if (!slug) return;
+  setMemorySlugMapping(slug, id);
+
+  if (typeof window !== "undefined") {
+    try {
+      const current = readStorageSlugMap();
+      if (current[slug] === id) return;
+      const nextEntries = Object.entries(current).filter(([k]) => k !== slug);
+      nextEntries.push([slug, id]);
+      const trimmed = nextEntries.slice(-SLUG_CACHE_STORAGE_MAX);
+      window.localStorage.setItem(
+        SLUG_CACHE_STORAGE_KEY,
+        JSON.stringify(Object.fromEntries(trimmed)),
+      );
+    } catch {
+      // Ignore storage quota or private mode restrictions
+    }
+  }
+}
+
+export function lookupCachedAnimeIdBySlug(raw: string | undefined | null): number | null {
+  if (!raw) return null;
+  const normalized = slugifyAnimeTitle(raw);
+  if (!normalized) return null;
+  const mem = slugToIdMemoryCache.get(normalized);
+  if (mem && Number.isSafeInteger(mem) && mem > 0) return mem;
+
+  if (typeof window !== "undefined") {
+    const stored = readStorageSlugMap();
+    const hit = stored[normalized];
+    if (hit && Number.isSafeInteger(hit) && hit > 0) {
+      setMemorySlugMapping(normalized, hit);
+      return hit;
+    }
+  }
+  return null;
+}
+
 export function buildAnimeSlugParam(id: number, title?: string | null): string {
   const slug = slugifyAnimeTitle(title);
-  return slug ? `${id}-${slug}` : String(id);
+  if (!slug) return String(id);
+  rememberAnimeSlug(id, slug);
+  return slug;
 }
 
 export function parseAnimeIdParam(raw: string | undefined | null): number | null {
@@ -88,6 +180,60 @@ export function parseAnimeIdParam(raw: string | undefined | null): number | null
   const id = Number(match[1]);
   if (!Number.isSafeInteger(id) || id <= 0) return null;
   return id;
+}
+
+export function pickBestAnimeCandidateBySlug(
+  targetSlug: string,
+  candidates: readonly AnimeSlugCandidate[],
+): number | null {
+  const cleanTarget = slugifyAnimeTitle(targetSlug);
+  if (!cleanTarget) return null;
+
+  let bestId: number | null = null;
+  let bestScore = -1;
+
+  for (const candidate of candidates) {
+    if (!candidate || !Number.isSafeInteger(candidate.id) || candidate.id <= 0) continue;
+    if (candidate.isAdult) continue;
+
+    const titles = [
+      candidate.title?.english,
+      candidate.title?.romaji,
+      candidate.title?.userPreferred,
+      ...(candidate.synonyms ?? []),
+    ].filter((t): t is string => Boolean(t && t.trim()));
+
+    let matchQuality = 0;
+    for (const t of titles) {
+      const candidateSlug = slugifyAnimeTitle(t);
+      if (!candidateSlug) continue;
+      if (candidateSlug === cleanTarget) {
+        matchQuality = Math.max(matchQuality, 1000);
+        break;
+      }
+      if (candidateSlug.startsWith(cleanTarget) || cleanTarget.startsWith(candidateSlug)) {
+        const lenDiff = Math.abs(candidateSlug.length - cleanTarget.length);
+        matchQuality = Math.max(matchQuality, Math.max(300, 650 - lenDiff * 5));
+      } else if (candidateSlug.includes(cleanTarget) || cleanTarget.includes(candidateSlug)) {
+        matchQuality = Math.max(matchQuality, 220);
+      }
+    }
+
+    if (matchQuality <= 0) {
+      matchQuality = 50;
+    }
+
+    const tvBonus = candidate.format === "TV" ? 30 : candidate.format === "MOVIE" ? 10 : 0;
+    const popBonus = Math.min(25, (candidate.popularity ?? 0) / 40_000);
+    const totalScore = matchQuality + tvBonus + popBonus;
+
+    if (totalScore > bestScore) {
+      bestScore = totalScore;
+      bestId = candidate.id;
+    }
+  }
+
+  return bestId;
 }
 
 export function buildAnimeCanonicalPath(id: number, title?: string | null): string {

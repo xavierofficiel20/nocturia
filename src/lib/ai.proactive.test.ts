@@ -124,7 +124,7 @@ describe("mergeAccountWithClientContext & generateProactiveMessage", () => {
     expect(proactive.kind).toBe("comeback");
     expect(proactive.message).toContain("5 jours");
     expect(proactive.anime?.id).toBe(154587);
-    expect(proactive.ctaTo).toBe("/anime/154587");
+    expect(proactive.ctaTo).toBe("/anime/frieren-beyond-journeys-end");
   });
 
   it("propose une recommandation ciblée quand l'utilisateur vient régulièrement", async () => {

@@ -5,15 +5,30 @@ import {
   filterSafeAnimeList,
   isBlockedAdultAnime,
 } from "./content-safety";
-import type { AnimeSeoSummary } from "./seo";
+import {
+  lookupCachedAnimeIdBySlug,
+  parseAnimeIdParam,
+  pickBestAnimeCandidateBySlug,
+  rememberAnimeSlug,
+  slugifyAnimeTitle,
+  type AnimeSeoSummary,
+  type AnimeSlugCandidate,
+} from "./seo";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const ANIME_SEO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const ANIME_SEO_CACHE_MAX_SIZE = 500;
+const SLUG_RESOLVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const SLUG_RESOLVE_CACHE_MAX_SIZE = 1000;
 const HOME_SSR_CACHE_TTL_MS = 10 * 60 * 1000;
 
 interface CachedAnimeSeo {
   summary: AnimeSeoSummary | null;
+  fetchedAt: number;
+}
+
+interface CachedSlugResolve {
+  id: number | null;
   fetchedAt: number;
 }
 
@@ -24,7 +39,120 @@ interface CachedHomeSsr {
 }
 
 const animeSeoCache = new Map<number, CachedAnimeSeo>();
+const slugResolveCache = new Map<string, CachedSlugResolve>();
+const slugResolveInFlight = new Map<string, Promise<number | null>>();
 let homeSsrCache: CachedHomeSsr | null = null;
+
+const SLUG_RESOLVE_QUERY = `
+query ($search: String) {
+  Page(perPage: 15) {
+    media(search: $search, type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"]) {
+      id
+      isAdult
+      popularity
+      format
+      title { romaji english native userPreferred }
+      synonyms
+    }
+  }
+}
+`;
+
+export async function resolveAnimeIdBySlug(
+  rawParam: string | undefined | null,
+): Promise<number | null> {
+  if (!rawParam) return null;
+  const trimmed = rawParam.trim();
+  if (!trimmed) return null;
+
+  // 1. Check fast memory/localStorage slug cache first (exact match even for titles starting with numbers like 86 / 91 Days)
+  const cachedDirect = lookupCachedAnimeIdBySlug(trimmed);
+  if (cachedDirect) return cachedDirect;
+
+  // 2. Pure numeric ID (/anime/154587)
+  if (/^\d+$/.test(trimmed)) {
+    return parseAnimeIdParam(trimmed);
+  }
+
+  // 3. Legacy prefixed URL (/anime/154587-frieren-beyond-journeys-end)
+  const legacyMatch = /^(\d+)-(.+)$/.exec(trimmed);
+  const legacyId = legacyMatch ? parseAnimeIdParam(trimmed) : null;
+  if (legacyId && legacyId >= 1000) {
+    return legacyId;
+  }
+
+  const cleanSlug = slugifyAnimeTitle(trimmed);
+  if (!cleanSlug) return legacyId;
+
+  const now = Date.now();
+  const cachedResolve = slugResolveCache.get(cleanSlug);
+  if (cachedResolve && now - cachedResolve.fetchedAt < SLUG_RESOLVE_CACHE_TTL_MS) {
+    return cachedResolve.id ?? legacyId;
+  }
+
+  const existingPromise = slugResolveInFlight.get(cleanSlug);
+  if (existingPromise) return existingPromise;
+
+  const promise = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const searchQuery = cleanSlug.replace(/-/g, " ").trim();
+
+    try {
+      const res = await fetch(ANILIST_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({
+          query: SLUG_RESOLVE_QUERY,
+          variables: { search: searchQuery },
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) return legacyId;
+
+      const json = (await res.json()) as {
+        data?: {
+          Page?: {
+            media?: AnimeSlugCandidate[] | null;
+          } | null;
+        };
+      };
+
+      const candidates = Array.isArray(json.data?.Page?.media) ? json.data.Page.media : [];
+      const matchedId = pickBestAnimeCandidateBySlug(cleanSlug, candidates);
+
+      if (matchedId) {
+        rememberAnimeSlug(matchedId, cleanSlug);
+        const matchedCandidate = candidates.find((c) => c.id === matchedId);
+        if (matchedCandidate?.title) {
+          rememberAnimeSlug(matchedId, matchedCandidate.title.english);
+          rememberAnimeSlug(matchedId, matchedCandidate.title.romaji);
+          rememberAnimeSlug(matchedId, matchedCandidate.title.userPreferred);
+        }
+      }
+
+      if (slugResolveCache.size >= SLUG_RESOLVE_CACHE_MAX_SIZE) {
+        const oldestKey = slugResolveCache.keys().next().value;
+        if (oldestKey !== undefined) slugResolveCache.delete(oldestKey);
+      }
+      slugResolveCache.set(cleanSlug, { id: matchedId ?? legacyId, fetchedAt: Date.now() });
+
+      return matchedId ?? legacyId;
+    } catch {
+      return legacyId;
+    } finally {
+      clearTimeout(timeout);
+      slugResolveInFlight.delete(cleanSlug);
+    }
+  })();
+
+  slugResolveInFlight.set(cleanSlug, promise);
+  return promise;
+}
 
 const ANIME_SEO_QUERY = `
 query ($id: Int) {
@@ -157,6 +285,9 @@ export async function fetchAnimeSeoSummary(id: number): Promise<AnimeSeoSummary 
       bannerImage: media.bannerImage ?? null,
     };
 
+    rememberAnimeSlug(summary.id, summary.title.english);
+    rememberAnimeSlug(summary.id, summary.title.romaji);
+
     if (animeSeoCache.size >= ANIME_SEO_CACHE_MAX_SIZE) {
       const oldestKey = animeSeoCache.keys().next().value;
       if (oldestKey !== undefined) animeSeoCache.delete(oldestKey);
@@ -275,6 +406,18 @@ export async function fetchSsrHomeData(): Promise<HomeData | null> {
             }),
           },
         };
+        for (const list of [
+          cleaned.trending.media,
+          cleaned.season.media,
+          cleaned.popular.media,
+          cleaned.top.media,
+        ]) {
+          for (const item of list) {
+            rememberAnimeSlug(item.id, item.title?.english);
+            rememberAnimeSlug(item.id, item.title?.romaji);
+            rememberAnimeSlug(item.id, item.title?.userPreferred);
+          }
+        }
         homeSsrCache = { key, data: cleaned, fetchedAt: Date.now() };
         return cleaned;
       }

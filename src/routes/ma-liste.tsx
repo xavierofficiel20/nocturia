@@ -9,7 +9,7 @@ import { useProfile, type WatchListEntry, type WatchStatus } from "@/lib/profile
 import { useThemePreferences } from "@/lib/theme";
 import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
 import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
-import { buildNoIndexHead } from "@/lib/seo";
+import { buildAnimeSlugParam, buildNoIndexHead } from "@/lib/seo";
 import { useTV } from "@/lib/tv-context";
 import { TVMyListView } from "@/components/tv/views/TVMyListView";
 import { cn } from "@/lib/utils";
@@ -323,7 +323,7 @@ function MaListe() {
               <div className="flex items-center gap-2">
                 <Link
                   to="/anime/$id"
-                  params={{ id: String(picked.animeId) }}
+                  params={{ id: buildAnimeSlugParam(picked.animeId, picked.title) }}
                   search={{ season: undefined, episode: picked.episode || undefined }}
                   className={cn(
                     "inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-all",
@@ -548,7 +548,7 @@ function MaListe() {
                   >
                     <Link
                       to="/anime/$id"
-                      params={{ id: String(entry.animeId) }}
+                      params={{ id: buildAnimeSlugParam(entry.animeId, entry.title) }}
                       search={{ season: undefined, episode: entry.episode || undefined }}
                       className="flex min-w-0 flex-1 items-center gap-4"
                     >

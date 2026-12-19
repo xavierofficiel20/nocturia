@@ -5,7 +5,7 @@
   - Upsert utilisateur dans Supabase (table `users`)
 ============================================================================ */
 
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { getOptionalSupabaseServer } from "./supabase.server";
 import { buildDiscordAvatarUrl, buildDiscordBannerUrl } from "./discord-avatar";
 import { isTimedSuspensionExpired } from "./moderation-bot";
@@ -17,15 +17,28 @@ import { isTimedSuspensionExpired } from "./moderation-bot";
 const DISCORD_CLIENT_ID = (process.env["DISCORD_CLIENT_ID"] ?? "").trim();
 const DISCORD_CLIENT_SECRET = (process.env["DISCORD_CLIENT_SECRET"] ?? "").trim();
 const DISCORD_REDIRECT_URI = (process.env["DISCORD_REDIRECT_URI"] ?? "").trim();
-const SESSION_SECRET = (process.env["SESSION_SECRET"] ?? "").trim();
+
+const globalSecretStore = globalThis as typeof globalThis & {
+  __nocturiaEphemeralSessionSecret?: string;
+};
+
+function getSessionSecret(): string {
+  const configured = (process.env["SESSION_SECRET"] ?? "").trim();
+  if (configured) return configured;
+  if (!globalSecretStore.__nocturiaEphemeralSessionSecret) {
+    globalSecretStore.__nocturiaEphemeralSessionSecret = randomBytes(32).toString("hex");
+  }
+  return globalSecretStore.__nocturiaEphemeralSessionSecret;
+}
 
 const IS_PROD = process.env["NODE_ENV"] === "production";
 
 if (!DISCORD_CLIENT_ID) console.warn("[Auth Server] ⚠️ DISCORD_CLIENT_ID manquant");
 if (!DISCORD_CLIENT_SECRET) console.warn("[Auth Server] ⚠️ DISCORD_CLIENT_SECRET manquant");
 if (!DISCORD_REDIRECT_URI) console.warn("[Auth Server] ⚠️ DISCORD_REDIRECT_URI manquant");
-if (!SESSION_SECRET)
-  console.warn("[Auth Server] ⚠️ SESSION_SECRET manquant — les cookies ne seront pas signés");
+if (!(process.env["SESSION_SECRET"] ?? "").trim()) {
+  console.warn("[Auth Server] ⚠️ SESSION_SECRET absent — secret éphémère en mémoire utilisé");
+}
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -109,18 +122,13 @@ function signPayload(payload: object): string {
   const data = JSON.stringify(payload);
   // Encoder le JSON en base64url pour le transport dans le cookie
   const dataB64 = Buffer.from(data, "utf8").toString("base64url");
-  const hmac = createHmac("sha256", SESSION_SECRET).update(dataB64).digest("base64url");
+  const hmac = createHmac("sha256", getSessionSecret()).update(dataB64).digest("base64url");
   return `${dataB64}.${hmac}`;
 }
 
 /** Vérifie et décode un payload signé. Retourne null si invalide/expiré. */
 function verifyPayload<T>(signed: string): T | null {
-  if (!SESSION_SECRET) {
-    console.warn(
-      "[Auth Server] ⚠️ SESSION_SECRET manquant — impossible de vérifier la signature du cookie",
-    );
-    return null;
-  }
+  const secret = getSessionSecret();
   const [dataB64, sig] = signed.split(".");
   if (!dataB64 || !sig) {
     console.log("[Auth Server] 🔍 Cookie malformé (pas de point séparateur)", {
@@ -129,7 +137,7 @@ function verifyPayload<T>(signed: string): T | null {
     return null;
   }
 
-  const expectedSig = createHmac("sha256", SESSION_SECRET).update(dataB64).digest("base64url");
+  const expectedSig = createHmac("sha256", secret).update(dataB64).digest("base64url");
 
   // Décoder correctement la signature reçue (base64url) et comparer de manière sûre
   let sigBuf: Buffer;
@@ -289,8 +297,30 @@ export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser
 /*  Session cookie                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Crée un cookie de session signé pour l'utilisateur */
-export function createSessionCookie(user: DiscordUser): string {
+function isHttpsRequest(request?: Request): boolean {
+  if (!request) return false;
+  const xfProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (xfProto === "https") return true;
+  try {
+    return new URL(request.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function resolveSessionCookieSecurity(request?: Request): {
+  secure: boolean;
+  sameSite: "lax" | "none";
+} {
+  const useCrossSite = IS_PROD || isHttpsRequest(request);
+  return {
+    secure: useCrossSite,
+    sameSite: useCrossSite ? "none" : "lax",
+  };
+}
+
+/** Crée un cookie de session signé pour l'utilisateur Discord */
+export function createSessionCookie(user: DiscordUser, request?: Request): string {
   const now = Math.floor(Date.now() / 1000);
   const avatarUrl = buildDiscordAvatarUrl(user.id, user.avatar, 256);
   const bannerUrl = buildDiscordBannerUrl(user.id, user.banner, 1024);
@@ -305,12 +335,13 @@ export function createSessionCookie(user: DiscordUser): string {
     exp: now + SESSION_TTL_SECONDS,
   };
   const signed = signPayload(payload);
+  const sec = resolveSessionCookieSecurity(request);
   return serializeCookie(SESSION_COOKIE_NAME, signed, {
     maxAge: SESSION_TTL_SECONDS,
     path: "/",
     httpOnly: true,
-    secure: IS_PROD,
-    sameSite: "lax",
+    secure: sec.secure,
+    sameSite: sec.sameSite,
   });
 }
 
@@ -326,13 +357,14 @@ export function createStateCookie(state: string): string {
 }
 
 /** Supprime le cookie de session (logout) */
-export function createClearSessionCookie(): string {
+export function createClearSessionCookie(request?: Request): string {
+  const sec = resolveSessionCookieSecurity(request);
   return serializeCookie(SESSION_COOKIE_NAME, "", {
     maxAge: 0,
     path: "/",
     httpOnly: true,
-    secure: IS_PROD,
-    sameSite: "lax",
+    secure: sec.secure,
+    sameSite: sec.sameSite,
   });
 }
 

@@ -170,7 +170,7 @@ export async function handleDiscordCallback(request: Request): Promise<Response>
   }
 
   // Créer le cookie de session
-  const sessionCookie = createSessionCookie(discordUser);
+  const sessionCookie = createSessionCookie(discordUser, request);
   const clearStateCookie = createClearStateCookie();
   const cookiesToSet = [sessionCookie, clearStateCookie];
 
@@ -211,7 +211,7 @@ export async function handleAuthMe(request: Request): Promise<Response> {
         headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
-          "Set-Cookie": createClearSessionCookie(),
+          "Set-Cookie": createClearSessionCookie(request),
         },
       });
     }
@@ -306,6 +306,20 @@ export async function handleAuthMe(request: Request): Promise<Response> {
 /* ------------------------------------------------------------------ */
 
 export async function handleAuthLogout(request?: Request): Promise<Response> {
+  if (request) {
+    const origin = request.headers.get("origin");
+    const host =
+      request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ?? request.headers.get("host");
+    if (origin && host) {
+      try {
+        if (new URL(origin).host !== host) {
+          return jsonResponse({ error: "Origine non autorisée" }, 403);
+        }
+      } catch {
+        return jsonResponse({ error: "Origine non autorisée" }, 403);
+      }
+    }
+  }
   const session = request ? getSessionFromRequest(request) : null;
   if (session) {
     logSiteActivity({
@@ -320,7 +334,7 @@ export async function handleAuthLogout(request?: Request): Promise<Response> {
       details: `Déconnexion manuelle de ${session.globalName ?? session.username}`,
     });
   }
-  const clearSessionCookie = createClearSessionCookie();
+  const clearSessionCookie = createClearSessionCookie(request);
   return jsonResponse({ success: true }, 200, { "Set-Cookie": clearSessionCookie });
 }
 

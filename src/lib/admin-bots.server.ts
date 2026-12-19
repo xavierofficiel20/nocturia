@@ -13,6 +13,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { buildAnimeCanonicalPath } from "./seo";
 import {
   ADMIN_BOT_DEFINITIONS,
   ADMIN_BOT_IDS,
@@ -349,7 +350,7 @@ async function executeUnavailableAnimeBot(): Promise<AdminBotReport> {
         severity: "warning",
         title: `Affiche manquante : ${item.displayTitle}`,
         detail: "Aucune image de couverture disponible sur AniList.",
-        target: `/anime/${item.anime.id}`,
+        target: buildAnimeCanonicalPath(item.anime.id, item.displayTitle),
       });
     }
     if (item.matched) {
@@ -361,7 +362,7 @@ async function executeUnavailableAnimeBot(): Promise<AdminBotReport> {
         severity: "warning",
         title: `Source lecteur introuvable : ${item.displayTitle}`,
         detail: `Aucun identifiant TMDB/HeiwaStream trouvé pour l'ID AniList #${item.anime.id} (format ${item.anime.format ?? "?"}).`,
-        target: `/anime/${item.anime.id}`,
+        target: buildAnimeCanonicalPath(item.anime.id, item.displayTitle),
         meta: item.anime.status ?? null,
       });
     }
@@ -469,7 +470,7 @@ async function executeEpisodeReleasesBot(): Promise<AdminBotReport> {
       detail: isReleased
         ? `Diffusé il y a ${timing} (${new Date(item.airingAt * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}).`
         : `Diffusion prévue dans ${timing} (${new Date(item.airingAt * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}).`,
-      target: item.media ? `/anime/${item.media.id}` : null,
+      target: item.media ? buildAnimeCanonicalPath(item.media.id, title) : null,
       meta: atIso,
     });
   }

@@ -8,6 +8,7 @@ import { useSiteConfig } from "@/lib/site-config";
 import type { ClientUserContext, ProactiveAiMessage } from "@/lib/ai.insight.types";
 import { getOrbModelPreset, resolveFrenchTimeOfDay, type OrbChatPresetId } from "@/lib/ai-orb-math";
 import { isSafeInternalRoute, type AiSiteAction } from "@/lib/ai-tools-engine";
+import { buildAnimeSlugParam, lookupCachedAnimeIdBySlug, parseAnimeIdParam } from "@/lib/seo";
 import { OrbCompanionTrigger, type ProactiveBubblePayload } from "./OrbCompanionTrigger";
 import {
   NocturiaAiChatPanel,
@@ -66,15 +67,18 @@ export function NocturiaAiWidget() {
   const abortRef = useRef<AbortController | null>(null);
   const seenAnimeIdsRef = useRef<number[]>([]);
   const dismissedUntilRef = useRef<number>(0);
-  const promptedAnimeIdRef = useRef<number | null>(null);
+  const promptedAnimeKeyRef = useRef<string | null>(null);
 
   const pathname = location.pathname;
   const hiddenRoute =
     pathname.startsWith("/admin") ||
     pathname.startsWith("/assistant") ||
     pathname.startsWith("/maintenance");
-  const animeRouteMatch = /^\/anime\/(\d+)(?:[-/]|$)/.exec(pathname);
-  const currentAnimeId = animeRouteMatch ? Number(animeRouteMatch[1]) : null;
+  const animeRouteMatch = /^\/anime\/([^/]+)(?:\/|$)/.exec(pathname);
+  const currentAnimeParam = animeRouteMatch?.[1] ? decodeURIComponent(animeRouteMatch[1]) : null;
+  const currentAnimeId = currentAnimeParam
+    ? (lookupCachedAnimeIdBySlug(currentAnimeParam) ?? parseAnimeIdParam(currentAnimeParam))
+    : null;
 
   const greeting = useMemo(() => {
     const period = resolveFrenchTimeOfDay(new Date().getHours());
@@ -215,58 +219,75 @@ export function NocturiaAiWidget() {
 
   // Bulle proactive spécifique sur une fiche d'animé : propose un résumé sans spoiler
   useEffect(() => {
-    if (!currentAnimeId) {
-      promptedAnimeIdRef.current = null;
+    if (!currentAnimeParam) {
+      promptedAnimeKeyRef.current = null;
       setBubble((prev) => (prev?.id.startsWith("anime-summary-") ? null : prev));
       return;
     }
+    const summaryBubbleId = `anime-summary-${currentAnimeParam}`;
     setBubble((prev) =>
-      prev?.id.startsWith("anime-summary-") && prev.id !== `anime-summary-${currentAnimeId}`
-        ? null
-        : prev,
+      prev?.id.startsWith("anime-summary-") && prev.id !== summaryBubbleId ? null : prev,
     );
-    if (hiddenRoute || isOpen || promptedAnimeIdRef.current === currentAnimeId) return;
+    if (hiddenRoute || isOpen || promptedAnimeKeyRef.current === currentAnimeParam) return;
 
-    const resolveAnimeMeta = (): { title: string; cover: string | null } | null => {
-      const fromRecent = (extras.recentlyViewed ?? []).find((item) => item.id === currentAnimeId);
-      if (fromRecent?.title) {
-        return { title: fromRecent.title, cover: fromRecent.coverImage ?? null };
-      }
-      const fromList = (watchList ?? []).find((item) => item.animeId === currentAnimeId);
-      if (fromList?.title) {
-        return { title: fromList.title, cover: fromList.coverImage ?? null };
-      }
-      const fromHistory = (watchHistory ?? []).find((item) => item.animeId === currentAnimeId);
-      if (fromHistory?.title) {
-        return { title: fromHistory.title, cover: fromHistory.coverImage ?? null };
+    const resolveAnimeMeta = (): {
+      id: number | null;
+      title: string;
+      cover: string | null;
+    } | null => {
+      const resolvedId =
+        currentAnimeId ??
+        lookupCachedAnimeIdBySlug(currentAnimeParam) ??
+        parseAnimeIdParam(currentAnimeParam);
+      if (resolvedId) {
+        const fromRecent = (extras.recentlyViewed ?? []).find((item) => item.id === resolvedId);
+        if (fromRecent?.title) {
+          return {
+            id: resolvedId,
+            title: fromRecent.title,
+            cover: fromRecent.coverImage ?? null,
+          };
+        }
+        const fromList = (watchList ?? []).find((item) => item.animeId === resolvedId);
+        if (fromList?.title) {
+          return { id: resolvedId, title: fromList.title, cover: fromList.coverImage ?? null };
+        }
+        const fromHistory = (watchHistory ?? []).find((item) => item.animeId === resolvedId);
+        if (fromHistory?.title) {
+          return {
+            id: resolvedId,
+            title: fromHistory.title,
+            cover: fromHistory.coverImage ?? null,
+          };
+        }
       }
       if (typeof document !== "undefined") {
         const heading = document.querySelector("h1")?.textContent?.trim() ?? "";
         if (heading && heading !== "Animé introuvable") {
-          return { title: heading, cover: null };
+          return { id: resolvedId ?? null, title: heading, cover: null };
         }
         const docTitle = document.title.split(" en VOSTFR")[0]?.trim() ?? "";
         if (docTitle && !docTitle.toLowerCase().includes("nocturia")) {
-          return { title: docTitle, cover: null };
+          return { id: resolvedId ?? null, title: docTitle, cover: null };
         }
       }
       return null;
     };
 
     const timer = window.setTimeout(() => {
-      if (promptedAnimeIdRef.current === currentAnimeId) return;
+      if (promptedAnimeKeyRef.current === currentAnimeParam) return;
       const meta = resolveAnimeMeta();
       if (!meta) return;
-      promptedAnimeIdRef.current = currentAnimeId;
+      promptedAnimeKeyRef.current = currentAnimeParam;
       setBubble({
-        id: `anime-summary-${currentAnimeId}`,
+        id: summaryBubbleId,
         headline: "Yume",
         message: `Tu veux un résumé de « ${meta.title} » sans spoiler ?`,
         askLabel: "Oui, résume-le",
         dismissLabel: "Plus tard",
         hideOpenAnimeCta: true,
         autoSend: true,
-        animeId: currentAnimeId,
+        animeId: meta.id,
         animeTitle: meta.title,
         animeCover: meta.cover,
         prompt: `Fais-moi un résumé de ${meta.title} sans spoiler.`,
@@ -276,10 +297,18 @@ export function NocturiaAiWidget() {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [currentAnimeId, extras.recentlyViewed, hiddenRoute, isOpen, watchHistory, watchList]);
+  }, [
+    currentAnimeId,
+    currentAnimeParam,
+    extras.recentlyViewed,
+    hiddenRoute,
+    isOpen,
+    watchHistory,
+    watchList,
+  ]);
 
   useEffect(() => {
-    if (hiddenRoute || isOpen || currentAnimeId) return;
+    if (hiddenRoute || isOpen || currentAnimeParam) return;
     const initialTimer = window.setTimeout(() => {
       void fetchProactiveWhisper();
     }, 14_000);
@@ -290,19 +319,26 @@ export function NocturiaAiWidget() {
       window.clearTimeout(initialTimer);
       window.clearInterval(interval);
     };
-  }, [currentAnimeId, fetchProactiveWhisper, hiddenRoute, isOpen]);
+  }, [currentAnimeParam, fetchProactiveWhisper, hiddenRoute, isOpen]);
 
   const handleOpenAnime = useCallback(
-    (animeId: number) => {
+    (animeId: number, animeTitle?: string | null) => {
       if (!Number.isInteger(animeId) || animeId <= 0) return;
+      const resolvedTitle =
+        animeTitle ??
+        (bubble?.animeId === animeId ? bubble.animeTitle : null) ??
+        watchList?.find((w) => w.animeId === animeId)?.title ??
+        watchHistory?.find((w) => w.animeId === animeId)?.title ??
+        extras.recentlyViewed?.find((w) => w.id === animeId)?.title ??
+        null;
       setBubble(null);
       void navigate({
         to: "/anime/$id",
-        params: { id: String(animeId) },
+        params: { id: buildAnimeSlugParam(animeId, resolvedTitle) },
         search: { season: undefined, episode: undefined },
       });
     },
-    [navigate],
+    [bubble?.animeId, bubble?.animeTitle, extras.recentlyViewed, navigate, watchHistory, watchList],
   );
 
   const handleNavigateInternal = useCallback(

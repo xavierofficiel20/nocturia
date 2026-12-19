@@ -15,7 +15,10 @@ import {
   buildSitemapIndexXml,
   buildStaticPagesSitemapXml,
   escapeXml,
+  lookupCachedAnimeIdBySlug,
   parseAnimeIdParam,
+  pickBestAnimeCandidateBySlug,
+  rememberAnimeSlug,
   resolveCanonicalOrigin,
   slugifyAnimeTitle,
   stripHtmlAndTruncate,
@@ -36,13 +39,17 @@ test("slugifyAnimeTitle normalizes accents, punctuation, and long titles", () =>
   );
 });
 
-test("buildAnimeSlugParam and parseAnimeIdParam support both numeric and slugged URLs", () => {
-  assert.equal(buildAnimeSlugParam(16498, "Attack on Titan"), "16498-attack-on-titan");
+test("buildAnimeSlugParam omits numeric ID prefix while keeping parseAnimeIdParam backwards compatible", () => {
+  assert.equal(buildAnimeSlugParam(16498, "Attack on Titan"), "attack-on-titan");
   assert.equal(buildAnimeSlugParam(16498, "進撃の巨人"), "16498");
   assert.equal(
     buildAnimeCanonicalPath(154587, "Frieren: Beyond Journey's End"),
-    "/anime/154587-frieren-beyond-journeys-end",
+    "/anime/frieren-beyond-journeys-end",
   );
+  assert.equal(lookupCachedAnimeIdBySlug("frieren-beyond-journeys-end"), 154587);
+
+  rememberAnimeSlug(9253, "Steins;Gate");
+  assert.equal(lookupCachedAnimeIdBySlug("steins-gate"), 9253);
 
   assert.equal(parseAnimeIdParam("16498"), 16498);
   assert.equal(parseAnimeIdParam("16498-attack-on-titan"), 16498);
@@ -50,6 +57,33 @@ test("buildAnimeSlugParam and parseAnimeIdParam support both numeric and slugged
   assert.equal(parseAnimeIdParam("-12"), null);
   assert.equal(parseAnimeIdParam("attack-on-titan"), null);
   assert.equal(parseAnimeIdParam(""), null);
+});
+
+test("pickBestAnimeCandidateBySlug picks exact title match over unrelated popular results", () => {
+  const picked = pickBestAnimeCandidateBySlug("frieren-beyond-journeys-end", [
+    {
+      id: 1,
+      isAdult: false,
+      format: "TV",
+      popularity: 900_000,
+      title: { english: "Other Popular Show", romaji: "Other" },
+    },
+    {
+      id: 999999,
+      isAdult: true,
+      format: "TV",
+      popularity: 999_999,
+      title: { english: "Frieren: Beyond Journey's End", romaji: "Adult" },
+    },
+    {
+      id: 154587,
+      isAdult: false,
+      format: "TV",
+      popularity: 500_000,
+      title: { english: "Frieren: Beyond Journey's End", romaji: "Sousou no Frieren" },
+    },
+  ]);
+  assert.equal(picked, 154587);
 });
 
 test("resolveCanonicalOrigin avoids localhost leakage and forces HTTPS for production hosts", () => {
@@ -130,12 +164,12 @@ test("buildAnimeShardSitemapXml emits slugged URLs, image tags, and deduplicates
   assert.match(xml, /xmlns:image="http:\/\/www\.google\.com\/schemas\/sitemap-image\/1\.1"/);
   assert.match(
     xml,
-    /<loc>https:\/\/nocturia-ten\.vercel\.app\/anime\/16498-attack-on-titan-friends<\/loc>/,
+    /<loc>https:\/\/nocturia-ten\.vercel\.app\/anime\/attack-on-titan-friends<\/loc>/,
   );
   assert.match(xml, /<image:title>Attack on Titan &amp; Friends<\/image:title>/);
-  assert.match(xml, /<loc>https:\/\/nocturia-ten\.vercel\.app\/anime\/21-one-piece<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/nocturia-ten\.vercel\.app\/anime\/one-piece<\/loc>/);
   assert.match(xml, /<changefreq>daily<\/changefreq>/);
-  assert.equal((xml.match(/16498-attack-on-titan-friends/g) ?? []).length, 1);
+  assert.equal((xml.match(/attack-on-titan-friends/g) ?? []).length, 1);
 });
 
 test("buildAnimeDetailHead generates canonical slug, OpenGraph, and TVSeries JSON-LD", () => {
@@ -157,7 +191,7 @@ test("buildAnimeDetailHead generates canonical slug, OpenGraph, and TVSeries JSO
   });
 
   assert.ok("links" in head);
-  assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/anime/16498-attack-on-titan`);
+  assert.equal(head.links[0]?.href, `${DEFAULT_SITE_URL}/anime/attack-on-titan`);
   assert.ok(
     head.meta.some(
       (m) => (m as Record<string, string>)["title"] === "Attack on Titan en VOSTFR & VF — Nocturia",

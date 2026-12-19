@@ -178,7 +178,7 @@ export function TVHomeView({
               playSound("select");
               void navigate({
                 to: "/anime/$id",
-                params: { id: String(topResume.animeId) },
+                params: { id: buildAnimeSlugParam(topResume.animeId, topResume.title) },
                 search: { season: topResume.season, episode: topResume.episode },
                 hash: "lecteur",
               });

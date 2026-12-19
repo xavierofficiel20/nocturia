@@ -124,7 +124,7 @@ function Connexion() {
                       className="h-20 w-20 rounded-full object-cover ring-2 ring-white/35 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.6)]"
                     />
                   ) : (
-                    <div className="grid h-20 w-20 place-items-center rounded-full border border-white/20 bg-discord/25 text-white backdrop-blur-md">
+                    <div className="grid h-20 w-20 place-items-center rounded-full border border-white/20 bg-white/[0.1] text-white backdrop-blur-md">
                       <DiscordIcon className="h-9 w-9" />
                     </div>
                   )}

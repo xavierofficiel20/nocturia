@@ -288,11 +288,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [shieldBan, user?.isBanned, fetchUser]);
 
-  const signInWithDiscord = useCallback(() => {
-    // Redirection vers notre endpoint qui gère le state CSRF et redirige vers Discord
-    window.location.href = "/api/auth/discord";
-  }, []);
-
   const signOut = useCallback(async () => {
     cachedMePayload = null;
     lastMeFetchAt = 0;
@@ -308,6 +303,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [checkShield, navigate]);
 
   const refreshUser = useCallback(async () => {
+    cachedMePayload = null;
+    lastMeFetchAt = 0;
     await fetchUser({ includeShield: true, force: true });
     setTimeout(() => {
       window.dispatchEvent(
@@ -315,6 +312,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     }, 0);
   }, [fetchUser]);
+
+  const signInWithDiscord = useCallback(() => {
+    // Redirection vers notre endpoint qui gère le state CSRF et redirige vers Discord
+    window.location.href = "/api/auth/discord";
+  }, []);
 
   const value = useMemo(
     () => ({

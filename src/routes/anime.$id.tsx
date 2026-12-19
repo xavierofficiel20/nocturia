@@ -22,11 +22,13 @@ import { recordRecentlyViewed } from "@/lib/nocturia-extras";
 import {
   buildAnimeDetailHead,
   buildNoIndexHead,
+  lookupCachedAnimeIdBySlug,
   parseAnimeIdParam,
+  rememberAnimeSlug,
   SITE_NAME,
   type AnimeSeoSummary,
 } from "@/lib/seo";
-import { fetchAnimeSeoSummary } from "@/lib/seo-fetch";
+import { fetchAnimeSeoSummary, resolveAnimeIdBySlug } from "@/lib/seo-fetch";
 import { BlockedContentNotice } from "@/components/nocturia/BlockedContentNotice";
 import { BLOCKED_ADULT_ANIME_IDS, isBlockedAdultAnime } from "@/lib/content-safety";
 import { useTV } from "@/lib/tv-context";
@@ -35,7 +37,7 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/anime/$id")({
   loader: async ({ params }) => {
-    const id = parseAnimeIdParam(params.id);
+    const id = (await resolveAnimeIdBySlug(params.id)) ?? parseAnimeIdParam(params.id);
     if (!id) throw notFound();
     if (BLOCKED_ADULT_ANIME_IDS.has(id)) {
       return { id, seo: null, isBlocked: true };
@@ -53,7 +55,8 @@ export const Route = createFileRoute("/anime/$id")({
         description: "Ce contenu n'est pas autorisé sur Nocturia.",
       });
     }
-    const id = loaderData?.id ?? parseAnimeIdParam(params.id) ?? 0;
+    const id =
+      loaderData?.id ?? lookupCachedAnimeIdBySlug(params.id) ?? parseAnimeIdParam(params.id) ?? 0;
     return buildAnimeDetailHead(id, loaderData?.seo ?? null);
   },
   component: AnimePage,
@@ -291,7 +294,11 @@ function AnimeView({ media }: { media: MediaDetail }) {
     if (typeof document !== "undefined" && title) {
       document.title = `${title} en VOSTFR & VF — ${SITE_NAME}`;
     }
-  }, [title]);
+    rememberAnimeSlug(media.id, title);
+    rememberAnimeSlug(media.id, media.title.english);
+    rememberAnimeSlug(media.id, media.title.romaji);
+    rememberAnimeSlug(media.id, media.title.userPreferred);
+  }, [media.id, media.title.english, media.title.romaji, media.title.userPreferred, title]);
 
   const handleShare = async () => {
     const shareUrl = typeof window !== "undefined" ? window.location.href : "";

@@ -21,6 +21,7 @@ import {
 } from "./ai.providers";
 import { AI_MODELS, type DirectProviderId } from "./ai.catalog";
 import { compactMessagesToBudget, globalAiTokenLedger } from "./ai-token-budget";
+import { buildAnimeCanonicalPath } from "./seo";
 import type { AccountSnapshot } from "./ai.server";
 import type {
   AnimeInsight,
@@ -758,7 +759,7 @@ function buildLocalProactiveMessage(params: {
     ? `Cet animé pourrait vraiment te plaire : ${anime.title}.`
     : "Tu cherches quoi regarder ce soir ? Je peux te trouver une série sur mesure.";
   let ctaLabel = anime ? "Voir la fiche" : "Ouvrir le catalogue";
-  let ctaTo = anime ? `/anime/${anime.id}` : "/catalogue";
+  let ctaTo = anime ? buildAnimeCanonicalPath(anime.id, anime.title) : "/catalogue";
   let followUpPrompt = anime
     ? `Pourquoi me conseilles-tu ${anime.title} par rapport à mes goûts ?`
     : "Conseille-moi un animé pour ce soir selon mes goûts.";
@@ -777,7 +778,7 @@ function buildLocalProactiveMessage(params: {
     const epText = resumeTarget.episode ? ` (épisode ${resumeTarget.episode})` : "";
     message = `${greeting}tu t'étais arrêté sur ${resumeTarget.title}${epText}. On continue, ou tu préfères tenter autre chose ?`;
     ctaLabel = "Reprendre la fiche";
-    ctaTo = `/anime/${resumeTarget.id}`;
+    ctaTo = buildAnimeCanonicalPath(resumeTarget.id, resumeTarget.title);
     followUpPrompt = `Je regarde ${resumeTarget.title}, conseille-moi la suite ou des animés dans la même ambiance.`;
   } else if (kind === "milestone") {
     const streak = account.streakDays ?? 0;
@@ -1072,7 +1073,9 @@ export async function generateProactiveMessage(
     anime: finalAnime,
     ctaLabel:
       cleanLine(parsed.ctaLabel, 30) ?? (finalAnime ? "Voir la fiche" : localFallback.ctaLabel),
-    ctaTo: finalAnime ? `/anime/${finalAnime.id}` : localFallback.ctaTo,
+    ctaTo: finalAnime
+      ? buildAnimeCanonicalPath(finalAnime.id, finalAnime.title)
+      : localFallback.ctaTo,
     followUpPrompt: cleanLine(parsed.followUpPrompt, 180) ?? localFallback.followUpPrompt,
     source: "ai",
     generatedAt: new Date().toISOString(),
