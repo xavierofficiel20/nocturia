@@ -12,6 +12,7 @@ export default defineConfig({
     exclude: [
       "node_modules",
       "src/lib/admin-analytics-charts.test.ts",
+      "src/lib/admin-simple.test.ts",
       "src/lib/admin-visuals.test.ts",
       "src/lib/anime-artwork.test.ts",
       "src/lib/anime-palette.test.ts",

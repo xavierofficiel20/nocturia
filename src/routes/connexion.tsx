@@ -1,6 +1,4 @@
-import { useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
   ArrowLeft,
@@ -12,9 +10,9 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { homeQuery, type Media } from "@/lib/anilist";
 import { Logo } from "@/components/nocturia/Logo";
 import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
+import { PosterWallBackdrop } from "@/components/nocturia/PosterWallBackdrop";
 import { useAuth } from "@/lib/auth";
 import { buildNoIndexHead } from "@/lib/seo";
 
@@ -46,55 +44,14 @@ const HIGHLIGHTS = [
 ];
 
 function Connexion() {
-  const { data } = useQuery(homeQuery());
   const { user, signInWithDiscord, signOut, loading: authLoading } = useAuth();
-
-  const tiles = useMemo(() => {
-    if (!data) return [];
-    const unique = new Map<number, Media>();
-    for (const media of [
-      ...data.trending.media,
-      ...data.popular.media,
-      ...data.top.media,
-      ...data.season.media,
-    ]) {
-      if (!unique.has(media.id) && (media.coverImage.extraLarge || media.coverImage.large)) {
-        unique.set(media.id, media);
-      }
-    }
-    const list = Array.from(unique.values());
-    if (list.length === 0) return [];
-    return Array.from({ length: 42 }, (_, i) => list[i % list.length]);
-  }, [data]);
 
   return (
     <div
       data-testid="connexion-page"
       className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#14192c] via-[#17162a] to-[#111524] px-4 py-20 sm:px-6 lg:px-10"
     >
-      {/* Mur d'affiches d'animés net et lumineux en arrière-plan (sans voile noir opaque) */}
-      <div
-        aria-hidden="true"
-        data-testid="connexion-poster-wall"
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-      >
-        <div className="absolute left-1/2 top-1/2 grid w-[150vw] -translate-x-1/2 -translate-y-1/2 -rotate-10 grid-cols-5 gap-3.5 sm:grid-cols-7 lg:grid-cols-8">
-          {tiles.map((m, i) =>
-            m ? (
-              <img
-                key={`${m.id}-${i}`}
-                src={m.coverImage.extraLarge ?? m.coverImage.large ?? ""}
-                alt=""
-                referrerPolicy="no-referrer"
-                decoding="async"
-                className="aspect-[2/3] w-full rounded-2xl object-cover shadow-[0_12px_28px_-10px_rgba(0,0,0,0.45)] ring-1 ring-white/12"
-              />
-            ) : null,
-          )}
-        </div>
-        {/* Léger voile atmosphérique transparent uniquement pour préserver le contraste sans assombrir les cartes */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0e1222]/26 via-[#0e1222]/14 to-[#0e1222]/30" />
-      </div>
+      <PosterWallBackdrop testId="connexion-poster-wall" />
 
       {/* Bouton retour flottant en verre dépoli (style fiches animés) */}
       <Link

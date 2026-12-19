@@ -1,1174 +1,1135 @@
 import { useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import {
-  Activity,
-  ArrowLeft,
-  ArrowRight,
-  Ban,
-  Bot,
   Check,
-  CheckCircle2,
-  Command,
-  Cpu,
-  Gamepad2,
-  Globe,
-  History,
-  Layers,
   Loader2,
   Lock,
   LogOut,
-  Megaphone,
-  Music,
   RefreshCw,
   Search,
-  Server,
   Shield,
   ShieldAlert,
-  Sliders,
-  Sparkles,
-  Undo2,
+  ShieldCheck,
   Unlock,
-  Users,
+  UserCheck,
+  UserX,
   X,
 } from "lucide-react";
-import type { AdminBotId } from "@/lib/admin-bots";
-import { ADMIN_FEATURES, type AdminFeatureValue, type AdminRole } from "@/lib/admin-features";
+import { Switch } from "@/components/ui/switch";
 import {
-  SIMPLE_ADMIN_SECTIONS,
-  computeBotFleetSummary,
-  computeSystemHealthScore,
-  type SimpleAdminSectionId,
-} from "@/lib/admin-visuals";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useThemePreferences } from "@/lib/theme";
+import { buildAnimeAtmosphericPalette } from "@/lib/anime-palette";
+import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
+import {
+  BAN_DURATION_PRESETS,
+  filterAdminMembers,
+  summarizeAdminHealth,
+  type SimpleMemberFilter,
+} from "@/lib/admin-simple";
 import {
   formatNum,
   formatRelative,
+  REASON_LABELS,
   roleLabel,
   type AdminBotsStatePayload,
-  type AdminConfigState,
-  type AdminUiMode,
-  type AdminUserDetails,
+  type AdminRole,
   type AdminUserRow,
-  type AdminWorkspaceId,
   type AnalyticsPayload,
-  type AuditEntry,
-  type BanShieldRecord,
   type HealthPayload,
-  type ModerationBotConfig,
   type ModerationBotStatePayload,
+  type ReasonType,
   type SiteActivityLogEntry,
   type SiteStatusState,
   type StatsPayload,
-} from "./admin-types";
-import { AdminModeSwitchButton } from "./AdminModeSwitchButton";
-import { AdminSimpleSubViews } from "./AdminSimpleSubViews";
-import { HorizontalMeter, RadialGauge } from "./AdminVisualPrimitives";
+} from "@/components/admin/admin-types";
+import { cn } from "@/lib/utils";
+
+type AdminTab = "overview" | "members" | "security" | "logs";
 
 export interface AdminSimpleInterfaceProps {
-  mode: AdminUiMode;
-  onToggleMode: () => void;
-  onOpenExpertWorkspace: (workspace: AdminWorkspaceId) => void;
-  onOpenPalette: () => void;
-  currentUser: {
-    id: string;
-    username: string;
-    avatar: string | null;
-    role: AdminRole;
-  };
-  isFounder: boolean;
+  currentUserRole: AdminRole;
   stats: StatsPayload | null;
   analytics: AnalyticsPayload | null;
-  analyticsDays: number;
-  health: HealthPayload | null;
   users: AdminUserRow[];
-  banShieldRecords: BanShieldRecord[];
-  selectedDetailsId: string | null;
-  selectedDetails: AdminUserDetails | null;
-  moderation: ModerationBotStatePayload | null;
-  botsState: AdminBotsStatePayload | null;
-  runningBotId: AdminBotId | "all" | null;
+  health: HealthPayload | null;
   siteStatus: SiteStatusState;
-  configState: AdminConfigState;
-  audit: AuditEntry[];
+  moderation: ModerationBotStatePayload | null;
+  bots: AdminBotsStatePayload | null;
   siteLogs: SiteActivityLogEntry[];
-  siteLogsSource: "supabase" | "memory";
-  loading: boolean;
+  refreshing: boolean;
   savingSite: boolean;
+  checkingHealth: boolean;
   scanningModeration: boolean;
+  runningBots: boolean;
   busyAlertId: string | null;
   onRefreshAll: () => void;
-  onChangeDays: (days: number) => void;
-  onProbeService: (serviceKey?: string) => void;
-  onRunBot: (botId?: AdminBotId) => void;
-  onRunModerationScan: (discordId?: string) => void;
-  onMarkAllModerationRead: () => void;
-  onUpdateModerationConfig: (patch: Partial<ModerationBotConfig>) => void;
-  onToggleSiteLock: (nextLocked: boolean) => void;
-  onChangeSiteStatus: (next: SiteStatusState) => void;
-  onSaveSiteStatus: (override?: Partial<SiteStatusState>) => void;
-  onUpdateConfigPatch: (patch: Record<string, AdminFeatureValue>) => void;
-  onApplyPreset: (presetId: string) => void;
-  onRunAction: (actionId: string) => void;
-  onToggleModerationBot: (enabled: boolean) => void;
-  onResolveAlert: (alertId: string, action: "resolve" | "false_positive") => void;
-  onUnsuspendUser: (discordId: string) => void;
-  onLiftAiSuspension: (params: { suspensionId?: string; discordId?: string; ip?: string }) => void;
-  onSelectUser: (discordId: string | null) => void;
-  onRequestBanUser: (user: AdminUserRow) => void;
-  onRequestKickUser: (user: AdminUserRow) => void;
-  onRequestRoleChange: (user: AdminUserRow, role: AdminRole) => void;
-  onUnbanUser: (discordId: string) => void;
-  onBanIp: (params: {
-    ip?: string;
-    discordId?: string;
-    reason?: string;
-    durationHours?: number | null;
-  }) => Promise<void> | void;
-  onLiftBanShield: (params: {
-    recordId?: string;
-    discordId?: string | null;
-    ip?: string;
-  }) => Promise<void> | void;
-  onExportUsersCsv: (rows: AdminUserRow[]) => void;
-  onExportUsersJson: (rows: AdminUserRow[]) => void;
-  onClearAudit: () => void;
-  onClearSiteLogs: () => void;
-  onRefreshSiteLogs: () => void;
-  onExportAuditCsv: () => void;
-  onExportSiteLogsCsv: () => void;
-  onNotify: (message: string, type?: "success" | "error") => void;
-  onSignOut: () => void;
+  onTestHealth: () => void;
+  onSaveSiteStatus: (next: Partial<SiteStatusState>) => Promise<void>;
+  onChangeRole: (target: AdminUserRow, role: AdminRole) => Promise<void>;
+  onModerateUser: (
+    discordId: string,
+    action: "ban" | "unban" | "kick",
+    reason?: string,
+    durationMs?: number,
+  ) => Promise<void>;
+  onScanModeration: () => Promise<void>;
+  onToggleModerationEnabled: (enabled: boolean) => Promise<void>;
+  onModerationAlertAction: (alertId: string, action: "resolve" | "false_positive") => Promise<void>;
+  onUnsuspendModeration: (discordId: string) => Promise<void>;
+  onRunBots: () => Promise<void>;
+  onRefreshLogs: () => void;
 }
 
-const SECTION_ICONS: Record<SimpleAdminSectionId, typeof Sparkles> = {
-  essential: Sparkles,
-  users: Users,
-  security: ShieldAlert,
-  agents: Cpu,
-  analytics: Activity,
-  health: Server,
-  site: Globe,
-  features: Sliders,
-  audit: History,
-};
-
 export function AdminSimpleInterface({
-  mode,
-  onToggleMode,
-  onOpenExpertWorkspace,
-  onOpenPalette,
-  currentUser,
-  isFounder,
+  currentUserRole,
   stats,
   analytics,
-  analyticsDays,
-  health,
   users,
-  banShieldRecords,
-  selectedDetailsId,
-  selectedDetails,
-  moderation,
-  botsState,
-  runningBotId,
+  health,
   siteStatus,
-  configState,
-  audit,
+  moderation,
+  bots,
   siteLogs,
-  siteLogsSource,
-  loading,
+  refreshing,
   savingSite,
+  checkingHealth,
   scanningModeration,
+  runningBots,
   busyAlertId,
   onRefreshAll,
-  onChangeDays,
-  onProbeService,
-  onRunBot,
-  onRunModerationScan,
-  onMarkAllModerationRead,
-  onUpdateModerationConfig,
-  onToggleSiteLock,
-  onChangeSiteStatus,
+  onTestHealth,
   onSaveSiteStatus,
-  onUpdateConfigPatch,
-  onApplyPreset,
-  onRunAction,
-  onToggleModerationBot,
-  onResolveAlert,
-  onUnsuspendUser,
-  onLiftAiSuspension,
-  onSelectUser,
-  onRequestBanUser,
-  onRequestKickUser,
-  onRequestRoleChange,
-  onUnbanUser,
-  onBanIp,
-  onLiftBanShield,
-  onExportUsersCsv,
-  onExportUsersJson,
-  onClearAudit,
-  onClearSiteLogs,
-  onRefreshSiteLogs,
-  onExportAuditCsv,
-  onExportSiteLogsCsv,
-  onNotify,
-  onSignOut,
+  onChangeRole,
+  onModerateUser,
+  onScanModeration,
+  onToggleModerationEnabled,
+  onModerationAlertAction,
+  onUnsuspendModeration,
+  onRunBots,
+  onRefreshLogs,
 }: AdminSimpleInterfaceProps) {
-  const [activeSection, setActiveSection] = useState<SimpleAdminSectionId>("essential");
+  const { preferences } = useThemePreferences();
+  const isLightTheme = preferences.theme === "kaze";
+  const accentHex = resolveSettingsAccentHex(preferences.theme, preferences.customAccent);
+  const atmospheric = useMemo(() => buildAnimeAtmosphericPalette(accentHex), [accentHex]);
+
+  const [tab, setTab] = useState<AdminTab>("overview");
   const [memberQuery, setMemberQuery] = useState("");
-  const [onlyBanned, setOnlyBanned] = useState(false);
+  const [memberFilter, setMemberFilter] = useState<SimpleMemberFilter>("all");
 
-  const featureValues = configState.values;
-  const [announcementDraft, setAnnouncementDraft] = useState(() =>
-    String(featureValues["comm_announcement_body"] ?? ""),
-  );
+  const [reasonType, setReasonType] = useState<ReasonType>(siteStatus.reasonType);
+  const [reasonMessage, setReasonMessage] = useState(siteStatus.reasonMessage);
+  const [siteDraftDirty, setSiteDraftDirty] = useState(false);
 
-  const announcementEnabled = Boolean(featureValues["comm_announcement_enabled"]);
-  const currentAnnouncementBody = String(featureValues["comm_announcement_body"] ?? "");
+  const [banTarget, setBanTarget] = useState<AdminUserRow | null>(null);
+  const [banReason, setBanReason] = useState("");
+  const [banDurationIndex, setBanDurationIndex] = useState(0);
+  const [submittingBan, setSubmittingBan] = useState(false);
+
+  const effectiveReasonType = siteDraftDirty ? reasonType : siteStatus.reasonType;
+  const effectiveReasonMessage = siteDraftDirty ? reasonMessage : siteStatus.reasonMessage;
 
   const healthSummary = useMemo(
+    () => summarizeAdminHealth(health, siteStatus),
+    [health, siteStatus],
+  );
+
+  const filteredMembers = useMemo(
+    () => filterAdminMembers(users, memberQuery, memberFilter),
+    [memberFilter, memberQuery, users],
+  );
+
+  const servicesList = useMemo(
+    () => (health ? [health.database, ...health.services] : []),
+    [health],
+  );
+
+  const activeAlerts = useMemo(
     () =>
-      computeSystemHealthScore({
-        siteStatus,
-        health,
-        moderation,
-        botsState,
-      }),
-    [siteStatus, health, moderation, botsState],
+      (moderation?.alerts ?? []).filter(
+        (a) => a.status !== "resolved" && a.status !== "false_positive",
+      ),
+    [moderation?.alerts],
   );
 
-  const fleetSummary = useMemo(() => computeBotFleetSummary(botsState, 7), [botsState]);
+  const activeSuspensions = moderation?.activeSuspensions ?? [];
 
-  const unreadAlerts = useMemo(
-    () => (moderation?.alerts ?? []).filter((a) => a.status === "active"),
-    [moderation],
-  );
-
-  const bannedCount = useMemo(
-    () => stats?.counts.banned ?? users.filter((u) => u.isBanned).length,
-    [stats, users],
-  );
-
-  const topAnime = analytics?.topWatchedAnime?.[0];
-
-  const filteredMembers = useMemo(() => {
-    const q = memberQuery.trim().toLowerCase();
-    return [...users]
-      .filter((u) => {
-        if (onlyBanned && !u.isBanned) return false;
-        if (!q) return true;
-        return u.username.toLowerCase().includes(q) || u.discordId.includes(q);
-      })
-      .sort((a, b) => {
-        if (a.isBanned !== b.isBanned && onlyBanned) return a.isBanned ? -1 : 1;
-        const ta = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0;
-        const tb = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0;
-        return tb - ta;
-      })
-      .slice(0, 5);
-  }, [users, memberQuery, onlyBanned]);
-
-  const canModerateMember = (target: AdminUserRow) => {
-    if (target.isOwner) return false;
-    if (target.discordId === currentUser.id) return false;
-    if (!isFounder && target.role !== "user") return false;
-    return true;
-  };
-
-  const essentialSwitches = [
-    {
-      id: "simple-switch-ai",
-      label: "Assistant IA",
-      hint: "Discussion & conseils animés sur /ia",
-      icon: Sparkles,
-      enabled: featureValues["ai_enabled_global"] !== false,
-      disabled: !isFounder,
-      onToggle: () =>
-        onUpdateConfigPatch({
-          ai_enabled_global: !(featureValues["ai_enabled_global"] !== false),
-        }),
-    },
-    {
-      id: "simple-switch-bot",
-      label: "Protection auto",
-      hint: "Détection automatique des comptes abusifs",
-      icon: Bot,
-      enabled: moderation?.config?.enabled ?? true,
-      disabled: !isFounder,
-      onToggle: () => onToggleModerationBot(!(moderation?.config?.enabled ?? true)),
-    },
-    {
-      id: "simple-switch-games",
-      label: "Espace Mini-jeux",
-      hint: "Accès public aux jeux sur /jeux",
-      icon: Gamepad2,
-      enabled: featureValues["catalog_enable_games_page"] !== false,
-      disabled: !isFounder,
-      onToggle: () =>
-        onUpdateConfigPatch({
-          catalog_enable_games_page: !(featureValues["catalog_enable_games_page"] !== false),
-        }),
-    },
-    {
-      id: "simple-switch-music",
-      label: "Musique d'ambiance",
-      hint: "Lecteur audio calme sur le site",
-      icon: Music,
-      enabled: featureValues["site_enable_ambient_music"] !== false,
-      disabled: !isFounder,
-      onToggle: () =>
-        onUpdateConfigPatch({
-          site_enable_ambient_music: !(featureValues["site_enable_ambient_music"] !== false),
-        }),
-    },
-  ];
-
-  const moduleTiles: Array<{
-    id: Exclude<SimpleAdminSectionId, "essential">;
-    title: string;
-    metric: string;
-    icon: typeof Users;
-  }> = [
-    {
-      id: "users",
-      title: "Membres & IP",
-      metric: `${formatNum(stats?.counts.users ?? users.length)} comptes · ${banShieldRecords.length} IP`,
-      icon: Users,
-    },
-    {
-      id: "security",
-      title: "Sécurité & 7 Bots",
-      metric:
-        healthSummary.unreadAlerts > 0
-          ? `${healthSummary.unreadAlerts} alerte(s) active(s)`
-          : `${fleetSummary.ok}/${fleetSummary.total} bots sains`,
-      icon: ShieldAlert,
-    },
-    {
-      id: "agents",
-      title: "22 Agents IA",
-      metric: "Orchestrateur & simulations",
-      icon: Cpu,
-    },
-    {
-      id: "analytics",
-      title: "Statistiques",
-      metric: topAnime ? `N°1 : ${topAnime.title}` : `${analyticsDays} jours d'activité`,
-      icon: Activity,
-    },
-    {
-      id: "health",
-      title: "Serveur & API",
-      metric:
-        healthSummary.totalServices > 0
-          ? `${healthSummary.onlineServices}/${healthSummary.totalServices} en ligne · ${healthSummary.avgLatencyMs} ms`
-          : "Sondes prêtes",
-      icon: Server,
-    },
-    {
-      id: "site",
-      title: "Site & Annonces",
-      metric: siteStatus.isLocked ? "Maintenance active" : "Site ouvert · Profils 1 clic",
-      icon: Globe,
-    },
-    {
-      id: "features",
-      title: "300 Réglages",
-      metric: `${configState.modifiedCount} personnalisé${configState.modifiedCount > 1 ? "s" : ""}`,
-      icon: Sliders,
-    },
-    {
-      id: "audit",
-      title: "Journaux & Outils",
-      metric: `${audit.length} audit${audit.length > 1 ? "s" : ""} · ${siteLogs.length} log${siteLogs.length > 1 ? "s" : ""}`,
-      icon: History,
-    },
-  ];
-
-  const handlePublishAnnouncement = () => {
-    const text = (announcementDraft || currentAnnouncementBody).trim();
-    if (!text) return;
-    onUpdateConfigPatch({
-      comm_announcement_title: "Information Nocturia",
-      comm_announcement_body: text,
-      comm_announcement_severity: "info",
-      comm_announcement_enabled: true,
+  const handleToggleSiteLock = async () => {
+    await onSaveSiteStatus({
+      isLocked: !siteStatus.isLocked,
+      reasonType: effectiveReasonType,
+      reasonTitle: REASON_LABELS[effectiveReasonType],
+      reasonMessage: effectiveReasonMessage,
     });
+    setSiteDraftDirty(false);
   };
 
-  const handleHideAnnouncement = () => {
-    onUpdateConfigPatch({ comm_announcement_enabled: false });
+  const handleSaveSiteDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSaveSiteStatus({
+      reasonType: effectiveReasonType,
+      reasonTitle: REASON_LABELS[effectiveReasonType],
+      reasonMessage: effectiveReasonMessage,
+    });
+    setSiteDraftDirty(false);
   };
 
-  const statusDotClass =
-    healthSummary.tone === "critical"
-      ? "bg-red-400"
-      : healthSummary.tone === "warning" || healthSummary.tone === "maintenance"
-        ? "bg-amber-400"
-        : "bg-emerald-400";
+  const handleConfirmBan = async () => {
+    if (!banTarget) return;
+    setSubmittingBan(true);
+    try {
+      const preset = BAN_DURATION_PRESETS[banDurationIndex];
+      await onModerateUser(
+        banTarget.discordId,
+        "ban",
+        banReason.trim() || "Non-respect des règles",
+        preset?.durationMs,
+      );
+      setBanTarget(null);
+      setBanReason("");
+      setBanDurationIndex(0);
+    } finally {
+      setSubmittingBan(false);
+    }
+  };
+
+  const panelClass = cn(
+    "overflow-hidden rounded-[26px] border backdrop-blur-xl",
+    isLightTheme
+      ? "border-black/10 bg-white/78"
+      : "border-white/11 bg-white/[0.045] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.72)]",
+  );
+
+  const subtleDivider = isLightTheme ? "divide-black/[0.07]" : "divide-white/[0.08]";
 
   return (
     <div
       data-testid="admin-simple-view"
-      className="nx-admin-simple-canvas min-h-screen text-zinc-100"
+      className="relative isolate min-h-screen overflow-x-clip pb-28"
+      style={isLightTheme ? undefined : { background: atmospheric.pageGradient }}
     >
-      {/* Barre supérieure épurée */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#08090e]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              to="/"
-              id="admin-simple-back-link"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.03] px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:text-white"
-              title="Retourner sur le site Nocturia"
+      {/* Atmosphère cinéma Nocturia */}
+      {!isLightTheme ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        >
+          <div
+            className="absolute -top-32 left-[-8%] h-[600px] w-[760px] rounded-full blur-[140px]"
+            style={{ background: atmospheric.topGlowRgba }}
+          />
+          <div
+            className="absolute top-[20%] right-[-8%] h-[540px] w-[620px] rounded-full blur-[150px]"
+            style={{ background: atmospheric.midGlowRgba }}
+          />
+          <div
+            className="absolute bottom-[-8%] left-[22%] h-[500px] w-[720px] rounded-full blur-[160px]"
+            style={{ background: atmospheric.bottomGlowRgba }}
+          />
+          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-background via-background/70 to-transparent" />
+        </div>
+      ) : null}
+
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-28 sm:px-8 sm:pt-32 lg:px-10">
+        {/* En-tête épuré */}
+        <header className="flex flex-col gap-5 pb-7 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1
+              className={cn(
+                "font-display text-4xl font-bold leading-[1.03] tracking-[-0.03em] sm:text-5xl lg:text-[54px]",
+                isLightTheme ? "text-foreground" : "text-white",
+              )}
             >
-              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Site</span>
-            </Link>
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-primary/30 bg-primary/15 text-primary">
-                <Shield className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold tracking-tight text-white">
-                  Nocturia Admin
-                </p>
-                <p className="truncate text-[11px] text-zinc-400">
-                  {currentUser.username} · {roleLabel(currentUser.role)}
-                </p>
-              </div>
-            </div>
+              Administration
+            </h1>
+            <p
+              className={cn(
+                "mt-3 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums",
+                isLightTheme ? "text-muted-foreground" : "text-white/62",
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-2 w-2 rounded-full",
+                  healthSummary.tone === "ok"
+                    ? "bg-emerald-400"
+                    : healthSummary.tone === "locked"
+                      ? "bg-rose-400"
+                      : "bg-amber-400",
+                )}
+              />
+              <span>{healthSummary.label}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatNum(stats?.counts.users)} membres</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatNum(stats?.counts.active24h)} actifs (24h)</span>
+            </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <AdminModeSwitchButton mode={mode} onToggle={onToggleMode} />
-
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
-              type="button"
-              onClick={onOpenPalette}
-              aria-label="Recherche rapide"
-              title="Recherche rapide (⌘K)"
-              className="hidden h-9 items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.03] px-3 text-xs text-zinc-300 transition-colors hover:border-white/20 hover:text-white md:inline-flex"
-            >
-              <Command className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] text-zinc-400">⌘K</span>
-            </button>
-
-            <button
-              id="admin-simple-refresh-btn"
               type="button"
               onClick={onRefreshAll}
-              disabled={loading || scanningModeration}
-              aria-label="Actualiser les données"
-              title="Actualiser"
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/[0.09] bg-white/[0.03] text-zinc-300 transition-colors hover:border-white/20 hover:text-white disabled:opacity-50"
+              disabled={refreshing}
+              className={cn(
+                "inline-flex h-11 items-center gap-2 rounded-full border px-5 text-xs font-medium backdrop-blur-md transition-all active:scale-[0.97] disabled:opacity-50",
+                isLightTheme
+                  ? "border-black/12 bg-black/[0.04] text-foreground hover:bg-black/[0.08]"
+                  : "border-white/16 bg-white/[0.06] text-white/88 hover:border-white/32 hover:bg-white/[0.12] hover:text-white",
+              )}
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+              <span>Actualiser</span>
             </button>
 
             <button
-              id="admin-simple-signout-btn"
               type="button"
-              onClick={onSignOut}
-              aria-label="Se déconnecter"
-              title="Se déconnecter"
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/[0.08] bg-white/[0.02] text-zinc-400 transition-colors hover:border-red-500/30 hover:text-red-400"
+              data-testid="admin-site-lock-btn"
+              onClick={() => void handleToggleSiteLock()}
+              disabled={savingSite}
+              className={cn(
+                "inline-flex h-11 items-center gap-2 rounded-full px-5 text-xs font-semibold transition-all active:scale-[0.97] disabled:opacity-50",
+                siteStatus.isLocked
+                  ? "bg-emerald-400 text-[#0c1310] hover:bg-emerald-300"
+                  : isLightTheme
+                    ? "bg-foreground text-background hover:bg-foreground/90"
+                    : "bg-[#f5f0e6] text-[#111318] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.6)] hover:bg-white",
+              )}
             >
-              <LogOut className="h-4 w-4" />
+              {siteStatus.isLocked ? (
+                <>
+                  <Unlock className="h-3.5 w-3.5" />
+                  <span>Rouvrir le site</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Verrouiller le site</span>
+                </>
+              )}
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Barre de navigation visuelle calme : 100 % des espaces accessibles en 1 clic */}
+        {/* 4 onglets horizontaux épurés */}
         <nav
-          aria-label="Navigation simplifiée"
-          className="border-t border-white/[0.05] bg-[#08090e]/70"
+          role="tablist"
+          aria-label="Sections d'administration"
+          className="no-scrollbar mb-8 flex items-center gap-2 overflow-x-auto pb-1"
         >
-          <div className="no-scrollbar mx-auto flex max-w-5xl items-center gap-1 overflow-x-auto px-4 py-2 sm:px-6">
-            {SIMPLE_ADMIN_SECTIONS.map((sec) => {
-              const Icon = SECTION_ICONS[sec.id];
-              const isActive = activeSection === sec.id;
-              const showAlertDot = sec.id === "security" && healthSummary.unreadAlerts > 0;
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  data-testid={`simple-nav-${sec.id}`}
-                  onClick={() => setActiveSection(sec.id)}
-                  className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-xl px-3.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                    isActive
-                      ? "bg-white text-zinc-950"
-                      : "text-zinc-400 hover:bg-white/[0.05] hover:text-white"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{sec.shortLabel}</span>
-                  {showAlertDot ? (
-                    <span
-                      className={`h-2 w-2 rounded-full ${isActive ? "bg-red-500" : "bg-red-400"}`}
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          {(
+            [
+              ["overview", "Aperçu", null],
+              ["members", "Membres", users.length || null],
+              ["security", "Sécurité", activeAlerts.length || null],
+              ["logs", "Journal", null],
+            ] as const
+          ).map(([id, label, count]) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                data-testid={`admin-tab-${id}`}
+                aria-selected={active}
+                onClick={() => setTab(id)}
+                className={cn(
+                  "inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-5 text-xs transition-all active:scale-[0.97]",
+                  active
+                    ? isLightTheme
+                      ? "bg-foreground font-semibold text-background"
+                      : "bg-[#f5f0e6] font-semibold text-[#111318] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.6)]"
+                    : isLightTheme
+                      ? "border border-black/10 bg-black/[0.04] font-medium text-foreground/80 hover:bg-black/[0.08]"
+                      : "border border-white/14 bg-white/[0.06] font-medium text-white/80 backdrop-blur-md hover:border-white/30 hover:bg-white/[0.12] hover:text-white",
+                )}
+              >
+                <span>{label}</span>
+                {count ? (
+                  <span className="font-mono text-[11px] opacity-70 tabular-nums">{count}</span>
+                ) : null}
+              </button>
+            );
+          })}
         </nav>
-      </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-7 sm:px-6 sm:py-9">
-        {activeSection !== "essential" ? (
-          <>
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setActiveSection("essential")}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-white"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Retour à l&apos;essentiel</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenExpertWorkspace(activeSection === "security" ? "moderation" : activeSection)
-                }
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-white"
-              >
-                <span>Ouvrir dans la vue détaillée</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <AdminSimpleSubViews
-              section={activeSection}
-              currentUserId={currentUser.id}
-              isFounder={isFounder}
-              stats={stats}
-              analytics={analytics}
-              analyticsDays={analyticsDays}
-              health={health}
-              users={users}
-              banShieldRecords={banShieldRecords}
-              selectedDetailsId={selectedDetailsId}
-              selectedDetails={selectedDetails}
-              moderation={moderation}
-              botsState={botsState}
-              runningBotId={runningBotId}
-              siteStatus={siteStatus}
-              configState={configState}
-              audit={audit}
-              siteLogs={siteLogs}
-              siteLogsSource={siteLogsSource}
-              loading={loading}
-              savingSite={savingSite}
-              scanningModeration={scanningModeration}
-              busyAlertId={busyAlertId}
-              onChangeDays={onChangeDays}
-              onProbeService={onProbeService}
-              onRunBot={onRunBot}
-              onRunModerationScan={onRunModerationScan}
-              onMarkAllModerationRead={onMarkAllModerationRead}
-              onUpdateModerationConfig={onUpdateModerationConfig}
-              onResolveAlert={onResolveAlert}
-              onUnsuspendUser={onUnsuspendUser}
-              onLiftAiSuspension={onLiftAiSuspension}
-              onSelectUser={onSelectUser}
-              onRequestBanUser={onRequestBanUser}
-              onRequestKickUser={onRequestKickUser}
-              onRequestRoleChange={onRequestRoleChange}
-              onUnbanUser={onUnbanUser}
-              onBanIp={onBanIp}
-              onLiftBanShield={onLiftBanShield}
-              onExportUsersCsv={onExportUsersCsv}
-              onExportUsersJson={onExportUsersJson}
-              onChangeSiteStatus={onChangeSiteStatus}
-              onSaveSiteStatus={onSaveSiteStatus}
-              onUpdateConfigPatch={onUpdateConfigPatch}
-              onApplyPreset={onApplyPreset}
-              onRunAction={onRunAction}
-              onClearAudit={onClearAudit}
-              onClearSiteLogs={onClearSiteLogs}
-              onRefreshSiteLogs={onRefreshSiteLogs}
-              onExportAuditCsv={onExportAuditCsv}
-              onExportSiteLogsCsv={onExportSiteLogsCsv}
-              onNotify={onNotify}
-            />
-          </>
-        ) : (
-          <>
-            {/* 1. Grand Verdict Santé Visuel avec Jauge Radiale */}
+        {/* Onglet 1 : Aperçu */}
+        {tab === "overview" ? (
+          <div className="space-y-6">
+            {/* Barre KPI unifiée (1 seul panneau en verre, pas de cartes imbriquées) */}
             <section
-              aria-label="État général du site"
-              className="nx-admin-simple-card rounded-3xl p-6 sm:p-8"
+              className={cn(
+                panelClass,
+                "grid grid-cols-2 divide-y sm:grid-cols-4 sm:divide-x sm:divide-y-0",
+                subtleDivider,
+              )}
             >
-              <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
-                <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
-                  <RadialGauge
-                    value={healthSummary.score}
-                    size={96}
-                    strokeWidth={8}
-                    tone={
-                      healthSummary.tone === "critical"
-                        ? "critical"
-                        : healthSummary.tone === "warning" || healthSummary.tone === "maintenance"
-                          ? "warning"
-                          : "healthy"
-                    }
-                    valueText={`${healthSummary.score}`}
-                    sublabel="santé"
-                  />
-                  <div className="space-y-2">
-                    <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-300">
-                      <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`} />
-                      <span>{healthSummary.badge}</span>
-                      {healthSummary.totalServices > 0 ? (
-                        <span className="text-zinc-500">
-                          · {healthSummary.onlineServices}/{healthSummary.totalServices} services en
-                          ligne
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <h1 className="nx-display text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                      {healthSummary.title}
-                    </h1>
-
-                    <p className="max-w-xl text-sm leading-relaxed text-zinc-400">
-                      {healthSummary.subtitle}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-                  {isFounder ? (
-                    <button
-                      id="admin-simple-lock-toggle"
-                      type="button"
-                      disabled={savingSite}
-                      onClick={() => onToggleSiteLock(!siteStatus.isLocked)}
-                      className={
-                        siteStatus.isLocked
-                          ? "inline-flex h-11 items-center gap-2 rounded-2xl bg-emerald-500 px-5 text-sm font-semibold text-zinc-950 transition-opacity hover:opacity-90 disabled:opacity-50"
-                          : "inline-flex h-11 items-center gap-2 rounded-2xl border border-white/[0.14] bg-white/[0.05] px-5 text-sm font-medium text-white transition-colors hover:bg-white/[0.1] disabled:opacity-50"
-                      }
-                    >
-                      {savingSite ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : siteStatus.isLocked ? (
-                        <Unlock className="h-4 w-4" />
-                      ) : (
-                        <Lock className="h-4 w-4" />
-                      )}
-                      <span>
-                        {siteStatus.isLocked ? "Rouvrir le site" : "Mettre en maintenance"}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onRefreshAll}
-                      disabled={loading}
-                      className="inline-flex h-11 items-center gap-2 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>Vérifier l&apos;état</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* 4 Chiffres Visuels (une seule élévation, barres proportionnelles propres) */}
-              <div className="mt-8 grid grid-cols-2 gap-6 border-t border-white/[0.07] pt-6 sm:grid-cols-4">
-                <div className="space-y-2">
-                  <p className="text-xs text-zinc-400">Membres inscrits</p>
-                  <p className="font-mono text-2xl font-semibold tabular-nums text-white sm:text-3xl">
-                    {loading && !stats ? "…" : formatNum(stats?.counts.users ?? users.length)}
-                  </p>
-                  <HorizontalMeter pct={100} tone="primary" />
-                  <p className="text-[11px] text-zinc-500">
-                    +{formatNum(stats?.counts.new7d)} cette semaine
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs text-zinc-400">Visiteurs (24 h)</p>
-                  <p className="font-mono text-2xl font-semibold tabular-nums text-white sm:text-3xl">
-                    {loading && !stats ? "…" : formatNum(stats?.counts.active24h)}
-                  </p>
-                  <HorizontalMeter
-                    pct={Math.max(8, stats?.derived.active24hRatePct ?? 0)}
-                    tone="emerald"
-                  />
-                  <p className="text-[11px] text-zinc-500">
-                    {stats?.derived.active24hRatePct ?? 0} % des membres
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs text-zinc-400">Épisodes lancés</p>
-                  <p className="font-mono text-2xl font-semibold tabular-nums text-white sm:text-3xl">
-                    {loading && !stats ? "…" : formatNum(stats?.counts.history, true)}
-                  </p>
-                  <HorizontalMeter
-                    pct={Math.max(16, analytics?.engagement?.completionRatePct ?? 68)}
-                    tone="primary"
-                  />
-                  <p className="truncate text-[11px] text-zinc-500">
-                    {topAnime ? `N°1 : ${topAnime.title}` : "Catalogue actif"}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setOnlyBanned((prev) => !prev)}
-                  className="space-y-2 text-left transition-opacity hover:opacity-90"
-                >
-                  <p className="text-xs text-zinc-400">Suspendus</p>
+              {[
+                { label: "Membres", value: formatNum(stats?.counts.users) },
+                { label: "Actifs 24h", value: formatNum(stats?.counts.active24h) },
+                { label: "Profils", value: formatNum(stats?.counts.profiles) },
+                { label: "Épisodes vus", value: formatNum(stats?.counts.history, true) },
+              ].map((kpi) => (
+                <div key={kpi.label} className="p-6 sm:p-7">
                   <p
-                    className={`font-mono text-2xl font-semibold tabular-nums sm:text-3xl ${
-                      bannedCount > 0 ? "text-red-400" : "text-emerald-400"
-                    }`}
+                    className={cn(
+                      "text-xs font-medium",
+                      isLightTheme ? "text-muted-foreground" : "text-white/55",
+                    )}
                   >
-                    {loading && !stats ? "…" : formatNum(bannedCount)}
+                    {kpi.label}
                   </p>
-                  <HorizontalMeter
-                    pct={
-                      bannedCount > 0
-                        ? Math.min(100, Math.max(12, stats?.derived.banRatePct ?? 12))
-                        : 0
-                    }
-                    tone={bannedCount > 0 ? "red" : "emerald"}
-                  />
-                  <p className="text-[11px] text-zinc-500">
-                    {onlyBanned ? "Filtre actif ↓" : "Cliquer pour filtrer"}
+                  <p
+                    className={cn(
+                      "mt-2 font-display text-3xl font-bold tracking-[-0.03em] tabular-nums sm:text-4xl",
+                      isLightTheme ? "text-foreground" : "text-white",
+                    )}
+                  >
+                    {kpi.value}
                   </p>
-                </button>
-              </div>
+                </div>
+              ))}
             </section>
 
-            {/* 2. Alertes prioritaires (uniquement si présentes) */}
-            {unreadAlerts.length > 0 ? (
-              <section
-                aria-label="Alertes à vérifier"
-                className="rounded-3xl border border-red-500/25 bg-red-500/[0.06] p-6"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldAlert className="h-5 w-5 text-red-400" />
-                    <h2 className="text-base font-semibold text-white">
-                      {unreadAlerts.length} alerte{unreadAlerts.length > 1 ? "s" : ""} à traiter
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection("security")}
-                    className="text-xs font-medium text-red-200 hover:text-white"
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Contrôle d'accès au site */}
+              <section className={cn(panelClass, "p-6 sm:p-8")}>
+                <div className="flex items-center justify-between gap-4">
+                  <h2
+                    className={cn(
+                      "font-display text-xl font-bold tracking-[-0.02em]",
+                      isLightTheme ? "text-foreground" : "text-white",
+                    )}
                   >
-                    Tout voir →
-                  </button>
-                </div>
-                <ul className="mt-4 divide-y divide-white/[0.08]">
-                  {unreadAlerts.slice(0, 3).map((alert) => {
-                    const isBusy = busyAlertId === alert.id;
-                    return (
-                      <li
-                        key={alert.id}
-                        className="flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-white">{alert.username}</p>
-                          <p className="mt-0.5 text-xs text-red-200/80">{alert.summary}</p>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onResolveAlert(alert.id, "false_positive")}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.15] bg-black/30 px-3 text-xs font-medium text-white hover:bg-white/[0.08] disabled:opacity-50"
-                          >
-                            <Undo2 className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Réactiver le compte</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onResolveAlert(alert.id, "resolve")}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-400 disabled:opacity-50"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            <span>Classer l&apos;alerte</span>
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ) : null}
-
-            {/* 3. Tous les espaces de la vue détaillée en version ultra-simple */}
-            <section aria-label="Tous les espaces simplifiés" className="space-y-3.5">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <div>
-                  <h2 className="text-base font-semibold text-white">
-                    Tous les outils, en version simplifiée
+                    Accès au site
                   </h2>
-                  <p className="text-xs text-zinc-400">
-                    Retrouvez chaque fonction du tableau complet sans aucune complexité visuelle
-                  </p>
+                  <span
+                    className={cn(
+                      "font-mono text-xs",
+                      siteStatus.isLocked ? "text-rose-300" : "text-emerald-300",
+                    )}
+                  >
+                    {siteStatus.isLocked ? "Verrouillé" : "Ouvert"}
+                  </span>
                 </div>
-                <span className="hidden text-xs text-zinc-500 sm:inline">
-                  {ADMIN_FEATURES.length} réglages · 7 bots · 22 agents IA
-                </span>
-              </div>
 
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {moduleTiles.map((tile) => {
-                  const Icon = tile.icon;
-                  return (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      onClick={() => setActiveSection(tile.id)}
-                      className="nx-admin-simple-card group flex flex-col justify-between rounded-2xl p-4 text-left"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/[0.05] text-zinc-200 transition-colors group-hover:bg-primary/15 group-hover:text-primary">
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <ArrowRight className="h-4 w-4 text-zinc-600 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-200" />
-                      </div>
-                      <div className="mt-4">
-                        <p className="text-sm font-semibold text-white">{tile.title}</p>
-                        <p className="mt-0.5 truncate text-xs text-zinc-400">{tile.metric}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* 4. Grille 2 colonnes : Interrupteurs essentiels & Message aux visiteurs */}
-            <div className="grid gap-6 md:grid-cols-2">
-              <section
-                aria-label="Fonctions principales"
-                className="nx-admin-simple-card rounded-3xl p-6"
-              >
-                <div className="flex items-center justify-between gap-2">
+                <form onSubmit={(e) => void handleSaveSiteDraft(e)} className="mt-6 space-y-4">
                   <div>
-                    <h2 className="text-base font-semibold text-white">Fonctions du site</h2>
-                    <p className="mt-0.5 text-xs text-zinc-400">
-                      Activez ou coupez une fonction en un clic
-                    </p>
+                    <label
+                      htmlFor="site-reason-type"
+                      className={cn(
+                        "block text-xs font-medium",
+                        isLightTheme ? "text-foreground/75" : "text-white/70",
+                      )}
+                    >
+                      Motif affiché en cas de fermeture
+                    </label>
+                    <select
+                      id="site-reason-type"
+                      value={effectiveReasonType}
+                      onChange={(e) => {
+                        setReasonType(e.target.value as ReasonType);
+                        setSiteDraftDirty(true);
+                      }}
+                      className={cn(
+                        "mt-2 h-11 w-full rounded-2xl border pl-4 pr-10 text-sm outline-hidden",
+                        isLightTheme
+                          ? "border-black/12 bg-white text-foreground"
+                          : "border-white/14 bg-[#0c0f18]/75 text-white",
+                      )}
+                    >
+                      {(Object.keys(REASON_LABELS) as ReasonType[]).map((key) => (
+                        <option key={key} value={key}>
+                          {REASON_LABELS[key]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
+
+                  <div>
+                    <label
+                      htmlFor="site-reason-message"
+                      className={cn(
+                        "block text-xs font-medium",
+                        isLightTheme ? "text-foreground/75" : "text-white/70",
+                      )}
+                    >
+                      Message
+                    </label>
+                    <input
+                      id="site-reason-message"
+                      value={effectiveReasonMessage}
+                      onChange={(e) => {
+                        setReasonMessage(e.target.value);
+                        setSiteDraftDirty(true);
+                      }}
+                      placeholder="Maintenance rapide en cours…"
+                      className={cn(
+                        "mt-2 h-11 w-full rounded-2xl border px-4 text-sm outline-hidden",
+                        isLightTheme
+                          ? "border-black/12 bg-white text-foreground placeholder:text-muted-foreground"
+                          : "border-white/14 bg-[#0c0f18]/65 text-white placeholder:text-white/40",
+                      )}
+                    />
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="submit"
+                      disabled={savingSite || !siteDraftDirty}
+                      className={cn(
+                        "inline-flex h-10 items-center gap-2 rounded-full border px-5 text-xs font-semibold transition-all disabled:opacity-40",
+                        isLightTheme
+                          ? "border-black/12 bg-black/[0.05] text-foreground hover:bg-black/[0.1]"
+                          : "border-white/16 bg-white/[0.08] text-white hover:border-white/32 hover:bg-white/[0.14]",
+                      )}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Enregistrer le message</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              {/* État des services */}
+              <section className={cn(panelClass, "flex flex-col")}>
+                <div className="flex items-center justify-between gap-4 px-6 pb-4 pt-6 sm:px-8 sm:pt-8">
+                  <h2
+                    className={cn(
+                      "font-display text-xl font-bold tracking-[-0.02em]",
+                      isLightTheme ? "text-foreground" : "text-white",
+                    )}
+                  >
+                    Services
+                  </h2>
                   <button
                     type="button"
-                    onClick={() => setActiveSection("features")}
-                    className="text-xs font-medium text-zinc-400 hover:text-white"
+                    onClick={onTestHealth}
+                    disabled={checkingHealth}
+                    className={cn(
+                      "inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-xs font-medium transition-colors disabled:opacity-50",
+                      isLightTheme
+                        ? "border-black/12 bg-black/[0.04] text-foreground"
+                        : "border-white/14 bg-white/[0.06] text-white/85 hover:bg-white/[0.12]",
+                    )}
                   >
-                    Voir les 300 →
+                    {checkingHealth ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    <span>Tester</span>
                   </button>
                 </div>
 
-                <div className="mt-5 divide-y divide-white/[0.06]">
-                  {essentialSwitches.map((item) => {
-                    const Icon = item.icon;
-                    return (
+                <div className={cn("divide-y px-6 pb-4 sm:px-8", subtleDivider)}>
+                  {servicesList.length === 0 ? (
+                    <p
+                      className={cn(
+                        "py-6 text-xs",
+                        isLightTheme ? "text-muted-foreground" : "text-white/55",
+                      )}
+                    >
+                      Vérification en cours…
+                    </p>
+                  ) : (
+                    servicesList.map((service) => (
                       <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                        key={service.key}
+                        className="flex items-center justify-between gap-3 py-3.5"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <span
-                            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
-                              item.enabled
-                                ? "bg-primary/15 text-primary"
-                                : "bg-white/[0.05] text-zinc-500"
-                            }`}
-                          >
-                            <Icon className="h-4 w-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-white">{item.label}</p>
-                            <p className="truncate text-xs text-zinc-500">{item.hint}</p>
-                          </div>
-                        </div>
-
-                        <button
-                          id={item.id}
-                          type="button"
-                          role="switch"
-                          aria-checked={item.enabled}
-                          aria-label={item.label}
-                          disabled={item.disabled}
-                          onClick={item.onToggle}
-                          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                            item.enabled
-                              ? "border-primary/60 bg-primary"
-                              : "border-white/[0.14] bg-white/[0.07]"
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                              item.enabled ? "translate-x-6" : "translate-x-1"
-                            }`}
+                            className={cn(
+                              "h-2 w-2 shrink-0 rounded-full",
+                              service.ok ? "bg-emerald-400" : "bg-rose-400",
+                            )}
                           />
-                        </button>
+                          <span
+                            className={cn(
+                              "truncate text-sm font-medium",
+                              isLightTheme ? "text-foreground" : "text-white/90",
+                            )}
+                          >
+                            {service.name}
+                          </span>
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-xs tabular-nums",
+                            isLightTheme ? "text-muted-foreground" : "text-white/55",
+                          )}
+                        >
+                          {service.ok ? `${service.latency} ms` : "Hors ligne"}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section
-                aria-label="Message d'annonce sur le site"
-                className="nx-admin-simple-card flex flex-col justify-between rounded-3xl p-6"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/15 text-primary">
-                        <Megaphone className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <h2 className="text-base font-semibold text-white">
-                          Message aux visiteurs
-                        </h2>
-                        <p className="text-xs text-zinc-400">
-                          Bandeau affiché tout en haut de Nocturia
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-medium ${
-                        announcementEnabled ? "text-emerald-400" : "text-zinc-500"
-                      }`}
-                    >
-                      {announcementEnabled ? "Affiché" : "Masqué"}
-                    </span>
-                  </div>
-
-                  <textarea
-                    id="admin-simple-announcement-input"
-                    disabled={!isFounder}
-                    value={announcementDraft}
-                    onChange={(e) => setAnnouncementDraft(e.target.value)}
-                    placeholder="Ex : Nouveaux épisodes de la saison disponibles ce soir à 21h !"
-                    className="mt-5 min-h-[118px] w-full rounded-2xl border border-white/[0.09] bg-[#090a0f] p-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-primary focus:outline-none disabled:opacity-50"
-                  />
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-                  {announcementEnabled ? (
-                    <button
-                      id="admin-simple-hide-announcement"
-                      type="button"
-                      disabled={!isFounder}
-                      onClick={handleHideAnnouncement}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/[0.12] px-4 text-xs font-medium text-zinc-300 hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span>Retirer du site</span>
-                    </button>
-                  ) : null}
-                  <button
-                    id="admin-simple-publish-announcement"
-                    type="button"
-                    disabled={!isFounder || !(announcementDraft || currentAnnouncementBody).trim()}
-                    onClick={handlePublishAnnouncement}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{announcementEnabled ? "Mettre à jour" : "Afficher sur le site"}</span>
-                  </button>
+                    ))
+                  )}
                 </div>
               </section>
             </div>
 
-            {/* 5. Recherche & Modération Membre Express */}
-            <section
-              aria-label="Membres et modération rapide"
-              className="nx-admin-simple-card rounded-3xl p-6"
-            >
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <div>
-                  <h2 className="text-base font-semibold text-white">Trouver un membre</h2>
-                  <p className="text-xs text-zinc-400">
-                    Recherchez un pseudo Discord pour suspendre ou réactiver son accès
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#090a0f] p-1 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setOnlyBanned(false)}
-                      className={`rounded-lg px-3 py-1 font-medium transition-colors ${
-                        !onlyBanned
-                          ? "bg-white/[0.12] text-white"
-                          : "text-zinc-400 hover:text-zinc-200"
-                      }`}
+            {/* Top animés vus (uniquement si données présentes) */}
+            {analytics && analytics.topWatchedAnime.length > 0 ? (
+              <section className={cn(panelClass, "p-6 sm:p-8")}>
+                <h2
+                  className={cn(
+                    "mb-4 font-display text-xl font-bold tracking-[-0.02em]",
+                    isLightTheme ? "text-foreground" : "text-white",
+                  )}
+                >
+                  Animés les plus vus
+                </h2>
+                <div className={cn("divide-y", subtleDivider)}>
+                  {analytics.topWatchedAnime.slice(0, 5).map((item, idx) => (
+                    <div
+                      key={item.animeId}
+                      className="flex items-center justify-between gap-4 py-3"
                     >
-                      Récents ({users.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOnlyBanned(true)}
-                      className={`rounded-lg px-3 py-1 font-medium transition-colors ${
-                        onlyBanned
-                          ? "bg-red-500/20 text-red-300"
-                          : "text-zinc-400 hover:text-zinc-200"
-                      }`}
-                    >
-                      Suspendus ({bannedCount})
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection("users")}
-                    className="text-xs font-medium text-zinc-400 hover:text-white"
-                  >
-                    Gérer tout & IP →
-                  </button>
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <span
+                          className={cn(
+                            "w-5 shrink-0 font-mono text-xs tabular-nums",
+                            isLightTheme ? "text-muted-foreground" : "text-white/45",
+                          )}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span
+                          className={cn(
+                            "truncate text-sm font-medium",
+                            isLightTheme ? "text-foreground" : "text-white/90",
+                          )}
+                        >
+                          {item.title}
+                        </span>
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 font-mono text-xs tabular-nums",
+                          isLightTheme ? "text-muted-foreground" : "text-white/55",
+                        )}
+                      >
+                        {formatNum(item.views)} vues
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              </section>
+            ) : null}
+          </div>
+        ) : null}
 
-              <div className="mt-4 flex items-center gap-2.5 rounded-2xl border border-white/[0.08] bg-[#090a0f] px-4 py-2.5">
-                <Search className="h-4 w-4 shrink-0 text-zinc-500" />
+        {/* Onglet 2 : Membres */}
+        {tab === "members" ? (
+          <div className="space-y-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative max-w-sm flex-1">
+                <Search
+                  className={cn(
+                    "pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2",
+                    isLightTheme ? "text-muted-foreground" : "text-white/55",
+                  )}
+                />
                 <input
-                  id="admin-simple-member-search"
                   value={memberQuery}
                   onChange={(e) => setMemberQuery(e.target.value)}
-                  placeholder="Tapez un pseudo Discord…"
-                  className="w-full bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+                  placeholder="Rechercher un membre…"
+                  aria-label="Rechercher un membre"
+                  className={cn(
+                    "h-11 w-full rounded-full border pl-11 pr-9 text-xs outline-hidden backdrop-blur-xl",
+                    isLightTheme
+                      ? "border-black/12 bg-white/80 text-foreground placeholder:text-muted-foreground"
+                      : "border-white/16 bg-[#0c0f18]/65 text-white placeholder:text-white/48 focus:border-white/38",
+                  )}
                 />
                 {memberQuery ? (
                   <button
                     type="button"
                     onClick={() => setMemberQuery("")}
-                    aria-label="Effacer la recherche"
-                    className="text-zinc-500 hover:text-zinc-200"
+                    aria-label="Effacer"
+                    className="absolute right-3 top-1/2 z-10 grid h-6 w-6 -translate-y-1/2 place-items-center text-white/60 hover:text-white"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 ) : null}
               </div>
 
-              {filteredMembers.length > 0 ? (
-                <ul className="mt-4 divide-y divide-white/[0.06]">
-                  {filteredMembers.map((member) => {
-                    const moderatable = canModerateMember(member);
-                    return (
-                      <li
-                        key={member.discordId}
-                        className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white/[0.06] text-sm font-semibold text-zinc-200">
-                            {member.avatar ? (
-                              <img
-                                src={member.avatar}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              member.username.slice(0, 1).toUpperCase()
-                            )}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-sm font-semibold text-white">
-                                {member.username}
-                              </p>
-                              {member.role !== "user" ? (
-                                <span className="text-xs font-medium text-primary">
-                                  · {roleLabel(member.role)}
-                                </span>
-                              ) : null}
-                              {member.isBanned ? (
-                                <span className="text-xs font-medium text-red-400">· Suspendu</span>
-                              ) : null}
-                            </div>
-                            <p className="truncate text-xs text-zinc-500">
-                              {member.isBanned && (member.banCleanReason || member.banReason)
-                                ? `Motif : ${member.banCleanReason || member.banReason}`
-                                : member.lastWatched?.title
-                                  ? `Dernier animé : ${member.lastWatched.title}`
-                                  : `Dernière visite : ${formatRelative(member.lastLoginAt)}`}
-                            </p>
-                          </div>
-                        </div>
+              <div className="flex items-center gap-2">
+                {(
+                  [
+                    ["all", "Tous"],
+                    ["staff", "Staff"],
+                    ["banned", "Suspendus"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setMemberFilter(key)}
+                    className={cn(
+                      "h-10 rounded-full px-4 text-xs transition-colors",
+                      memberFilter === key
+                        ? isLightTheme
+                          ? "bg-foreground font-semibold text-background"
+                          : "bg-white/[0.16] font-semibold text-white"
+                        : isLightTheme
+                          ? "border border-black/10 bg-black/[0.04] font-medium text-muted-foreground hover:text-foreground"
+                          : "border border-white/14 bg-white/[0.05] font-medium text-white/65 hover:text-white",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                        <div className="shrink-0">
-                          {member.isBanned ? (
-                            <button
-                              type="button"
-                              disabled={!moderatable}
-                              onClick={() => onUnbanUser(member.discordId)}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3.5 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:opacity-40"
-                            >
-                              <Undo2 className="h-3.5 w-3.5" />
-                              <span>Réactiver</span>
-                            </button>
-                          ) : moderatable ? (
-                            <button
-                              type="button"
-                              onClick={() => onRequestBanUser(member)}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.1] px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
-                            >
-                              <Ban className="h-3.5 w-3.5" />
-                              <span>Suspendre</span>
-                            </button>
-                          ) : (
-                            <span className="text-xs text-zinc-500">Protégé</span>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="py-8 text-center text-sm text-zinc-500">
-                  {onlyBanned
-                    ? "Aucun membre n'est suspendu actuellement."
-                    : "Aucun membre ne correspond à cette recherche."}
+            <section className={cn(panelClass, "divide-y", subtleDivider)}>
+              {filteredMembers.length === 0 ? (
+                <p
+                  className={cn(
+                    "p-10 text-center text-sm",
+                    isLightTheme ? "text-muted-foreground" : "text-white/60",
+                  )}
+                >
+                  Aucun membre trouvé.
                 </p>
+              ) : (
+                filteredMembers.map((member) => (
+                  <div
+                    key={member.discordId}
+                    className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span
+                          className={cn(
+                            "truncate text-sm font-semibold",
+                            isLightTheme ? "text-foreground" : "text-white",
+                          )}
+                        >
+                          {member.username}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-mono text-[11px]",
+                            member.isBanned
+                              ? "text-rose-300"
+                              : isLightTheme
+                                ? "text-muted-foreground"
+                                : "text-white/55",
+                          )}
+                        >
+                          {member.isBanned ? "Suspendu" : roleLabel(member.role)}
+                        </span>
+                      </div>
+                      <p
+                        className={cn(
+                          "mt-1 font-mono text-xs tabular-nums",
+                          isLightTheme ? "text-muted-foreground" : "text-white/50",
+                        )}
+                      >
+                        {member.profilesCount} profil{member.profilesCount > 1 ? "s" : ""} ·{" "}
+                        {member.historyCount} ép. · {formatRelative(member.lastLoginAt)}
+                      </p>
+                    </div>
+
+                    {!member.isOwner ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {currentUserRole === "founder" ? (
+                          <select
+                            aria-label={`Rôle de ${member.username}`}
+                            value={member.role}
+                            onChange={(e) => void onChangeRole(member, e.target.value as AdminRole)}
+                            className={cn(
+                              "h-9 rounded-full border px-3 text-xs font-medium outline-hidden",
+                              isLightTheme
+                                ? "border-black/12 bg-white text-foreground"
+                                : "border-white/14 bg-[#0d1018]/90 text-white/88",
+                            )}
+                          >
+                            <option value="user">Membre</option>
+                            <option value="staff">Staff</option>
+                            <option value="founder">Fondateur</option>
+                          </select>
+                        ) : null}
+
+                        {member.isBanned ? (
+                          <button
+                            type="button"
+                            onClick={() => void onModerateUser(member.discordId, "unban")}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            <span>Réactiver</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setBanTarget(member)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/12 px-3.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/22"
+                          >
+                            <UserX className="h-3.5 w-3.5" />
+                            <span>Suspendre</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => void onModerateUser(member.discordId, "kick")}
+                          title="Fermer les sessions actives"
+                          className={cn(
+                            "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors",
+                            isLightTheme
+                              ? "border-black/12 bg-black/[0.04] text-foreground hover:bg-black/[0.08]"
+                              : "border-white/14 bg-white/[0.06] text-white/80 hover:bg-white/[0.12] hover:text-white",
+                          )}
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                          <span>Déconnecter</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))
               )}
             </section>
+          </div>
+        ) : null}
 
-            {/* 6. Passerelle douce vers le Mode Détaillé */}
-            <section
-              aria-label="Passer au mode Détaillé"
-              className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-white/[0.08] bg-[#0e1017] px-6 py-5 sm:flex-row sm:items-center"
-            >
-              <div className="flex items-center gap-3.5">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/[0.06] text-zinc-200">
-                  <Layers className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-white">
-                    Envie du cockpit multi-panneaux avec inspecteur et console ?
-                  </p>
-                  <p className="text-xs text-zinc-400">
-                    La vue détaillée affiche toutes vos métriques, graphiques et terminal CLI côte à
-                    côte.
-                  </p>
+        {/* Onglet 3 : Sécurité */}
+        {tab === "security" ? (
+          <div className="space-y-6">
+            <section className={cn(panelClass, "divide-y", subtleDivider)}>
+              <div className="flex flex-wrap items-center justify-between gap-4 p-6 sm:px-8">
+                <div className="flex items-center gap-3.5">
+                  <Shield className="h-5 w-5 text-primary" />
+                  <div>
+                    <p
+                      className={cn(
+                        "text-sm font-semibold",
+                        isLightTheme ? "text-foreground" : "text-white",
+                      )}
+                    >
+                      Modération automatique
+                    </p>
+                    <p
+                      className={cn(
+                        "mt-0.5 text-xs",
+                        isLightTheme ? "text-muted-foreground" : "text-white/55",
+                      )}
+                    >
+                      {activeAlerts.length} alerte{activeAlerts.length > 1 ? "s" : ""} ·{" "}
+                      {activeSuspensions.length} suspension{activeSuspensions.length > 1 ? "s" : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Switch
+                    checked={Boolean(moderation?.config.enabled)}
+                    onCheckedChange={(checked) => void onToggleModerationEnabled(checked)}
+                    aria-label="Activer la modération automatique"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void onScanModeration()}
+                    disabled={scanningModeration}
+                    className={cn(
+                      "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-xs font-medium transition-colors disabled:opacity-50",
+                      isLightTheme
+                        ? "border-black/12 bg-black/[0.04] text-foreground"
+                        : "border-white/16 bg-white/[0.06] text-white/88 hover:bg-white/[0.12]",
+                    )}
+                  >
+                    {scanningModeration ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    )}
+                    <span>Analyser</span>
+                  </button>
                 </div>
               </div>
 
-              <button
-                id="admin-simple-go-expert-btn"
-                type="button"
-                onClick={() => onOpenExpertWorkspace("command")}
-                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-2xl bg-white px-4 text-xs font-semibold text-zinc-950 transition-opacity hover:opacity-90"
-              >
-                <span>Ouvrir la vue détaillée</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-4 p-6 sm:px-8">
+                <div className="flex items-center gap-3.5">
+                  <ShieldAlert className="h-5 w-5 text-primary" />
+                  <div>
+                    <p
+                      className={cn(
+                        "text-sm font-semibold",
+                        isLightTheme ? "text-foreground" : "text-white",
+                      )}
+                    >
+                      Vérifications automatiques
+                    </p>
+                    <p
+                      className={cn(
+                        "mt-0.5 font-mono text-xs tabular-nums",
+                        isLightTheme ? "text-muted-foreground" : "text-white/55",
+                      )}
+                    >
+                      {bots
+                        ? `${bots.totals.okCount} OK · ${bots.totals.warningCount} avertissement${bots.totals.warningCount > 1 ? "s" : ""} · ${bots.totals.criticalCount} critique${bots.totals.criticalCount > 1 ? "s" : ""}`
+                        : "Prêt"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onRunBots()}
+                  disabled={runningBots}
+                  className={cn(
+                    "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-xs font-medium transition-colors disabled:opacity-50",
+                    isLightTheme
+                      ? "border-black/12 bg-black/[0.04] text-foreground"
+                      : "border-white/16 bg-white/[0.06] text-white/88 hover:bg-white/[0.12]",
+                  )}
+                >
+                  {runningBots ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>Lancer</span>
+                </button>
+              </div>
             </section>
-          </>
-        )}
-      </main>
+
+            {activeAlerts.length > 0 ? (
+              <section className={cn(panelClass, "divide-y", subtleDivider)}>
+                {activeAlerts.map((alert) => {
+                  const busy = busyAlertId === alert.id;
+                  return (
+                    <div
+                      key={alert.id}
+                      className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p
+                          className={cn(
+                            "text-sm font-semibold",
+                            isLightTheme ? "text-foreground" : "text-white",
+                          )}
+                        >
+                          {alert.username}
+                        </p>
+                        <p
+                          className={cn(
+                            "mt-0.5 text-xs",
+                            isLightTheme ? "text-muted-foreground" : "text-white/58",
+                          )}
+                        >
+                          {alert.summary}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onModerationAlertAction(alert.id, "resolve")}
+                          className="h-9 rounded-full bg-[#f5f0e6] px-4 text-xs font-semibold text-[#111318] transition-colors hover:bg-white disabled:opacity-50"
+                        >
+                          Résoudre
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onModerationAlertAction(alert.id, "false_positive")}
+                          className="h-9 rounded-full border border-white/14 bg-white/[0.06] px-4 text-xs font-medium text-white/80 hover:bg-white/[0.12] disabled:opacity-50"
+                        >
+                          Ignorer
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            ) : null}
+
+            {activeSuspensions.length > 0 ? (
+              <section className={cn(panelClass, "divide-y", subtleDivider)}>
+                {activeSuspensions.map((s) => (
+                  <div
+                    key={s.discordId}
+                    className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
+                  >
+                    <div className="min-w-0">
+                      <p
+                        className={cn(
+                          "text-sm font-semibold",
+                          isLightTheme ? "text-foreground" : "text-white",
+                        )}
+                      >
+                        {s.username}
+                      </p>
+                      <p
+                        className={cn(
+                          "mt-0.5 text-xs",
+                          isLightTheme ? "text-muted-foreground" : "text-white/55",
+                        )}
+                      >
+                        {s.reason}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void onUnsuspendModeration(s.discordId)}
+                      className="h-9 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-4 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      Lever
+                    </button>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Onglet 4 : Journal */}
+        {tab === "logs" ? (
+          <section className={panelClass}>
+            <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-6 py-5 sm:px-8">
+              <h2
+                className={cn(
+                  "font-display text-xl font-bold tracking-[-0.02em]",
+                  isLightTheme ? "text-foreground" : "text-white",
+                )}
+              >
+                Activité récente
+              </h2>
+              <button
+                type="button"
+                onClick={onRefreshLogs}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-xs font-medium transition-colors",
+                  isLightTheme
+                    ? "border-black/12 bg-black/[0.04] text-foreground"
+                    : "border-white/14 bg-white/[0.06] text-white/85 hover:bg-white/[0.12]",
+                )}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Actualiser</span>
+              </button>
+            </div>
+
+            <div className={cn("divide-y", subtleDivider)}>
+              {siteLogs.length === 0 ? (
+                <p
+                  className={cn(
+                    "p-10 text-center text-sm",
+                    isLightTheme ? "text-muted-foreground" : "text-white/58",
+                  )}
+                >
+                  Aucun événement récent.
+                </p>
+              ) : (
+                siteLogs.slice(0, 60).map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex flex-col gap-1 px-6 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-8"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={cn(
+                          "h-2 w-2 shrink-0 rounded-full",
+                          entry.level === "error"
+                            ? "bg-rose-400"
+                            : entry.level === "warning"
+                              ? "bg-amber-400"
+                              : "bg-emerald-400",
+                        )}
+                      />
+                      <p
+                        className={cn(
+                          "truncate text-sm",
+                          isLightTheme ? "text-foreground" : "text-white/88",
+                        )}
+                      >
+                        {entry.details || entry.eventType}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        "shrink-0 font-mono text-xs tabular-nums",
+                        isLightTheme ? "text-muted-foreground" : "text-white/50",
+                      )}
+                    >
+                      {entry.username ? `${entry.username} · ` : ""}
+                      {formatRelative(entry.createdAt)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Modale de suspension de compte */}
+      {banTarget ? (
+        <Dialog open onOpenChange={() => setBanTarget(null)}>
+          <DialogContent className="rounded-[26px] border border-white/16 bg-[#111524]/95 p-6 backdrop-blur-2xl sm:max-w-md">
+            <DialogTitle className="font-display text-2xl font-bold text-white">
+              Suspendre {banTarget.username}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-white/65">
+              Choisis une durée et un motif.
+            </DialogDescription>
+
+            <div className="mt-4 space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {BAN_DURATION_PRESETS.map((preset, idx) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setBanDurationIndex(idx)}
+                    className={cn(
+                      "h-9 rounded-full px-4 text-xs transition-colors",
+                      banDurationIndex === idx
+                        ? "bg-[#f5f0e6] font-semibold text-[#111318]"
+                        : "border border-white/14 bg-white/[0.06] font-medium text-white/80 hover:bg-white/[0.12]",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                value={banReason}
+                onChange={(e) => setBanReason(e.target.value)}
+                placeholder="Motif de la suspension…"
+                className="h-11 w-full rounded-2xl border border-white/14 bg-[#0c0f18]/75 px-4 text-sm text-white outline-hidden placeholder:text-white/40 focus:border-white/38"
+              />
+            </div>
+
+            <DialogFooter className="mt-5 flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => setBanTarget(null)}
+                className="h-11 flex-1 rounded-full border border-white/16 bg-white/[0.06] px-5 text-xs font-medium text-white/90 hover:bg-white/[0.12]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={submittingBan}
+                onClick={() => void handleConfirmBan()}
+                className="h-11 flex-1 rounded-full bg-rose-500 px-5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+              >
+                Confirmer
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

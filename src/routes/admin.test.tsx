@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 import { AuthContext } from "@/lib/auth";
 import { AdminDashboardShell } from "@/components/admin/AdminDashboardShell";
-import { countAdminFeatures, getDefaultFeatureValues } from "@/lib/admin-features";
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (opts: unknown) => opts,
@@ -15,23 +14,12 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
 }));
 
-// Recharts ResponsiveContainer needs a fixed size in jsdom
-vi.mock("recharts", async () => {
-  const actual = await vi.importActual<typeof import("recharts")>("recharts");
-  return {
-    ...actual,
-    ResponsiveContainer: ({ children }: { children: ReactNode }) => (
-      <div style={{ width: 600, height: 240 }}>{children}</div>
-    ),
-  };
-});
-
 describe("AdminDashboardPage", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.includes("/api/admin/stats")) {
           return new Response(
@@ -77,24 +65,15 @@ describe("AdminDashboardPage", () => {
               ok: true,
               configured: true,
               days: 30,
-              timeline: [
-                { date: "2026-12-13", label: "13 déc.", signups: 5, active: 40, watches: 180 },
-              ],
+              timeline: [],
               topWatchedAnime: [
                 { animeId: "1", title: "Solo Leveling", views: 412, uniqueProfiles: 118 },
               ],
-              topListedAnime: [{ animeId: "1", title: "Solo Leveling", total: 210, favorites: 95 }],
-              watchListByStatus: [{ status: "watching", label: "En cours", count: 800 }],
-              languageBreakdown: [
-                { language: "VOSTFR", count: 320 },
-                { language: "VF", count: 140 },
-              ],
-              themeBreakdown: [{ theme: "violet", count: 290 }],
-              roleBreakdown: [
-                { role: "founder", label: "Fondateurs", count: 1 },
-                { role: "staff", label: "Staff", count: 2 },
-                { role: "user", label: "Membres", count: 417 },
-              ],
+              topListedAnime: [],
+              watchListByStatus: [],
+              languageBreakdown: [],
+              themeBreakdown: [],
+              roleBreakdown: [],
               accountHealth: {
                 total: 420,
                 active24h: 88,
@@ -113,11 +92,11 @@ describe("AdminDashboardPage", () => {
                 retention30dPct: 81.0,
               },
               aiStatus: {
-                configuredProviders: ["nvidia"],
-                primaryProvider: "nvidia",
-                activeModel: "meta/llama-3.3-70b-instruct",
-                toolCount: 27,
-                maxTokensLimit: 4096,
+                configuredProviders: [],
+                primaryProvider: null,
+                activeModel: "",
+                toolCount: 0,
+                maxTokensLimit: null,
                 rateLimitPerMin: 40,
               },
             }),
@@ -148,22 +127,6 @@ describe("AdminDashboardPage", () => {
               ],
             }),
           );
-        }
-        if (url.includes("/api/admin/config")) {
-          return new Response(
-            JSON.stringify({
-              ok: true,
-              totalFeatures: countAdminFeatures(),
-              values: getDefaultFeatureValues(),
-              modifiedCount: 1,
-              preset: "production",
-              updatedAt: null,
-              updatedBy: null,
-            }),
-          );
-        }
-        if (url.includes("/api/admin/audit")) {
-          return new Response(JSON.stringify({ ok: true, entries: [], total: 0 }));
         }
         if (url.includes("/api/admin/logs")) {
           return new Response(
@@ -279,11 +242,9 @@ describe("AdminDashboardPage", () => {
             }),
           );
         }
-        if (url.includes("/api/admin/bans")) {
-          return new Response(JSON.stringify({ ok: true, records: [] }));
-        }
-        if (url.includes("/api/admin/agents/state")) {
-          return new Response(JSON.stringify({ ok: false }), { status: 404 });
+        if (url.includes("/api/admin/site-status") && init?.method === "PUT") {
+          const parsed = JSON.parse(String(init.body ?? "{}"));
+          return new Response(JSON.stringify({ ok: true, siteStatus: parsed }));
         }
         return new Response(JSON.stringify({ ok: true, isLocked: false }));
       }),
@@ -314,7 +275,7 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByText("Accès réservé")).toBeInTheDocument();
   });
 
-  it("renders Ultra-Simplified mode by default, switches to Ultra-Complete NOC mode via the toggle button, and switches back", async () => {
+  it("renders the single ultra-simplified admin dashboard with overview, members, security, and logs tabs", async () => {
     render(
       <AuthContext.Provider
         value={{
@@ -337,82 +298,33 @@ describe("AdminDashboardPage", () => {
       </AuthContext.Provider>,
     );
 
-    // 1. Mode Ultra-Simplifié affiché par défaut avec accès complet à toutes les fonctions
     expect(screen.getByTestId("admin-simple-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("admin-mode-toggle")).not.toBeInTheDocument();
+
     await waitFor(() => {
       expect(screen.getAllByText("420").length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByText("Tout fonctionne parfaitement")).toBeInTheDocument();
+    expect(screen.getByText("Tout fonctionne")).toBeInTheDocument();
+    expect(screen.getByText("Solo Leveling")).toBeInTheDocument();
+    expect(screen.getByText("AniList GraphQL")).toBeInTheDocument();
+
+    // Site lock toggle
+    fireEvent.click(screen.getByTestId("admin-site-lock-btn"));
+    await waitFor(() => {
+      expect(screen.getByText("Rouvrir le site")).toBeInTheDocument();
+    });
+
+    // Members tab
+    fireEvent.click(screen.getByTestId("admin-tab-members"));
     expect(screen.getByText("KiritoTest")).toBeInTheDocument();
-    expect(screen.getAllByText(/Solo Leveling/i).length).toBeGreaterThanOrEqual(1);
 
-    // Vérifie l'accès direct aux modules complets depuis le Mode Simplifié
-    fireEvent.click(screen.getByTestId("simple-nav-security"));
-    expect(screen.getByText(/Protection & 7 bots automatiques/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("simple-nav-features"));
-    expect(screen.getByText(/Tous les réglages \(300\)/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("simple-nav-agents"));
-    expect(screen.getByText(/Orchestrateur IA — 22 agents autonomes/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("simple-nav-essential"));
+    // Security tab
+    fireEvent.click(screen.getByTestId("admin-tab-security"));
+    expect(screen.getByText("Modération automatique")).toBeInTheDocument();
+    expect(screen.getByText("Vérifications automatiques")).toBeInTheDocument();
 
-    // 2. Bascule en un clic vers le Mode Détaillé visuel
-    fireEvent.click(screen.getByTestId("admin-mode-toggle"));
-    await waitFor(() => {
-      expect(screen.getByTestId("admin-expert-view")).toBeInTheDocument();
-    });
-    expect(screen.getByTestId("admin-mission-control")).toBeInTheDocument();
-    expect(screen.getByText(/Activité de la plateforme/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Solo Leveling/i).length).toBeGreaterThanOrEqual(1);
-    expect(window.localStorage.getItem("nocturia:admin-ui-mode")).toBe("expert");
-
-    // 3. Test du terminal CLI temps réel intégré au mode Ultra-Complet
-    fireEvent.click(screen.getByRole("button", { name: /TERMINAL CLI/i }));
-    const cliInput = screen.getByPlaceholderText(/Entrez une commande/i);
-    fireEvent.change(cliInput, { target: { value: "status" } });
-    fireEvent.submit(cliInput.closest("form")!);
-    expect(screen.getByText(/MEMBRES=420/i)).toBeInTheDocument();
-
-    // 4. Navigation dans les modules avancés : 300 Fonctions, Audit/Logs, Orchestrateur 22 Agents
-    fireEvent.click(screen.getAllByRole("button", { name: /Centre 300 Fonctions/i })[0]!);
-    await waitFor(() => {
-      expect(screen.getByText(/Centre de contrôle — 300 fonctionnalités/i)).toBeInTheDocument();
-    });
-
-    const filterInput = screen.getByPlaceholderText(/Filtrer les 300 fonctionnalités/i);
-    fireEvent.change(filterInput, { target: { value: "F002" } });
-    expect(screen.getByText("Intervalle de rafraîchissement")).toBeInTheDocument();
-    expect(screen.getByText("1 / 300")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Audit & Outils/i })[0]!);
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Logs du site/i })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Logs du site/i }));
-    expect(
-      screen.getAllByText("Connexion Discord réussie pour KiritoTest").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Source : Supabase")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Orchestrateur IA/i })[0]!);
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Centre de Contrôle & Orchestrateur Multi-Agents \(22 agents\)/i),
-      ).toBeInTheDocument();
-    });
-    expect(screen.getByText(/0 \/ 40 RPM/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Simulations de Crise — Résolution 100% Autonome/i),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Intrus BDD/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole("button", { name: /Faille Sécurité/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /DDoS \/ 40 RPM/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ultra-détaillé/i })).toBeInTheDocument();
-
-    // 5. Retour en un clic vers l'interface Ultra-Simplifiée
-    fireEvent.click(screen.getByTestId("admin-mode-toggle"));
-    await waitFor(() => {
-      expect(screen.getByTestId("admin-simple-view")).toBeInTheDocument();
-    });
-    expect(window.localStorage.getItem("nocturia:admin-ui-mode")).toBe("simple");
-  }, 20_000);
+    // Logs tab
+    fireEvent.click(screen.getByTestId("admin-tab-logs"));
+    expect(screen.getByText("Connexion Discord réussie pour KiritoTest")).toBeInTheDocument();
+  });
 });
