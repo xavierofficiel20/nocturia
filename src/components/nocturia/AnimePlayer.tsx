@@ -47,6 +47,10 @@ import {
   type ResolvedTmdbSeason,
 } from "@/lib/heiwa-seasons";
 import { EpisodeSelectorPanel } from "@/components/nocturia/EpisodeSelectorPanel";
+import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
+import { DiscordPresenceCard } from "@/components/nocturia/DiscordPresenceCard";
+import { useDiscordRichPresence } from "@/hooks/useDiscordRichPresence";
+import type { DiscordPlaybackState } from "@/lib/discord-presence";
 import { cn } from "@/lib/utils";
 
 interface PlaybackProgress {
@@ -84,6 +88,7 @@ interface AnimePlayerProps {
   rootYear: number | null;
   targetSeason: number;
   coverImage: string | null;
+  synopsis?: string | null | undefined;
   totalEpisodes: number;
   historyProgress: { season: number; episode: number; progressSeconds?: number } | null;
   isWatchHistoryReady: boolean;
@@ -190,6 +195,7 @@ function AnimePlayer({
   rootYear,
   targetSeason,
   coverImage,
+  synopsis,
   totalEpisodes,
   historyProgress,
   isWatchHistoryReady,
@@ -203,7 +209,7 @@ function AnimePlayer({
     updateWatchEntry,
   } = useProfile();
   const { siteConfig } = useSiteConfig();
-  const { preferences, setPlayerToolbarVisible } = useThemePreferences();
+  const { preferences, setPlayerToolbarVisible, setDiscordRichPresence } = useThemePreferences();
 
   const [embedTarget, setEmbedTarget] = useState<{ season: number; episode: number } | null>(null);
   const [isProgressReady, setIsProgressReady] = useState(false);
@@ -248,6 +254,8 @@ function AnimePlayer({
   const [preferredLang, setPreferredLang] = useState<HeiwaPlayerLang | "auto">("auto");
   const [hasLiveAmbientColors, setHasLiveAmbientColors] = useState(false);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [playbackState, setPlaybackState] = useState<DiscordPlaybackState>("playing");
+  const [discordPanelOpen, setDiscordPanelOpen] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const ambientStageRef = useRef<HTMLDivElement>(null);
@@ -810,6 +818,7 @@ function AnimePlayer({
       // 3. Reprise à la seconde enregistrée au PREMIER `play` (cf. /docs/api-evenements : jamais sur `ready`)
       if (eventName === "play") {
         setPlayerError(null);
+        setPlaybackState("playing");
         if (!resumedOnFirstPlayRef.current) {
           resumedOnFirstPlayRef.current = true;
           const cur = progressRef.current;
@@ -829,8 +838,14 @@ function AnimePlayer({
         return;
       }
 
+      if (eventName === "pause") {
+        setPlaybackState("paused");
+        return;
+      }
+
       // 4. Fin d'épisode : passage automatique à la saison suivante si dernier épisode de la saison
       if (eventName === "ended") {
+        setPlaybackState("paused");
         const cur = progressRef.current;
         if (cur && adjacentEpisodes.next && adjacentEpisodes.next.season !== cur.season) {
           handleSelectEpisode(adjacentEpisodes.next.season, adjacentEpisodes.next.episode);
@@ -1042,6 +1057,21 @@ function AnimePlayer({
           hideInternalEpisodes: seasonsSource === "heiwa_api",
         })
       : null;
+
+  const discordPresence = useDiscordRichPresence({
+    active: Boolean(matched && isProgressReady && !playerError),
+    animeId,
+    animeTitle: displayTitle,
+    season: currentDisplaySeason,
+    episode: currentDisplayEpisode,
+    isMovie: matched?.type === "movie",
+    episodeTitle: activeEpisodeMeta?.title ?? null,
+    synopsis: activeEpisodeMeta?.overview ?? synopsis ?? null,
+    coverImage,
+    playbackState,
+    progressSeconds: currentProgress?.progressSeconds ?? sessionSeconds,
+    durationSeconds: currentProgress?.durationSeconds,
+  });
 
   if (isLoading || !isProgressReady) {
     return (
@@ -1283,6 +1313,29 @@ function AnimePlayer({
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Recharger</span>
                 </button>
+                {discordPresence.isDiscordConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => setDiscordPanelOpen((v) => !v)}
+                    aria-expanded={discordPanelOpen}
+                    aria-pressed={discordPresence.isActive}
+                    data-testid="player-discord-presence-toggle"
+                    title={
+                      discordPresence.isActive
+                        ? "Discord Rich Presence active — cliquer pour voir ou désactiver"
+                        : "Discord Rich Presence désactivée — cliquer pour réactiver"
+                    }
+                    className={cn(
+                      "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium backdrop-blur-md transition-colors active:scale-95",
+                      discordPresence.isActive
+                        ? "border-[#5865f2]/55 bg-[#5865f2]/20 text-white"
+                        : "border-white/[0.1] bg-white/[0.05] text-muted-foreground hover:border-white/25 hover:text-foreground",
+                    )}
+                  >
+                    <DiscordIcon className="h-3.5 w-3.5 text-[#9aa5ff]" />
+                    <span>{discordPresence.isActive ? "Discord · Actif" : "Discord · Off"}</span>
+                  </button>
+                ) : null}
               </>
             ) : null}
 
@@ -1312,6 +1365,52 @@ function AnimePlayer({
             </button>
           </div>
         </div>
+
+        {/* Panneau Discord Rich Presence en direct */}
+        {toolbarVisible &&
+        discordPanelOpen &&
+        discordPresence.isDiscordConnected &&
+        discordPresence.activity ? (
+          <div className="mb-4 flex flex-col gap-4 rounded-2xl border border-[#5865f2]/25 bg-[#12101c]/85 p-4 shadow-[0_24px_64px_-28px_rgba(0,0,0,0.72)] backdrop-blur-2xl md:flex-row md:items-center md:justify-between">
+            <DiscordPresenceCard
+              animeTitle={discordPresence.activity.name}
+              details={discordPresence.activity.details}
+              synopsis={
+                preferences.discordRichPresenceShowSynopsis
+                  ? (discordPresence.activity.state ?? null)
+                  : null
+              }
+              coverImage={discordPresence.activity.assets.large_image ?? coverImage}
+              playbackState={playbackState}
+              elapsedSeconds={currentProgress?.progressSeconds ?? sessionSeconds}
+              disabled={!preferences.discordRichPresence}
+              className="w-full max-w-[440px]"
+            />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDiscordRichPresence(!preferences.discordRichPresence)}
+                className={cn(
+                  "inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-all active:scale-[0.98]",
+                  preferences.discordRichPresence
+                    ? "border border-white/15 bg-white/[0.07] text-white/90 hover:bg-white/[0.14]"
+                    : "bg-[#5865f2] text-white hover:bg-[#4752c4]",
+                )}
+              >
+                <DiscordIcon className="h-3.5 w-3.5" />
+                {preferences.discordRichPresence
+                  ? "Désactiver la Rich Presence"
+                  : "Activer la Rich Presence"}
+              </button>
+              <a
+                href="/parametres"
+                className="inline-flex h-10 items-center rounded-full border border-white/14 bg-white/[0.05] px-4 text-xs font-medium text-white/80 transition-colors hover:border-white/30 hover:text-white"
+              >
+                Paramètres Discord
+              </a>
+            </div>
+          </div>
+        ) : null}
 
         {/* Panneau Studio Cinéma pliable */}
         {toolbarVisible && studioOpen ? (

@@ -482,7 +482,14 @@ export function NocturiaAiWidget() {
       canceled = true;
       window.clearTimeout(repeatTimer);
     };
-  }, [currentAnimeId, currentAnimeParam, extras.recentlyViewed, hiddenRoute, isOpen, triggerAnimeReaction]);
+  }, [
+    currentAnimeId,
+    currentAnimeParam,
+    extras.recentlyViewed,
+    hiddenRoute,
+    isOpen,
+    triggerAnimeReaction,
+  ]);
 
   useEffect(() => {
     if (hiddenRoute || isOpen || currentAnimeParam) return;

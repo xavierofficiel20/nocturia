@@ -39,6 +39,7 @@ export interface AniZipEpisodeMeta {
   absoluteEpisodeNumber?: number | undefined;
   titleFr?: string | null | undefined;
   titleEn?: string | null | undefined;
+  overview?: string | null | undefined;
   thumbnail?: string | null | undefined;
   runtime?: number | null | undefined;
   airDate?: string | null | undefined;
@@ -58,6 +59,7 @@ export interface TmdbEpisodeMeta {
   tmdbSeason: number;
   tmdbEpisode: number;
   titleFr?: string | null | undefined;
+  overview?: string | null | undefined;
   thumbnail?: string | null | undefined;
   runtime?: number | null | undefined;
   airDate?: string | null | undefined;
@@ -180,6 +182,8 @@ async function fetchSingleAniZip(anilistId: number): Promise<AniZipEntryData | n
             seasonNumber?: number;
             absoluteEpisodeNumber?: number;
             title?: Record<string, string | undefined>;
+            overview?: string;
+            summary?: string;
             image?: string;
             runtime?: number;
             length?: number;
@@ -201,6 +205,7 @@ async function fetchSingleAniZip(anilistId: number): Promise<AniZipEntryData | n
         const titleFr = cleanText(titleMap["fr"]);
         const titleEn =
           cleanText(titleMap["en"]) ?? cleanText(titleMap["x-jat"]) ?? cleanText(titleMap["ja"]);
+        const overview = cleanText(ep?.overview) ?? cleanText(ep?.summary);
         const thumbnail = safeHttpsUrl(ep?.image);
         const runtime = cleanRuntime(ep?.runtime) ?? cleanRuntime(ep?.length);
         const airDate = cleanText(ep?.airDate) ?? cleanText(ep?.airdate);
@@ -212,6 +217,7 @@ async function fetchSingleAniZip(anilistId: number): Promise<AniZipEntryData | n
           absoluteEpisodeNumber: positiveInt(ep?.absoluteEpisodeNumber),
           titleFr,
           titleEn,
+          ...(overview ? { overview } : {}),
           thumbnail,
           runtime,
           airDate,
@@ -315,6 +321,7 @@ async function fetchSingleTmdbSeasonFr(
       episodes?: Array<{
         episode_number?: number;
         name?: string | null;
+        overview?: string | null;
         still_path?: string | null;
         runtime?: number | null;
         air_date?: string | null;
@@ -332,10 +339,12 @@ async function fetchSingleTmdbSeasonFr(
       const rawName = cleanText(ep.name);
       // Skip generic untranslated TMDB placeholders like "Épisode 1" / "Episode 1"
       const isGenericPlaceholder = rawName ? /^[EÉ]pisode\s+\d+$/i.test(rawName) : false;
+      const overview = cleanText(ep.overview);
       map.set(epNum, {
         tmdbSeason,
         tmdbEpisode: epNum,
         titleFr: isGenericPlaceholder ? null : rawName,
+        ...(overview ? { overview } : {}),
         thumbnail: stillPath,
         runtime: cleanRuntime(ep.runtime),
         airDate: cleanText(ep.air_date),

@@ -188,6 +188,8 @@ export interface ThemePreferences {
   enableSessionGoal: boolean;
   homeInterface: HomeInterfaceMode;
   hardwareAcceleration: HardwareAccelerationMode;
+  discordRichPresence: boolean;
+  discordRichPresenceShowSynopsis: boolean;
   navbarItems: NavbarItemId[];
   homeBlocks: HomeBlockPreference[];
 }
@@ -395,6 +397,8 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   enableSessionGoal: true,
   homeInterface: "classique",
   hardwareAcceleration: "auto",
+  discordRichPresence: true,
+  discordRichPresenceShowSynopsis: true,
   navbarItems: [...DEFAULT_NAVBAR_ITEMS],
   homeBlocks: DEFAULT_HOME_BLOCKS.map((block) => ({ ...block })),
 };
@@ -561,6 +565,14 @@ export function normalizePreferences(value: unknown): ThemePreferences {
       ? candidate.homeInterface
       : DEFAULT_PREFERENCES.homeInterface,
     hardwareAcceleration: normalizeHardwareAccelerationMode(candidate.hardwareAcceleration),
+    discordRichPresence: bool(
+      candidate.discordRichPresence,
+      DEFAULT_PREFERENCES.discordRichPresence,
+    ),
+    discordRichPresenceShowSynopsis: bool(
+      candidate.discordRichPresenceShowSynopsis,
+      DEFAULT_PREFERENCES.discordRichPresenceShowSynopsis,
+    ),
     navbarItems: normalizeNavbarItems(candidate.navbarItems),
     homeBlocks: normalizeHomeBlocks(candidate.homeBlocks),
   };
@@ -725,6 +737,8 @@ interface ThemePreferencesContextValue {
   setEnableSessionGoal: (enabled: boolean) => void;
   setHomeInterface: (mode: HomeInterfaceMode) => void;
   setHardwareAcceleration: (mode: HardwareAccelerationMode) => void;
+  setDiscordRichPresence: (enabled: boolean) => void;
+  setDiscordRichPresenceShowSynopsis: (enabled: boolean) => void;
   effectiveHardwareAcceleration: EffectiveHardwareAcceleration;
   hardwareAccelerationReason: string;
   toggleNavbarShortcut: (id: NavbarItemId) => void;
@@ -797,6 +811,8 @@ export const ThemePreferencesContext = createContext<ThemePreferencesContextValu
   setEnableSessionGoal: () => {},
   setHomeInterface: () => {},
   setHardwareAcceleration: () => {},
+  setDiscordRichPresence: () => {},
+  setDiscordRichPresenceShowSynopsis: () => {},
   effectiveHardwareAcceleration: "gpu",
   hardwareAccelerationReason: "Activée automatiquement (GPU disponible)",
   toggleNavbarShortcut: () => {},
@@ -1160,6 +1176,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferences((current) => ({ ...current, hardwareAcceleration }));
   }, []);
 
+  const setDiscordRichPresence = useCallback((discordRichPresence: boolean) => {
+    setPreferences((current) => ({ ...current, discordRichPresence }));
+  }, []);
+
+  const setDiscordRichPresenceShowSynopsis = useCallback(
+    (discordRichPresenceShowSynopsis: boolean) => {
+      setPreferences((current) => ({ ...current, discordRichPresenceShowSynopsis }));
+    },
+    [],
+  );
+
   const resolvedHardwareAcceleration = useMemo(
     () =>
       resolveHardwareAcceleration(
@@ -1328,6 +1355,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setEnableSessionGoal,
       setHomeInterface,
       setHardwareAcceleration,
+      setDiscordRichPresence,
+      setDiscordRichPresenceShowSynopsis,
       effectiveHardwareAcceleration: resolvedHardwareAcceleration.effectiveMode,
       hardwareAccelerationReason: resolvedHardwareAcceleration.reason,
       toggleNavbarShortcut,
@@ -1399,6 +1428,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setEnableSessionGoal,
       setHomeInterface,
       setHardwareAcceleration,
+      setDiscordRichPresence,
+      setDiscordRichPresenceShowSynopsis,
       resolvedHardwareAcceleration.effectiveMode,
       resolvedHardwareAcceleration.reason,
       toggleNavbarShortcut,

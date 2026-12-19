@@ -18,6 +18,7 @@ import { logSiteActivity } from "./lib/site-logger.server";
 import { getSessionFromRequest } from "./lib/auth.server";
 import { OWNER_DISCORD_ID } from "./lib/admin-features";
 import { handleSecurityRoutes, inspectRequestBanShield } from "./lib/ip-ban.server";
+import { handleDiscordPresenceRoutes } from "./lib/discord-presence.routes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -141,6 +142,10 @@ export default {
       // 1. Intercepter les routes d'authentification AVANT le handler TanStack Start
       const authResponse = await handleAuthRoutes(request);
       if (authResponse) return authResponse;
+
+      // 1b. Intercepter les routes Discord Rich Presence (/api/discord/presence*)
+      const discordPresenceResponse = await handleDiscordPresenceRoutes(request);
+      if (discordPresenceResponse) return discordPresenceResponse;
 
       // 2. Intercepter les routes profils (GET/POST/PATCH/DELETE /api/profiles)
       const profilesResponse = await handleProfilesRoutes(request);

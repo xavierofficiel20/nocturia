@@ -4,6 +4,8 @@ import { Tv } from "lucide-react";
 import { findHeiwaAnimeFromAniList } from "@/lib/heiwa.server.fn";
 import { buildHeiwaEmbedUrl } from "@/lib/heiwa-seasons";
 import { useProfile } from "@/lib/profiles";
+import { useDiscordRichPresence } from "@/hooks/useDiscordRichPresence";
+import type { DiscordPlaybackState } from "@/lib/discord-presence";
 
 const EMBED_SITE =
   (import.meta.env["VITE_HEIWA_SITE_ID"] as string | undefined)?.trim() || "pk_ugCpAa3QbiMFjy7x";
@@ -33,6 +35,7 @@ interface TVVideoPlayerProps {
   rootYear: number | null;
   targetSeason: number;
   coverImage: string | null;
+  synopsis?: string | null | undefined;
   season: number;
   episode: number;
   totalEpisodes: number;
@@ -58,6 +61,7 @@ export function TVVideoPlayer({
   rootYear,
   targetSeason,
   coverImage,
+  synopsis,
   season,
   episode,
   totalEpisodes,
@@ -67,6 +71,10 @@ export function TVVideoPlayer({
   const { addToHistory } = useProfile();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [gutterPx, setGutterPx] = useState(0);
+  const [liveSeason, setLiveSeason] = useState(season);
+  const [liveEpisode, setLiveEpisode] = useState(episode);
+  const [liveProgressSec, setLiveProgressSec] = useState(0);
+  const [playbackState, setPlaybackState] = useState<DiscordPlaybackState>("playing");
 
   // Match AnimePlayer's edge-to-edge scrollbar-gutter compensation for HeiwaStream
   useEffect(() => {
@@ -154,10 +162,22 @@ export function TVVideoPlayer({
         const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
         if (!data || typeof data !== "object") return;
         const record = data as Record<string, unknown>;
+        const eventName = String(
+          record["heiwa"] ?? record["event"] ?? record["type"] ?? "",
+        ).toLowerCase();
+        if (eventName === "play") setPlaybackState("playing");
+        if (eventName === "pause" || eventName === "ended") setPlaybackState("paused");
         const nextSeason = parsePositiveInt(record["season"]);
         const nextEpisode = parsePositiveInt(record["episode"]);
-        const progressSeconds = Number(record["currentTime"] ?? record["progressSeconds"]);
+        const progressSeconds = Number(
+          record["position"] ?? record["currentTime"] ?? record["progressSeconds"],
+        );
+        if (Number.isFinite(progressSeconds) && progressSeconds >= 0) {
+          setLiveProgressSec(Math.floor(progressSeconds));
+        }
         if (nextSeason && nextEpisode) {
+          setLiveSeason(nextSeason);
+          setLiveEpisode(nextEpisode);
           void addToHistory({
             animeId,
             title: displayTitle,
@@ -177,6 +197,19 @@ export function TVVideoPlayer({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [addToHistory, animeId, coverImage, displayTitle, language, totalEpisodes]);
+
+  useDiscordRichPresence({
+    active: Boolean(matched && embedUrl),
+    animeId,
+    animeTitle: displayTitle,
+    season: liveSeason,
+    episode: liveEpisode,
+    isMovie: matched?.type === "movie",
+    synopsis: synopsis ?? null,
+    coverImage,
+    playbackState,
+    progressSeconds: liveProgressSec,
+  });
 
   return (
     <div

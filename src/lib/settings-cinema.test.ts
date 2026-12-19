@@ -73,6 +73,10 @@ test("matchSettingsBlocks supports accent-insensitive cross-section search", () 
   const playerMatches = matchSettingsBlocks("vidéo halo");
   assert.ok(playerMatches?.has("video-player"));
 
+  const discordMatches = matchSettingsBlocks("discord rich presence");
+  assert.ok(discordMatches?.has("discord-presence"));
+  assert.equal(countCustomizedSettings({ ...DEFAULT_PREFERENCES, discordRichPresence: false }), 1);
+
   const none = matchSettingsBlocks("zzzz-inexistant");
   assert.equal(none?.size, 0);
 });

@@ -272,6 +272,7 @@ export function TVAnimeDetailView({ media }: TVAnimeDetailViewProps) {
           rootYear={media.seriesRoot.year}
           targetSeason={initialSeason}
           coverImage={poster}
+          synopsis={media.description ?? null}
           season={initialSeason}
           episode={initialEpisode}
           totalEpisodes={totalEpisodes}

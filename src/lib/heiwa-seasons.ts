@@ -503,6 +503,7 @@ export interface DisplayEpisode {
   /** Real TMDB episode number sent to HeiwaStream. */
   tmdbEpisode: number;
   title?: string | null | undefined;
+  overview?: string | null | undefined;
   thumbnail?: string | null | undefined;
   runtime?: number | null | undefined;
   airDate?: string | null | undefined;
@@ -527,6 +528,7 @@ export interface EpisodeRichMetaInput {
   absoluteEpisodeNumber?: number | undefined;
   titleFr?: string | null | undefined;
   titleEn?: string | null | undefined;
+  overview?: string | null | undefined;
   thumbnail?: string | null | undefined;
   runtime?: number | null | undefined;
   airDate?: string | null | undefined;
@@ -536,6 +538,7 @@ export interface TmdbRichMetaInput {
   tmdbSeason: number;
   tmdbEpisode: number;
   titleFr?: string | null | undefined;
+  overview?: string | null | undefined;
   thumbnail?: string | null | undefined;
   runtime?: number | null | undefined;
   airDate?: string | null | undefined;
@@ -640,11 +643,13 @@ export function buildDisplaySeasons(params: {
     const tmdbKey = `${tmdbSeason}:${tmdbEpisode}`;
     const tmdbMeta = tmdbEpisodesFr?.get(tmdbKey);
     const apiMeta = heiwaApiMap.get(tmdbKey);
+    const overview = tmdbMeta?.overview ?? anizipEp?.overview ?? null;
     return {
       displayEpisode,
       tmdbSeason,
       tmdbEpisode,
       title: tmdbMeta?.titleFr ?? anizipEp?.titleFr ?? apiMeta?.title ?? anizipEp?.titleEn ?? null,
+      ...(overview ? { overview } : {}),
       thumbnail: tmdbMeta?.thumbnail ?? anizipEp?.thumbnail ?? null,
       runtime: tmdbMeta?.runtime ?? anizipEp?.runtime ?? null,
       airDate: tmdbMeta?.airDate ?? anizipEp?.airDate ?? apiMeta?.airDate ?? null,

@@ -390,7 +390,10 @@ export function shouldTriggerHoverAnimeReaction(input: {
   if (input.lastReactionAtMs > 0 && input.nowMs - input.lastReactionAtMs < cooldown) {
     return false;
   }
-  const probability = Math.max(0, Math.min(1, input.probability ?? YUME_HOVER_REACTION_PROBABILITY));
+  const probability = Math.max(
+    0,
+    Math.min(1, input.probability ?? YUME_HOVER_REACTION_PROBABILITY),
+  );
   const safeRand =
     typeof input.randomValue === "number" && Number.isFinite(input.randomValue)
       ? Math.max(0, Math.min(0.999999, input.randomValue))

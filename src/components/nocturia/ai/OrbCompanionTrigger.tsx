@@ -453,10 +453,7 @@ function OrbMouth({ mouth, eyeGlow }: { mouth: OrbMouthVariant; eyeGlow: string 
             strokeWidth="2.6"
             strokeLinecap="round"
           />
-          <path
-            d="M5.2 2.8C6.5 6.8 13.5 6.8 14.8 2.8H5.2Z"
-            fill="rgba(255,255,255,0.35)"
-          />
+          <path d="M5.2 2.8C6.5 6.8 13.5 6.8 14.8 2.8H5.2Z" fill="rgba(255,255,255,0.35)" />
         </svg>
       );
     case "open_happy":
@@ -469,10 +466,7 @@ function OrbMouth({ mouth, eyeGlow }: { mouth: OrbMouthVariant; eyeGlow: string 
           aria-hidden="true"
           style={glowStyle}
         >
-          <path
-            d="M2.2 2.2H13.8C13.6 7.4 11 9.6 8 9.6C5 9.6 2.4 7.4 2.2 2.2Z"
-            fill="white"
-          />
+          <path d="M2.2 2.2H13.8C13.6 7.4 11 9.6 8 9.6C5 9.6 2.4 7.4 2.2 2.2Z" fill="white" />
         </svg>
       );
     case "frown":
@@ -522,12 +516,7 @@ function OrbMouth({ mouth, eyeGlow }: { mouth: OrbMouthVariant; eyeGlow: string 
           aria-hidden="true"
           style={glowStyle}
         >
-          <path
-            d="M2.5 5.2L12.5 3.4"
-            stroke="white"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-          />
+          <path d="M2.5 5.2L12.5 3.4" stroke="white" strokeWidth="2.6" strokeLinecap="round" />
         </svg>
       );
   }
@@ -976,9 +965,7 @@ export function OrbCompanionTrigger({
                       key={activeMouth}
                       data-testid="nocturia-ai-orb-mouth"
                       data-mouth={activeMouth}
-                      initial={
-                        reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.4, y: -3 }
-                      }
+                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.4, y: -3 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.4, y: -2 }}
                       transition={{

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useTV } from "@/lib/tv-context";
 import { THEMES, useThemePreferences, type DefaultLanguage, type TitleFormat } from "@/lib/theme";
+import { DiscordIcon } from "@/components/nocturia/DiscordIcon";
 import {
   DEFAULT_TV_SETTINGS,
   type TVNightDimmer,
@@ -68,7 +69,8 @@ export function TVSettingsView() {
     playSound,
     setContextHints,
   } = useTV();
-  const { preferences, setTheme, setDefaultLanguage, setTitleFormat } = useThemePreferences();
+  const { preferences, setTheme, setDefaultLanguage, setTitleFormat, setDiscordRichPresence } =
+    useThemePreferences();
   const [category, setCategory] = useState<TVSettingsCategory>("display");
 
   useEffect(() => {
@@ -587,6 +589,39 @@ export function TVSettingsView() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="border-t border-white/[0.08] pt-6">
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  data-tv-id="tv-set-discord-presence"
+                  onClick={() => {
+                    playSound("select");
+                    setDiscordRichPresence(!preferences.discordRichPresence);
+                  }}
+                  className={cn(
+                    "tv-focusable flex w-full items-center justify-between gap-4 rounded-2xl border p-5 text-left",
+                    preferences.discordRichPresence
+                      ? "border-[#5865f2]/60 bg-[#5865f2]/18"
+                      : "border-white/[0.1] bg-background/60",
+                  )}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <DiscordIcon className="h-5 w-5 text-[#9aa5ff]" />
+                    <div>
+                      <p className="text-base font-semibold text-foreground">
+                        Discord Rich Presence
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Affiche l&apos;animé en cours sur ton profil Discord connecté
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-sm font-semibold text-primary">
+                    {preferences.discordRichPresence ? "ACTIF" : "DÉSACTIVÉ"}
+                  </span>
+                </button>
               </div>
             </>
           ) : null}

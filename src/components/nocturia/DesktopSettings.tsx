@@ -54,6 +54,7 @@ import {
 } from "@/components/nocturia/SettingsControls";
 import { SettingsLivePreview } from "@/components/nocturia/SettingsLivePreview";
 import { GeminiLogoMark } from "@/components/nocturia/GeminiThemeVisuals";
+import { DiscordRichPresenceSettingsPanel } from "@/components/nocturia/DiscordPresenceCard";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: readonly {
@@ -237,6 +238,7 @@ export function DesktopSettings() {
   const showTypography = showBlock("typography", "apparence");
   const showCatalogPrefs = showBlock("catalog-prefs", "lecture");
   const showVideoPlayer = showBlock("video-player", "lecture");
+  const showDiscordPresence = showBlock("discord-presence", "lecture");
   const showVisualComfort = showBlock("visual-comfort", "confort");
   const showPerformance = showBlock("performance", "confort");
   const showLocalData = showBlock("local-data", "donnees");
@@ -246,6 +248,7 @@ export function DesktopSettings() {
     showTypography ||
     showCatalogPrefs ||
     showVideoPlayer ||
+    showDiscordPresence ||
     showVisualComfort ||
     showPerformance ||
     showLocalData ||
@@ -798,6 +801,8 @@ export function DesktopSettings() {
               ) : null}
             </div>
           ) : null}
+
+          {showDiscordPresence ? <DiscordRichPresenceSettingsPanel /> : null}
 
           {/* SECTION CONFORT */}
           {showVisualComfort || showPerformance ? (

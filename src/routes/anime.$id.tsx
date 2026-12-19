@@ -557,6 +557,7 @@ function AnimeView({ media }: { media: MediaDetail }) {
                 rootYear={media.seriesRoot.year}
                 targetSeason={media.seriesRoot.targetSeason}
                 coverImage={media.coverImage.extraLarge ?? media.coverImage.large ?? null}
+                synopsis={artworkQuery.data?.synopsisFr ?? cleanedDescription ?? null}
                 totalEpisodes={total}
                 historyProgress={historyProgress}
                 isWatchHistoryReady={isWatchHistoryReady}

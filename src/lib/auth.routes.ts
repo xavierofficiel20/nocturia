@@ -24,6 +24,7 @@ import { logSiteActivity } from "./site-logger.server";
 import { parseTimedSuspension } from "./moderation-bot";
 import { OWNER_DISCORD_ID } from "./admin-features";
 import { inspectRequestBanShield, observeUserNetwork, registerBanShield } from "./ip-ban.server";
+import { clearDiscordPresenceForUser } from "./discord-presence.routes";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -322,6 +323,7 @@ export async function handleAuthLogout(request?: Request): Promise<Response> {
   }
   const session = request ? getSessionFromRequest(request) : null;
   if (session) {
+    clearDiscordPresenceForUser(session.discordId);
     logSiteActivity({
       category: "auth",
       level: "info",
