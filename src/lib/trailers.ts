@@ -93,6 +93,7 @@ export function buildStableTrailerEmbedUrl(
       controls: String(controls),
       disablekb: controls ? "0" : "1",
       fs: controls ? "1" : "0",
+      showinfo: "0",
       iv_load_policy: "3",
       modestbranding: "1",
       rel: "0",

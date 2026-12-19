@@ -142,7 +142,7 @@ export function Navbar() {
               setHoveredTab(null);
             }}
             className={cn(
-              "relative inline-flex h-11 min-w-0 items-center gap-1 overflow-hidden rounded-full pl-3.5 pr-1.5 lg:justify-self-center",
+              "relative flex h-11 box-border shrink-0 min-w-0 items-center gap-1 overflow-hidden rounded-full pl-4 pr-[5px] lg:justify-self-center",
               glassPillBase,
             )}
           >
@@ -213,7 +213,7 @@ export function Navbar() {
                       {...(item.exact ? { activeOptions: { exact: true } } : {})}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "relative z-10 inline-flex h-8.5 items-center rounded-full px-3.5 text-[13.5px] font-medium whitespace-nowrap outline-none transition-colors duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
+                        "relative z-10 inline-flex h-8 items-center rounded-full px-3.5 text-[13.5px] font-medium leading-none whitespace-nowrap outline-none transition-colors duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
                         active ? "text-white" : "text-white/78 hover:text-white",
                       )}
                     >
@@ -245,19 +245,19 @@ export function Navbar() {
               transition={SPRING_PILL}
               aria-label="Rechercher un animé"
               className={cn(
-                "group flex h-11 w-11 items-center justify-center gap-2 rounded-full text-sm outline-none transition-[width,background-color,border-color,box-shadow] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40 sm:w-44 sm:justify-start sm:pl-4 sm:pr-2.5 md:w-44 lg:w-44 xl:w-60 xl:hover:w-64",
+                "group flex h-11 box-border shrink-0 w-11 items-center justify-center gap-2 rounded-full text-sm outline-none transition-[width,background-color,border-color,box-shadow] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40 sm:w-44 sm:justify-start sm:pl-4 sm:pr-[5px] md:w-44 lg:w-44 xl:w-64 xl:hover:w-72",
                 glassPillBase,
                 glassPillInteractive,
               )}
             >
               <Search className="h-4 w-4 shrink-0 text-white/78 transition-transform duration-200 group-hover:scale-110 group-hover:text-white" />
-              <span className="hidden truncate text-[13px] text-white/82 group-hover:text-white sm:inline xl:hidden">
+              <span className="hidden truncate text-[13px] leading-none text-white/82 group-hover:text-white sm:inline xl:hidden">
                 Rechercher…
               </span>
-              <span className="hidden truncate text-[13px] text-white/82 group-hover:text-white xl:inline">
+              <span className="hidden truncate text-[13px] leading-none text-white/82 group-hover:text-white xl:inline">
                 Rechercher un animé…
               </span>
-              <kbd className="ml-auto hidden h-6 min-w-6 items-center justify-center rounded-full border border-white/18 bg-white/[0.08] px-1.5 font-mono text-[10.5px] text-white/75 transition-transform duration-200 group-hover:scale-105 sm:inline-flex">
+              <kbd className="ml-auto hidden h-8 min-w-8 items-center justify-center rounded-full border border-white/18 bg-white/[0.08] px-1.5 font-mono text-[11px] leading-none text-white/75 transition-transform duration-200 group-hover:scale-105 sm:inline-flex">
                 /
               </kbd>
             </motion.button>
@@ -273,7 +273,7 @@ export function Navbar() {
                 aria-haspopup="menu"
                 aria-label="Menu du profil"
                 className={cn(
-                  "flex h-11 items-center gap-2 rounded-full pl-1.5 pr-3 text-xs font-medium outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
+                  "flex h-11 box-border shrink-0 items-center gap-2 rounded-full pl-[5px] pr-3.5 text-xs font-medium leading-none outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
                   glassPillBase,
                   profileMenuOpen
                     ? "border-white/36 bg-white/[0.18] text-white"

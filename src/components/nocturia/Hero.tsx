@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   Heart,
+  Pause,
   Play,
   Star,
   Tv,
@@ -126,6 +127,8 @@ export function Hero({
   const [inViewport, setInViewport] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalBlocked, setModalBlocked] = useState(false);
+  const [modalPaused, setModalPaused] = useState(false);
+  const [modalMuted, setModalMuted] = useState(false);
 
   const heroRef = useRef<HTMLElement>(null);
   const trailerFrameRef = useRef<HTMLIFrameElement>(null);
@@ -236,7 +239,7 @@ export function Hero({
       { id: trailerId, site: trailerSite },
       {
         muted: false,
-        controls: true,
+        controls: false,
         loop: false,
         ...(origin ? { origin } : {}),
       },
@@ -396,6 +399,8 @@ export function Hero({
   useEffect(() => {
     if (!modalOpen) {
       setModalBlocked(false);
+      setModalPaused(false);
+      setModalMuted(false);
       return undefined;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1086,6 +1091,50 @@ export function Hero({
                     </h2>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextPaused = !modalPaused;
+                        setModalPaused(nextPaused);
+                        if (provider) {
+                          sendTrailerCommand(
+                            modalFrameRef.current,
+                            provider,
+                            nextPaused ? "pause" : "play",
+                          );
+                        }
+                      }}
+                      aria-label={modalPaused ? "Reprendre la lecture" : "Mettre en pause"}
+                      className="grid h-10 w-10 place-items-center rounded-full border border-white/18 bg-white/[0.08] text-white transition-all hover:border-white/35 hover:bg-white/[0.16]"
+                    >
+                      {modalPaused ? (
+                        <Play className="h-4 w-4 fill-current" />
+                      ) : (
+                        <Pause className="h-4 w-4 fill-current" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextMuted = !modalMuted;
+                        setModalMuted(nextMuted);
+                        if (provider) {
+                          sendTrailerCommand(
+                            modalFrameRef.current,
+                            provider,
+                            nextMuted ? "mute" : "unmute",
+                          );
+                        }
+                      }}
+                      aria-label={modalMuted ? "Activer le son" : "Couper le son"}
+                      className="grid h-10 w-10 place-items-center rounded-full border border-white/18 bg-white/[0.08] text-white transition-all hover:border-white/35 hover:bg-white/[0.16]"
+                    >
+                      {modalMuted ? (
+                        <VolumeX className="h-4 w-4" />
+                      ) : (
+                        <Volume2 className="h-4 w-4" />
+                      )}
+                    </button>
                     {externalTrailerUrl ? (
                       <a
                         href={externalTrailerUrl}
@@ -1108,7 +1157,7 @@ export function Hero({
                   </div>
                 </div>
 
-                <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/12 bg-black">
+                <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/12 bg-black select-none">
                   <iframe
                     ref={modalFrameRef}
                     title={`Lecteur bande-annonce ${title}`}
@@ -1118,9 +1167,10 @@ export function Hero({
                         sendTrailerCommand(modalFrameRef.current, provider, "listen");
                       }
                     }}
+                    tabIndex={-1}
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                     referrerPolicy="strict-origin-when-cross-origin"
-                    className="h-full w-full border-0"
+                    className="pointer-events-none h-full w-full scale-[1.18] select-none border-0"
                   />
                   {modalBlocked && externalTrailerUrl ? (
                     <div

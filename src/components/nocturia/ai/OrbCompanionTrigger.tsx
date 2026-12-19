@@ -18,6 +18,10 @@ export interface ProactiveBubblePayload {
   headline: string;
   message: string;
   ctaLabel?: string;
+  askLabel?: string;
+  dismissLabel?: string;
+  hideOpenAnimeCta?: boolean;
+  autoSend?: boolean;
   animeId?: number | null;
   animeTitle?: string | null;
   animeCover?: string | null;
@@ -31,7 +35,7 @@ interface OrbCompanionTriggerProps {
   onToggleOpen: () => void;
   onDismissBubble: () => void;
   onOpenAnime?: (animeId: number) => void;
-  onAskAboutBubble?: (prompt: string) => void;
+  onAskAboutBubble?: (prompt: string, options?: { autoSend?: boolean }) => void;
 }
 
 const DEFAULT_GAZE: OrbGazeVector = {
@@ -506,7 +510,7 @@ export function OrbCompanionTrigger({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.94 }}
             transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-            className="mb-3 w-[min(310px,calc(100vw-2rem))] rounded-[22px] border border-white/18 bg-white/[0.08] p-3.5 text-left text-white/95 shadow-[0_8px_28px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md"
+            className="mb-3 w-[min(316px,calc(100vw-2rem))] rounded-[22px] border border-white/22 bg-[#0c0d14]/55 p-3.5 text-left text-white/95 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.6)] backdrop-blur-xl [text-shadow:0_1px_6px_rgba(0,0,0,0.45)]"
           >
             <div className="flex items-start gap-2.5">
               {bubble.animeCover ? (
@@ -534,7 +538,7 @@ export function OrbCompanionTrigger({
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-white/95">{bubble.message}</p>
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  {bubble.animeId && onOpenAnime ? (
+                  {!bubble.hideOpenAnimeCta && bubble.animeId && onOpenAnime ? (
                     <button
                       type="button"
                       onClick={() => onOpenAnime(bubble.animeId!)}
@@ -546,18 +550,36 @@ export function OrbCompanionTrigger({
                   ) : null}
                   <button
                     type="button"
+                    data-testid="nocturia-ai-bubble-ask"
                     onClick={() => {
                       if (bubble.prompt && onAskAboutBubble) {
-                        onAskAboutBubble(bubble.prompt);
+                        onAskAboutBubble(bubble.prompt, { autoSend: bubble.autoSend === true });
                       } else {
                         onToggleOpen();
                       }
                     }}
-                    className="inline-flex items-center gap-1 rounded-full border border-white/18 bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.16] hover:text-white"
+                    className={
+                      bubble.hideOpenAnimeCta
+                        ? "inline-flex items-center gap-1 rounded-full border border-white/28 bg-white/[0.22] px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/[0.32]"
+                        : "inline-flex items-center gap-1 rounded-full border border-white/18 bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-white/90 transition-colors hover:border-white/30 hover:bg-white/[0.16] hover:text-white"
+                    }
                   >
-                    <MessageCircle className="h-3 w-3 text-white/70" />
-                    <span>En parler</span>
+                    <MessageCircle
+                      className={
+                        bubble.hideOpenAnimeCta ? "h-3 w-3 text-white/90" : "h-3 w-3 text-white/70"
+                      }
+                    />
+                    <span>{bubble.askLabel ?? "En parler"}</span>
                   </button>
+                  {bubble.dismissLabel ? (
+                    <button
+                      type="button"
+                      onClick={onDismissBubble}
+                      className="inline-flex items-center gap-1 rounded-full border border-white/14 bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-white/75 transition-colors hover:border-white/25 hover:bg-white/[0.12] hover:text-white"
+                    >
+                      <span>{bubble.dismissLabel}</span>
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>

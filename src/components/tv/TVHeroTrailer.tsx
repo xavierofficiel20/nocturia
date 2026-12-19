@@ -86,12 +86,15 @@ export function TVHeroTrailer({
   const [muted, setMuted] = useState(true);
   const [userPaused, setUserPaused] = useState(false);
   const [theaterOpen, setTheaterOpen] = useState(false);
+  const [theaterPaused, setTheaterPaused] = useState(false);
+  const [theaterMuted, setTheaterMuted] = useState(false);
 
   // Animated progress bar value (0..100)
   const [slideProgress, setSlideProgress] = useState(0);
 
   const stageRef = useRef<HTMLElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const theaterFrameRef = useRef<HTMLIFrameElement>(null);
   const theaterTriggerRef = useRef<HTMLButtonElement>(null);
 
   const safeIndex = featuredSlides.length > 0 ? heroIndex % featuredSlides.length : 0;
@@ -129,7 +132,8 @@ export function TVHeroTrailer({
     if (!hero?.trailer || !theaterOpen) return null;
     return buildStableTrailerEmbedUrl(hero.trailer, {
       muted: false,
-      controls: true,
+      controls: false,
+      loop: false,
       ...(origin ? { origin } : {}),
     });
   }, [hero?.trailer, theaterOpen, origin]);
@@ -825,6 +829,54 @@ export function TVHeroTrailer({
                     <button
                       type="button"
                       data-tv-focusable="true"
+                      data-tv-id="tv-theater-play"
+                      onClick={() => {
+                        const nextPaused = !theaterPaused;
+                        setTheaterPaused(nextPaused);
+                        if (provider) {
+                          sendTrailerCommand(
+                            theaterFrameRef.current,
+                            provider,
+                            nextPaused ? "pause" : "play",
+                          );
+                        }
+                      }}
+                      aria-label={theaterPaused ? "Reprendre la lecture" : "Mettre en pause"}
+                      className="tv-focusable grid h-12 w-12 place-items-center rounded-full border border-white/20 bg-white/10 text-white"
+                    >
+                      {theaterPaused ? (
+                        <Play className="h-4 w-4 fill-current" />
+                      ) : (
+                        <Pause className="h-4 w-4 fill-current" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      data-tv-id="tv-theater-mute"
+                      onClick={() => {
+                        const nextMuted = !theaterMuted;
+                        setTheaterMuted(nextMuted);
+                        if (provider) {
+                          sendTrailerCommand(
+                            theaterFrameRef.current,
+                            provider,
+                            nextMuted ? "mute" : "unmute",
+                          );
+                        }
+                      }}
+                      aria-label={theaterMuted ? "Activer le son" : "Couper le son"}
+                      className="tv-focusable grid h-12 w-12 place-items-center rounded-full border border-white/20 bg-white/10 text-white"
+                    >
+                      {theaterMuted ? (
+                        <VolumeX className="h-4 w-4" />
+                      ) : (
+                        <Volume2 className="h-4 w-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
                       data-tv-id="tv-theater-watch"
                       onClick={handleLaunchWatch}
                       className="tv-focusable inline-flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-sm font-bold text-primary-foreground"
@@ -839,6 +891,8 @@ export function TVHeroTrailer({
                       data-tv-id="tv-theater-close"
                       onClick={() => {
                         playSound("back");
+                        setTheaterPaused(false);
+                        setTheaterMuted(false);
                         setTheaterOpen(false);
                       }}
                       className="tv-focusable inline-flex h-12 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white"
@@ -849,12 +903,20 @@ export function TVHeroTrailer({
                   </div>
                 </div>
 
-                <div className="relative mx-auto aspect-video max-h-[68vh] w-full overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl">
+                <div className="relative mx-auto aspect-video max-h-[68vh] w-full overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl select-none">
                   <iframe
+                    ref={theaterFrameRef}
                     title={`Bande-annonce plein écran ${heroTitle}`}
                     src={theaterTrailerUrl}
+                    onLoad={() => {
+                      if (provider) {
+                        sendTrailerCommand(theaterFrameRef.current, provider, "listen");
+                      }
+                    }}
+                    tabIndex={-1}
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                    className="h-full w-full border-0"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    className="pointer-events-none h-full w-full scale-[1.18] select-none border-0"
                   />
                 </div>
               </div>
