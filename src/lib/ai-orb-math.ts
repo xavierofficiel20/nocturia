@@ -209,3 +209,211 @@ export function resolveFrenchTimeOfDay(hour: number): "matin" | "après-midi" | 
   if (h >= 18 && h < 23) return "soir";
   return "nuit";
 }
+
+export type OrbEmotionId =
+  | "neutral"
+  | "happy"
+  | "wink"
+  | "surprised"
+  | "curious"
+  | "shy"
+  | "excited"
+  | "sleepy"
+  | "mischievous"
+  | "love"
+  | "focused";
+
+export interface OrbEmotionMeta {
+  id: OrbEmotionId;
+  label: string;
+  headTiltDeg: number;
+  bounceScale: number;
+}
+
+export const ORB_CLICK_EMOTIONS: readonly OrbEmotionMeta[] = [
+  { id: "happy", label: "Content", headTiltDeg: 0, bounceScale: 1.1 },
+  { id: "wink", label: "Clin d'œil", headTiltDeg: -6, bounceScale: 1.08 },
+  { id: "surprised", label: "Surpris", headTiltDeg: 0, bounceScale: 1.14 },
+  { id: "curious", label: "Curieux", headTiltDeg: 9, bounceScale: 1.06 },
+  { id: "shy", label: "Timide", headTiltDeg: -5, bounceScale: 1.02 },
+  { id: "excited", label: "Enthousiaste", headTiltDeg: 3, bounceScale: 1.13 },
+  { id: "sleepy", label: "Paisible", headTiltDeg: 4, bounceScale: 0.98 },
+  { id: "mischievous", label: "Espiègle", headTiltDeg: -7, bounceScale: 1.07 },
+  { id: "love", label: "Adore", headTiltDeg: 0, bounceScale: 1.12 },
+  { id: "focused", label: "Concentré", headTiltDeg: 0, bounceScale: 1.05 },
+] as const;
+
+export function getOrbEmotionMeta(id: OrbEmotionId): OrbEmotionMeta {
+  if (id === "neutral") {
+    return { id: "neutral", label: "Calme", headTiltDeg: 0, bounceScale: 1 };
+  }
+  return ORB_CLICK_EMOTIONS.find((emotion) => emotion.id === id) ?? ORB_CLICK_EMOTIONS[0]!;
+}
+
+/**
+ * Picks a click emotion guaranteed to differ from `current` (and avoiding `recent`
+ * when possible so consecutive clicks cycle cleanly through distinct expressions).
+ */
+export function pickNextOrbEmotion(
+  current: OrbEmotionId,
+  recent: readonly OrbEmotionId[] = [],
+  randomValue = Math.random(),
+): OrbEmotionId {
+  const safeRand = Number.isFinite(randomValue) ? Math.max(0, Math.min(0.999999, randomValue)) : 0;
+  const freshPool = ORB_CLICK_EMOTIONS.filter((e) => e.id !== current && !recent.includes(e.id));
+  const candidates =
+    freshPool.length > 0 ? freshPool : ORB_CLICK_EMOTIONS.filter((e) => e.id !== current);
+  const idx = Math.floor(safeRand * candidates.length) % candidates.length;
+  return candidates[idx]?.id ?? "happy";
+}
+
+export interface OrbThemePalette {
+  accentHex: string;
+  haloBg: string;
+  coreBg: string;
+  sphereGradient: (highlightX: number, highlightY: number) => string;
+  rimBg: string;
+  specularBg: string;
+  borderColor: string;
+  boxShadow: string;
+  floorShadowBg: string;
+  busyBorderColor: string;
+  busyGlow: string;
+  eyeGlow: string;
+  focusRingColor: string;
+  blushBg: string;
+  swirlConicBg: string;
+  blobABg: string;
+  blobBBg: string;
+}
+
+interface RgbTuple {
+  r: number;
+  g: number;
+  b: number;
+}
+
+function clampByte(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function parseHexToRgb(hex: string): RgbTuple {
+  const cleaned = hex.trim().replace(/^#/, "");
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split("")
+          .map((ch) => ch + ch)
+          .join("")
+      : cleaned;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return { r: 139, g: 92, b: 246 };
+  }
+  return {
+    r: Number.parseInt(full.slice(0, 2), 16),
+    g: Number.parseInt(full.slice(2, 4), 16),
+    b: Number.parseInt(full.slice(4, 6), 16),
+  };
+}
+
+function rgbToHsl(rgb: RgbTuple): [number, number, number] {
+  const r = rgb.r / 255;
+  const g = rgb.g / 255;
+  const b = rgb.b / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToRgb(hDeg: number, sRaw: number, lRaw: number): RgbTuple {
+  const h = (((hDeg % 360) + 360) % 360) / 360;
+  const s = Math.max(0, Math.min(1, sRaw));
+  const l = Math.max(0, Math.min(1, lRaw));
+  if (s === 0) {
+    const v = clampByte(l * 255);
+    return { r: v, g: v, b: v };
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue2rgb = (tInput: number) => {
+    let t = tInput;
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return {
+    r: clampByte(hue2rgb(h + 1 / 3) * 255),
+    g: clampByte(hue2rgb(h) * 255),
+    b: clampByte(hue2rgb(h - 1 / 3) * 255),
+  };
+}
+
+function rgba(rgb: RgbTuple, alpha: number): string {
+  const a = Math.max(0, Math.min(1, alpha));
+  return `rgba(${rgb.r},${rgb.g},${rgb.b},${Number(a.toFixed(2))})`;
+}
+
+/**
+ * Derives the complete multi-layer 3D orb lighting palette from the user's
+ * selected settings accent color (and optional theme aurora palette colors).
+ */
+export function buildOrbPalette(
+  accentHex: string,
+  auroraColors: readonly string[] = [],
+): OrbThemePalette {
+  const primaryRgb = parseHexToRgb(accentHex);
+  const [h, s, l] = rgbToHsl(primaryRgb);
+
+  // Pick complementary iridescent rim/highlight tints either from the theme aurora palette
+  // or by rotating hue gently around the chosen accent so the 3D sphere always feels luminous.
+  const alt1Raw = auroraColors[1] ? parseHexToRgb(auroraColors[1]) : null;
+  const alt2Raw = auroraColors[2] ? parseHexToRgb(auroraColors[2]) : null;
+
+  const vividSat = Math.max(0.55, Math.min(0.95, s < 0.2 ? 0.65 : s + 0.08));
+  const highlightRgb =
+    alt2Raw ?? hslToRgb(h - 46, Math.min(0.96, vividSat), Math.max(0.56, Math.min(0.76, l + 0.14)));
+  const midRgb = hslToRgb(h, vividSat, Math.max(0.46, Math.min(0.64, l)));
+  const deepRgb = hslToRgb(h + 6, Math.min(0.9, vividSat * 0.9), 0.28);
+  const rimRgb =
+    alt1Raw ?? hslToRgb(h + 38, Math.min(0.96, vividSat), Math.max(0.54, Math.min(0.72, l + 0.08)));
+  const softLightRgb = hslToRgb(h, Math.min(0.85, vividSat * 0.85), 0.86);
+  const obsidianCore = hslToRgb(h + 4, Math.min(0.55, s * 0.65), 0.07);
+  const darkestCore = hslToRgb(h + 4, Math.min(0.5, s * 0.6), 0.035);
+  const blushRgb = hslToRgb(346, 0.85, 0.72);
+
+  const alt3Raw = auroraColors[3] ? parseHexToRgb(auroraColors[3]) : null;
+  const swirlColor3 =
+    alt3Raw ?? hslToRgb(h - 92, Math.min(0.95, vividSat), Math.max(0.54, Math.min(0.72, l + 0.06)));
+
+  return {
+    accentHex: accentHex.trim() || "#8b5cf6",
+    haloBg: `radial-gradient(circle at 50% 55%, ${rgba(midRgb, 0.56)} 0%, ${rgba(rimRgb, 0.28)} 48%, ${rgba(highlightRgb, 0)} 76%)`,
+    coreBg: `rgb(${obsidianCore.r},${obsidianCore.g},${obsidianCore.b})`,
+    sphereGradient: (highlightX: number, highlightY: number) =>
+      `radial-gradient(circle at ${highlightX}% ${highlightY}%, ${rgba(highlightRgb, 0.44)} 0%, ${rgba(midRgb, 0.42)} 34%, ${rgba(deepRgb, 0.68)} 66%, ${rgba(obsidianCore, 0.92)} 92%, ${rgba(darkestCore, 0.98)} 100%)`,
+    rimBg: `radial-gradient(circle, ${rgba(rimRgb, 0.78)} 0%, ${rgba(midRgb, 0.22)} 70%, transparent 100%)`,
+    specularBg: `linear-gradient(180deg, rgba(255,255,255,0.75) 0%, ${rgba(softLightRgb, 0.14)} 100%)`,
+    borderColor: rgba(softLightRgb, 0.36),
+    boxShadow: `inset 0 2px 6px rgba(255,255,255,0.44), inset -7px -10px 18px ${rgba(rimRgb, 0.52)}, inset 7px 6px 18px ${rgba(highlightRgb, 0.38)}, 0 14px 32px -4px ${rgba(deepRgb, 0.78)}, 0 4px 16px rgba(0,0,0,0.82)`,
+    floorShadowBg: `radial-gradient(ellipse at center, ${rgba(midRgb, 0.7)} 0%, ${rgba(deepRgb, 0.28)} 60%, transparent 100%)`,
+    busyBorderColor: rgba(softLightRgb, 0.72),
+    busyGlow: `inset 0 0 14px ${rgba(softLightRgb, 0.58)}`,
+    eyeGlow: `0 0 10px rgba(255,255,255,0.95), 0 0 18px ${rgba(softLightRgb, 0.85)}`,
+    focusRingColor: rgba(midRgb, 0.9),
+    blushBg: `radial-gradient(ellipse, ${rgba(blushRgb, 0.75)} 0%, ${rgba(blushRgb, 0)} 72%)`,
+    swirlConicBg: `conic-gradient(from 0deg, ${rgba(midRgb, 0.95)}, ${rgba(highlightRgb, 0.92)}, ${rgba(rimRgb, 0.92)}, ${rgba(swirlColor3, 0.88)}, ${rgba(midRgb, 0.95)})`,
+    blobABg: `radial-gradient(circle, ${rgba(highlightRgb, 0.9)} 0%, ${rgba(midRgb, 0.42)} 55%, transparent 78%)`,
+    blobBBg: `radial-gradient(circle, ${rgba(rimRgb, 0.92)} 0%, ${rgba(swirlColor3, 0.42)} 55%, transparent 78%)`,
+  };
+}

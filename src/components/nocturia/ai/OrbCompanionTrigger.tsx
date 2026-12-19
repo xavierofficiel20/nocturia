@@ -1,7 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUpRight, MessageCircle, Sparkles, X } from "lucide-react";
-import { computeOrbGaze, type OrbGazeVector } from "@/lib/ai-orb-math";
+import {
+  buildOrbPalette,
+  computeOrbGaze,
+  getOrbEmotionMeta,
+  pickNextOrbEmotion,
+  type OrbEmotionId,
+  type OrbGazeVector,
+} from "@/lib/ai-orb-math";
+import { getAuroraPaletteForTheme } from "@/lib/aurora-theme";
+import { resolveSettingsAccentHex } from "@/lib/settings-cinema";
 import { useThemePreferences } from "@/lib/theme";
 
 export interface ProactiveBubblePayload {
@@ -35,6 +44,304 @@ const DEFAULT_GAZE: OrbGazeVector = {
   highlightY: 36,
 };
 
+function OrbEyes({
+  emotion,
+  blinking,
+  hovered,
+  isOpen,
+  eyeGlow,
+  blushBg,
+}: {
+  emotion: OrbEmotionId;
+  blinking: boolean;
+  hovered: boolean;
+  isOpen: boolean;
+  eyeGlow: string;
+  blushBg: string;
+}) {
+  const primaryGlow = eyeGlow.split(",")[0]?.trim() || "0 0 10px rgba(255,255,255,0.9)";
+  const glowStyle = { filter: `drop-shadow(${primaryGlow})` };
+  const pillBaseShadow = { boxShadow: eyeGlow };
+  const blinkScale = blinking ? "scaleY(0.14)" : hovered ? "scaleY(1.06)" : "scaleY(1)";
+
+  // Blink temporarily overrides open eye shapes (keep wink/sleepy/happy/love smooth)
+  if (blinking && emotion !== "wink" && emotion !== "happy") {
+    return (
+      <span className="flex items-center gap-[9px]">
+        {[0, 1].map((idx) => (
+          <span
+            key={idx}
+            className="block rounded-full bg-white transition-transform duration-100"
+            style={{
+              width: "7px",
+              height: "2.5px",
+              ...pillBaseShadow,
+            }}
+          />
+        ))}
+      </span>
+    );
+  }
+
+  switch (emotion) {
+    case "happy":
+      return (
+        <svg
+          width="30"
+          height="16"
+          viewBox="0 0 30 16"
+          fill="none"
+          aria-hidden="true"
+          style={glowStyle}
+        >
+          <path
+            d="M3 11.5C4.2 5.8 9.8 5.8 11 11.5"
+            stroke="white"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M19 11.5C20.2 5.8 25.8 5.8 27 11.5"
+            stroke="white"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case "wink":
+      return (
+        <span className="flex items-center gap-[8px]">
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "6.5px",
+              height: isOpen ? "12px" : "15px",
+              transform: blinkScale,
+              ...pillBaseShadow,
+            }}
+          />
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="none"
+            aria-hidden="true"
+            style={glowStyle}
+          >
+            <path
+              d="M1.8 7.6C3 3.4 9 3.4 10.2 7.6"
+              stroke="white"
+              strokeWidth="3.1"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
+      );
+
+    case "surprised":
+      return (
+        <span className="flex items-center gap-[8px]">
+          {[0, 1].map((idx) => (
+            <span
+              key={idx}
+              className="block rounded-full bg-white transition-all duration-150"
+              style={{
+                width: "9.5px",
+                height: "9.5px",
+                ...pillBaseShadow,
+              }}
+            />
+          ))}
+        </span>
+      );
+
+    case "curious":
+      return (
+        <span className="flex items-center gap-[8px]">
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "7.5px",
+              height: "15px",
+              transform: "translateY(-1.5px)",
+              ...pillBaseShadow,
+            }}
+          />
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "6px",
+              height: "9.5px",
+              transform: "translateY(1.5px)",
+              ...pillBaseShadow,
+            }}
+          />
+        </span>
+      );
+
+    case "shy":
+      return (
+        <span className="relative flex items-center gap-[8px] translate-y-[2px]">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-3.5 top-2.5 h-3 w-5 rounded-full blur-[2px]"
+            style={{ background: blushBg }}
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-3.5 top-2.5 h-3 w-5 rounded-full blur-[2px]"
+            style={{ background: blushBg }}
+          />
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "5.5px",
+              height: "10.5px",
+              transform: "rotate(-10deg)",
+              ...pillBaseShadow,
+            }}
+          />
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "5.5px",
+              height: "10.5px",
+              transform: "rotate(10deg)",
+              ...pillBaseShadow,
+            }}
+          />
+        </span>
+      );
+
+    case "excited":
+      return (
+        <svg
+          width="32"
+          height="18"
+          viewBox="0 0 32 18"
+          fill="none"
+          aria-hidden="true"
+          style={glowStyle}
+        >
+          <path
+            d="M7.5 1.5L9.1 6.1L13.7 7.7L9.1 9.3L7.5 13.9L5.9 9.3L1.3 7.7L5.9 6.1L7.5 1.5Z"
+            fill="white"
+          />
+          <path
+            d="M24.5 2.5L26 6.6L30.1 8.1L26 9.6L24.5 13.7L23 9.6L18.9 8.1L23 6.6L24.5 2.5Z"
+            fill="white"
+          />
+        </svg>
+      );
+
+    case "sleepy":
+      return (
+        <span className="flex items-center gap-[9px] translate-y-[2px]">
+          {[0, 1].map((idx) => (
+            <span
+              key={idx}
+              className="block rounded-full bg-white/95 transition-all duration-200"
+              style={{
+                width: "8px",
+                height: "3.5px",
+                transform: idx === 0 ? "rotate(4deg)" : "rotate(-4deg)",
+                ...pillBaseShadow,
+              }}
+            />
+          ))}
+        </span>
+      );
+
+    case "mischievous":
+      return (
+        <span className="flex items-center gap-[9px]">
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "7px",
+              height: "11px",
+              transform: "rotate(18deg) skewX(-6deg)",
+              ...pillBaseShadow,
+            }}
+          />
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "7px",
+              height: "8px",
+              transform: "rotate(-18deg) translateY(1px)",
+              ...pillBaseShadow,
+            }}
+          />
+        </span>
+      );
+
+    case "love":
+      return (
+        <svg
+          width="32"
+          height="16"
+          viewBox="0 0 32 16"
+          fill="none"
+          aria-hidden="true"
+          style={glowStyle}
+        >
+          <path
+            d="M7.5 14C7.5 14 2 10.3 2 6.1C2 4 3.6 2.5 5.4 2.5C6.4 2.5 7.1 3 7.5 3.8C7.9 3 8.6 2.5 9.6 2.5C11.4 2.5 13 4 13 6.1C13 10.3 7.5 14 7.5 14Z"
+            fill="white"
+          />
+          <path
+            d="M24.5 14C24.5 14 19 10.3 19 6.1C19 4 20.6 2.5 22.4 2.5C23.4 2.5 24.1 3 24.5 3.8C24.9 3 25.6 2.5 26.6 2.5C28.4 2.5 30 4 30 6.1C30 10.3 24.5 14 24.5 14Z"
+            fill="white"
+          />
+        </svg>
+      );
+
+    case "focused":
+      return (
+        <span className="flex items-center gap-[9px]">
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "6.5px",
+              height: "12.5px",
+              transform: "rotate(12deg)",
+              ...pillBaseShadow,
+            }}
+          />
+          <span
+            className="block rounded-full bg-white transition-all duration-150"
+            style={{
+              width: "6.5px",
+              height: "12.5px",
+              transform: "rotate(-12deg)",
+              ...pillBaseShadow,
+            }}
+          />
+        </span>
+      );
+
+    default:
+      return (
+        <span className="flex items-center gap-[9px]">
+          {[0, 1].map((eyeIndex) => (
+            <span
+              key={eyeIndex}
+              className="block rounded-full bg-white transition-transform duration-100"
+              style={{
+                width: "6.5px",
+                height: isOpen ? "10px" : "15px",
+                transform: blinkScale,
+                ...pillBaseShadow,
+              }}
+            />
+          ))}
+        </span>
+      );
+  }
+}
+
 export function OrbCompanionTrigger({
   isOpen,
   isBusy,
@@ -47,12 +354,36 @@ export function OrbCompanionTrigger({
   const { preferences } = useThemePreferences();
   const reducedMotion = preferences.reducedMotion === true;
 
+  const palette = useMemo(() => {
+    const accentHex = resolveSettingsAccentHex(preferences.theme, preferences.customAccent);
+    const auroraColors = getAuroraPaletteForTheme(preferences.theme, preferences.customAccent);
+    return buildOrbPalette(accentHex, auroraColors);
+  }, [preferences.theme, preferences.customAccent]);
+
   const buttonRef = useRef<HTMLButtonElement>(null);
   const targetGazeRef = useRef<OrbGazeVector>(DEFAULT_GAZE);
   const currentGazeRef = useRef<OrbGazeVector>(DEFAULT_GAZE);
+  const recentEmotionsRef = useRef<OrbEmotionId[]>([]);
+  const lastHoverEmotionRef = useRef<OrbEmotionId>("neutral");
   const [gaze, setGaze] = useState<OrbGazeVector>(DEFAULT_GAZE);
   const [blinking, setBlinking] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [emotion, setEmotion] = useState<OrbEmotionId>("neutral");
+
+  const emotionMeta = useMemo(() => getOrbEmotionMeta(emotion), [emotion]);
+
+  const handleOrbMouseEnter = () => {
+    setHovered(true);
+    const nextEmotion = pickNextOrbEmotion(lastHoverEmotionRef.current, recentEmotionsRef.current);
+    recentEmotionsRef.current = [...recentEmotionsRef.current.slice(-5), nextEmotion];
+    lastHoverEmotionRef.current = nextEmotion;
+    setEmotion(nextEmotion);
+  };
+
+  const handleOrbMouseLeave = () => {
+    setHovered(false);
+    setEmotion("neutral");
+  };
 
   // Smooth eye & sphere tracking following mouse pointer across the viewport
   useEffect(() => {
@@ -234,121 +565,182 @@ export function OrbCompanionTrigger({
         ) : null}
       </AnimatePresence>
 
-      {/* Orbe 3D iridescent qui suit la souris + ombre lumineuse violette */}
+      {/* Orbe 3D iridescent qui suit la souris et s'adapte à la couleur des paramètres */}
       <div className="relative flex flex-col items-center">
         <button
           ref={buttonRef}
           type="button"
           data-testid="nocturia-ai-orb-button"
+          data-emotion={emotion}
+          data-accent-hex={palette.accentHex}
           onClick={onToggleOpen}
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
+          onMouseEnter={handleOrbMouseEnter}
+          onMouseLeave={handleOrbMouseLeave}
           aria-expanded={isOpen}
           aria-label={isOpen ? "Fermer Yume" : "Ouvrir Yume"}
-          title="Discuter avec Yume"
-          className="group relative grid h-[62px] w-[62px] cursor-pointer place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f]"
-          style={{ perspective: "420px" }}
+          title={`Yume · ${emotionMeta.label}`}
+          className="group relative grid h-[62px] w-[62px] cursor-pointer place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f]"
+          style={{
+            perspective: "420px",
+            ["--tw-ring-color" as string]: palette.focusRingColor,
+          }}
         >
-          {/* Halo extérieur doux */}
+          {/* Halo extérieur doux adapté à la couleur choisie */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-2 rounded-full opacity-75 blur-xl transition-opacity duration-300 group-hover:opacity-100"
+            className="pointer-events-none absolute -inset-2 rounded-full opacity-75 blur-xl transition-all duration-500 group-hover:opacity-100"
             style={{
-              background:
-                "radial-gradient(circle at 50% 55%, rgba(168,85,247,0.58) 0%, rgba(192,38,211,0.3) 48%, rgba(34,211,238,0.0) 76%)",
+              background: palette.haloBg,
             }}
           />
 
-          {/* Sphère 3D principale */}
+          {/* Enveloppe de flottement et rebond doux au survol */}
           <motion.span
             animate={
               reducedMotion
                 ? { y: 0, scale: 1 }
                 : {
                     y: isOpen ? 0 : [0, -3.5, 0],
-                    scale: hovered ? 1.06 : isOpen ? 0.96 : 1,
+                    scale: hovered ? emotionMeta.bounceScale : isOpen ? 0.96 : 1,
                   }
             }
             transition={{
               y: { duration: 3.4, repeat: Number.POSITIVE_INFINITY, ease: "easeInOut" },
-              scale: { type: "spring", stiffness: 360, damping: 24 },
+              scale: { type: "spring", stiffness: 360, damping: 18 },
             }}
-            className="relative flex h-[58px] w-[58px] items-center justify-center overflow-hidden rounded-full border border-violet-200/30"
-            style={{
-              transform: `rotateX(${gaze.tiltX}deg) rotateY(${gaze.tiltY}deg)`,
-              transformStyle: "preserve-3d",
-              backgroundColor: "#0b0618",
-              backgroundImage: `
-                radial-gradient(circle at ${gaze.highlightX}% ${gaze.highlightY}%, rgba(56,189,248,0.55) 0%, rgba(139,92,246,0.62) 28%, rgba(91,33,182,0.88) 56%, rgba(20,11,44,0.98) 82%, rgba(9,5,20,1) 100%)
-              `,
-              boxShadow:
-                "inset 0 2px 6px rgba(255,255,255,0.45), inset -7px -10px 18px rgba(217,70,239,0.52), inset 7px 6px 18px rgba(34,211,238,0.34), 0 14px 32px -4px rgba(124,58,237,0.72), 0 4px 16px rgba(0,0,0,0.85)",
-            }}
+            className="relative block h-[58px] w-[58px]"
           >
-            {/* Reflet irisé magenta bas-droit */}
+            {/* Sphère 3D principale inclinée vers le curseur */}
             <span
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-3 -right-2 h-10 w-10 rounded-full blur-md"
+              className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-300"
               style={{
-                background:
-                  "radial-gradient(circle, rgba(232,121,249,0.78) 0%, rgba(139,92,246,0.18) 70%, transparent 100%)",
-              }}
-            />
-
-            {/* Reflet spéculaire verre haut-gauche */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-2 top-1.5 h-4 w-7 -rotate-18 rounded-full opacity-55 blur-[1.5px]"
-              style={{
-                background:
-                  "linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(186,230,253,0.12) 100%)",
-              }}
-            />
-
-            {/* Anneau d'activité discret quand l'IA réfléchit */}
-            {isBusy ? (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-full border-2 border-violet-300/70"
-                style={{
-                  boxShadow: "inset 0 0 14px rgba(196,181,253,0.6)",
-                }}
-              />
-            ) : null}
-
-            {/* Paire d'yeux lumineux blancs en pilules verticales qui suivent le curseur */}
-            <span
-              data-testid="nocturia-ai-orb-eyes"
-              data-eye-x={String(roundedEyeX)}
-              data-eye-y={String(roundedEyeY)}
-              className="relative z-10 flex items-center gap-[9px]"
-              style={{
-                transform: `translate3d(${roundedEyeX}px, ${roundedEyeY}px, 14px)`,
+                borderColor: palette.borderColor,
+                transform: `rotateX(${gaze.tiltX}deg) rotateY(${gaze.tiltY}deg) rotateZ(${emotionMeta.headTiltDeg}deg)`,
+                transformStyle: "preserve-3d",
+                backgroundColor: palette.coreBg,
+                boxShadow: palette.boxShadow,
               }}
             >
-              {[0, 1].map((eyeIndex) => (
+              {/* Couche 1 : dégradé conique tournant en continu à l'intérieur */}
+              <span
+                aria-hidden="true"
+                data-testid="nocturia-ai-orb-swirl"
+                className="nx-orb-swirl pointer-events-none absolute -inset-3 rounded-full opacity-85"
+                style={{
+                  background: palette.swirlConicBg,
+                }}
+              />
+
+              {/* Couche 2 : bulle de couleur mouvante A */}
+              <span
+                aria-hidden="true"
+                className="nx-orb-blob-a pointer-events-none absolute -inset-1 rounded-full blur-[6px]"
+                style={{
+                  background: palette.blobABg,
+                }}
+              />
+
+              {/* Couche 3 : bulle de couleur mouvante B */}
+              <span
+                aria-hidden="true"
+                className="nx-orb-blob-b pointer-events-none absolute -inset-1 rounded-full blur-[6px]"
+                style={{
+                  background: palette.blobBBg,
+                }}
+              />
+
+              {/* Voile d'éclairage directionnel suivant la souris */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full"
+                style={{
+                  backgroundImage: palette.sphereGradient(gaze.highlightX, gaze.highlightY),
+                  mixBlendMode: "screen",
+                  opacity: 0.72,
+                }}
+              />
+
+              {/* Vignette interne pour préserver la profondeur 3D et le contraste des yeux */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(circle at 50% 48%, rgba(5,4,12,0.12) 0%, rgba(5,4,12,0.28) 62%, rgba(4,3,10,0.68) 100%)",
+                }}
+              />
+
+              {/* Reflet irisé bas-droit */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-3 -right-2 h-10 w-10 rounded-full blur-md transition-[background] duration-500"
+                style={{
+                  background: palette.rimBg,
+                }}
+              />
+
+              {/* Reflet spéculaire verre haut-gauche */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2 top-1.5 h-4 w-7 -rotate-18 rounded-full opacity-55 blur-[1.5px] transition-[background] duration-500"
+                style={{
+                  background: palette.specularBg,
+                }}
+              />
+
+              {/* Anneau d'activité discret quand l'IA réfléchit */}
+              {isBusy ? (
                 <span
-                  key={eyeIndex}
-                  className="block rounded-full bg-white transition-transform duration-100"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 transition-colors duration-500"
                   style={{
-                    width: "6.5px",
-                    height: isOpen ? "9px" : "15px",
-                    transform: blinking ? "scaleY(0.14)" : hovered ? "scaleY(1.08)" : "scaleY(1)",
-                    boxShadow: "0 0 10px rgba(255,255,255,0.95), 0 0 18px rgba(196,181,253,0.85)",
+                    borderColor: palette.busyBorderColor,
+                    boxShadow: palette.busyGlow,
                   }}
                 />
-              ))}
+              ) : null}
+
+              {/* Yeux expressifs qui suivent le curseur et changent d'émotion à chaque clic */}
+              <span
+                data-testid="nocturia-ai-orb-eyes"
+                data-emotion={emotion}
+                data-eye-x={String(roundedEyeX)}
+                data-eye-y={String(roundedEyeY)}
+                className="relative z-10 flex items-center justify-center"
+                style={{
+                  transform: `translate3d(${roundedEyeX}px, ${roundedEyeY}px, 14px)`,
+                }}
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={emotion}
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+                    transition={{ duration: reducedMotion ? 0.08 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex items-center justify-center"
+                  >
+                    <OrbEyes
+                      emotion={emotion}
+                      blinking={blinking}
+                      hovered={hovered}
+                      isOpen={isOpen}
+                      eyeGlow={palette.eyeGlow}
+                      blushBg={palette.blushBg}
+                    />
+                  </motion.span>
+                </AnimatePresence>
+              </span>
             </span>
           </motion.span>
         </button>
 
-        {/* Ombre elliptique violette au sol sous la sphère */}
+        {/* Ombre elliptique au sol adaptée à la couleur choisie */}
         <span
           aria-hidden="true"
-          className="pointer-events-none mt-1 h-2.5 w-11 rounded-full blur-[5px]"
+          className="pointer-events-none mt-1 h-2.5 w-11 rounded-full blur-[5px] transition-[background] duration-500"
           style={{
-            background:
-              "radial-gradient(ellipse at center, rgba(168,85,247,0.72) 0%, rgba(91,33,182,0.28) 60%, transparent 100%)",
+            background: palette.floorShadowBg,
           }}
         />
       </div>

@@ -1666,3 +1666,78 @@ html[data-theme="kaze"][data-hw-accel="off"] .nx-liquid-glass-subtle {
   background-color: rgba(244, 242, 248, 0.15);
   border-radius: 9999px;
 }
+
+/* ==========================================================================
+   Yume — Dégradé animé fluide à l'intérieur de l'orbe
+   ========================================================================== */
+@keyframes nx-orb-swirl-spin {
+  0% {
+    transform: rotate(0deg) scale(1.12);
+    filter: blur(8px) hue-rotate(-14deg) saturate(1.15);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.22);
+    filter: blur(7px) hue-rotate(24deg) saturate(1.32);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.12);
+    filter: blur(8px) hue-rotate(-14deg) saturate(1.15);
+  }
+}
+
+@keyframes nx-orb-blob-drift-a {
+  0%,
+  100% {
+    transform: translate3d(-24%, -22%, 0) scale(0.95);
+    opacity: 0.78;
+  }
+  33% {
+    transform: translate3d(20%, -12%, 0) scale(1.16);
+    opacity: 0.95;
+  }
+  66% {
+    transform: translate3d(8%, 22%, 0) scale(1.05);
+    opacity: 0.72;
+  }
+}
+
+@keyframes nx-orb-blob-drift-b {
+  0%,
+  100% {
+    transform: translate3d(22%, 20%, 0) scale(1.04);
+    opacity: 0.85;
+  }
+  40% {
+    transform: translate3d(-18%, 14%, 0) scale(1.18);
+    opacity: 0.92;
+  }
+  72% {
+    transform: translate3d(-12%, -20%, 0) scale(0.92);
+    opacity: 0.74;
+  }
+}
+
+.nx-orb-swirl {
+  animation: nx-orb-swirl-spin 8.5s linear infinite;
+  will-change: transform, filter;
+}
+
+.nx-orb-blob-a {
+  animation: nx-orb-blob-drift-a 6.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.nx-orb-blob-b {
+  animation: nx-orb-blob-drift-b 7.9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+html[data-reduced-motion="true"] .nx-orb-swirl,
+html[data-reduced-motion="true"] .nx-orb-blob-a,
+html[data-reduced-motion="true"] .nx-orb-blob-b,
+html[data-hw-accel="off"] .nx-orb-swirl,
+html[data-hw-accel="off"] .nx-orb-blob-a,
+html[data-hw-accel="off"] .nx-orb-blob-b {
+  animation: none !important;
+  will-change: auto !important;
+}

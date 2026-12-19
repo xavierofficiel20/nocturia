@@ -10,13 +10,18 @@ import {
 } from "./ai-super-tools";
 import { AI_TOOL_COUNT } from "./ai.server";
 import {
+  ORB_CLICK_EMOTIONS,
   ORB_MODEL_PRESETS,
   buildAsciiSoundMountain,
+  buildOrbPalette,
   computeOrbGaze,
   formatVoiceElapsed,
+  getOrbEmotionMeta,
   getOrbModelPreset,
+  pickNextOrbEmotion,
   resolveFrenchTimeOfDay,
   scrambleRevealingWord,
+  type OrbEmotionId,
 } from "./ai-orb-math";
 
 function makeStubDeps(): SuperToolRuntimeDeps {
@@ -138,5 +143,54 @@ describe("Nocturia IA — Orb Gaze Tracking & Voice ASCII Waveform", () => {
     expect(getOrbModelPreset("Deep").reasoning).toBe("high");
     expect(resolveFrenchTimeOfDay(21)).toBe("soir");
     expect(resolveFrenchTimeOfDay(2)).toBe("nuit");
+  });
+
+  it("picks a strictly different emotion on every click and cycles cleanly", () => {
+    expect(ORB_CLICK_EMOTIONS.length).toBeGreaterThanOrEqual(8);
+    expect(getOrbEmotionMeta("neutral").id).toBe("neutral");
+
+    let current: OrbEmotionId = "neutral";
+    const recent: OrbEmotionId[] = [];
+    const seen = new Set<OrbEmotionId>();
+
+    for (let i = 0; i < ORB_CLICK_EMOTIONS.length; i += 1) {
+      const next = pickNextOrbEmotion(current, recent, (i * 0.37) % 1);
+      expect(next).not.toBe(current);
+      expect(next).not.toBe("neutral");
+      recent.push(next);
+      seen.add(next);
+      current = next;
+    }
+
+    // With full recent history avoiding repeats, every click emotion is visited
+    expect(seen.size).toBe(ORB_CLICK_EMOTIONS.length);
+
+    // Even when recent history is full, fallback still never repeats current
+    const afterFull = pickNextOrbEmotion(current, recent, 0);
+    expect(afterFull).not.toBe(current);
+  });
+
+  it("adapts the orb lighting palette to any theme or custom hex color", () => {
+    const emerald = buildOrbPalette("#10b981");
+    const crimson = buildOrbPalette("#ef4444");
+    const withAurora = buildOrbPalette("#22d3ee", ["#22d3ee", "#f472b6", "#38bdf8"]);
+
+    expect(emerald.accentHex).toBe("#10b981");
+    expect(crimson.accentHex).toBe("#ef4444");
+    expect(emerald.haloBg).not.toBe(crimson.haloBg);
+    expect(emerald.sphereGradient(48, 36)).not.toBe(crimson.sphereGradient(48, 36));
+    expect(emerald.floorShadowBg).not.toBe(crimson.floorShadowBg);
+    expect(withAurora.rimBg).toContain("rgba(244,114,182,");
+    expect(withAurora.sphereGradient(50, 40)).toContain("rgba(56,189,248,");
+    expect(emerald.swirlConicBg).toContain("conic-gradient");
+    expect(emerald.swirlConicBg).not.toBe(crimson.swirlConicBg);
+    expect(emerald.blobABg).not.toBe(crimson.blobABg);
+    expect(emerald.blobBBg).not.toBe(crimson.blobBBg);
+
+    // Invalid hex falls back cleanly without NaN
+    const fallback = buildOrbPalette("not-a-color");
+    expect(fallback.haloBg).not.toContain("NaN");
+    expect(fallback.boxShadow).not.toContain("NaN");
+    expect(fallback.swirlConicBg).not.toContain("NaN");
   });
 });
