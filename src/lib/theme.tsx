@@ -354,7 +354,7 @@ export const DEFAULT_PREFERENCES: ThemePreferences = {
   gridDensity: "normal",
   cinemaMode: false,
   filmGrain: true,
-  introAnimation: false,
+  introAnimation: true,
   winterSnow: false,
   vhsMode: false,
   sakuraPetals: false,

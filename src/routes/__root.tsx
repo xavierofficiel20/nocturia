@@ -26,6 +26,7 @@ import { ProfileProvider } from "../lib/profiles";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { SiteConfigProvider, useSiteConfig } from "../lib/site-config";
 import { CloudExtrasSync } from "../components/nocturia/CloudExtrasSync";
+import { CinemaIntro } from "../components/nocturia/CinemaMotion";
 import { TVProvider, useTV } from "../lib/tv-context";
 import { useDeferredMount, useIsDesktopViewport } from "../lib/performance";
 import { Tv, X } from "lucide-react";
@@ -462,6 +463,7 @@ function RootContent({ pathname }: { pathname: string }) {
           <OfflineIndicator />
         </Suspense>
       ) : null}
+      {isAdminRoute ? null : <CinemaIntro />}
     </>
   );
 }
